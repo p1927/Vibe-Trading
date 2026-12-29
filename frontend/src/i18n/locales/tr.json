@@ -6079,7 +6079,7 @@
     "none": "(yok)",
     "requestsPerMin": "İstek / dk",
     "requestsPerMinTitle": "Bağdaştırıcıya göre değil, ortak MiniMax hesap hızıyla belirlenir.",
-    "requestsPerMinShared": "İstek / dk ortak MiniMax hesap hızıdır; burada ayarlanmaz.",
+    "requestsPerMinShared": "Dakikalık istek ve azami eşzamanlılık, paylaşılan MiniMax hesap kuyruğuna aittir; burada ayarlanmaz.",
     "maxConcurrent": "En fazla eşzamanlı",
     "save": "Kaydet",
     "saving": "Kaydediliyor…",

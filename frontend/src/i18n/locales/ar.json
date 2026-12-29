@@ -6056,7 +6056,7 @@
     "none": "(لا شيء)",
     "requestsPerMin": "الطلبات / دقيقة",
     "requestsPerMinTitle": "يحدده معدل حساب MiniMax المشترك وليس كل محول على حدة.",
-    "requestsPerMinShared": "الطلبات / دقيقة هو معدل حساب MiniMax المشترك ولا يُضبط هنا.",
+    "requestsPerMinShared": "الطلبات/الدقيقة والحد الأقصى للتزامن تحددهما قائمة انتظار حساب MiniMax المشتركة، ولا يُضبطان هنا.",
     "maxConcurrent": "الحد الأقصى المتزامن",
     "save": "حفظ",
     "saving": "جارٍ الحفظ…",

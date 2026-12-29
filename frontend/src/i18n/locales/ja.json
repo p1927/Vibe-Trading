@@ -6056,7 +6056,7 @@
     "none": "(なし)",
     "requestsPerMin": "リクエスト／分",
     "requestsPerMinTitle": "アダプターごとではなく、共有の MiniMax アカウントのペースで決まります。",
-    "requestsPerMinShared": "リクエスト／分は共有の MiniMax アカウントのペースで、ここでは設定しません。",
+    "requestsPerMinShared": "リクエスト/分と最大同時実行数は MiniMax アカウント共有キューで決まるため、ここでは設定しません。",
     "maxConcurrent": "最大同時実行数",
     "save": "保存",
     "saving": "保存中…",

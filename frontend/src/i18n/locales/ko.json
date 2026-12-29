@@ -6056,7 +6056,7 @@
     "none": "(없음)",
     "requestsPerMin": "요청 / 분",
     "requestsPerMinTitle": "어댑터별이 아니라 공유 MiniMax 계정 속도로 정해집니다.",
-    "requestsPerMinShared": "요청 / 분은 공유 MiniMax 계정 속도이며 여기서 설정하지 않습니다.",
+    "requestsPerMinShared": "분당 요청 수와 최대 동시 실행 수는 MiniMax 계정 공유 대기열이 정하며 여기에서 설정하지 않습니다.",
     "maxConcurrent": "최대 동시 실행",
     "save": "저장",
     "saving": "저장 중…",

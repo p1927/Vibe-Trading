@@ -6056,7 +6056,7 @@
     "none": "(无)",
     "requestsPerMin": "请求数 / 分钟",
     "requestsPerMinTitle": "由共享的 MiniMax 账户速率决定,而非按适配器设置。",
-    "requestsPerMinShared": "请求数 / 分钟是共享的 MiniMax 账户速率,不在此处设置。",
+    "requestsPerMinShared": "每分钟请求数和最大并发数由 MiniMax 账户共享队列决定，不在此处设置。",
     "maxConcurrent": "最大并发数",
     "save": "保存",
     "saving": "保存中…",

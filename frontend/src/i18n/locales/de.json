@@ -6056,7 +6056,7 @@
     "none": "(keiner)",
     "requestsPerMin": "Anfragen / Min.",
     "requestsPerMinTitle": "Wird durch das gemeinsame MiniMax-Kontotempo bestimmt, nicht pro Adapter.",
-    "requestsPerMinShared": "Anfragen / Min. ist das gemeinsame MiniMax-Kontotempo und wird hier nicht festgelegt.",
+    "requestsPerMinShared": "Anfragen / Min. und maximale Parallelität gehören zur gemeinsamen MiniMax-Kontowarteschlange und werden hier nicht festgelegt.",
     "maxConcurrent": "Max. parallel",
     "save": "Speichern",
     "saving": "Speichern …",

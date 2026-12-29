@@ -6056,7 +6056,7 @@
     "none": "(ninguno)",
     "requestsPerMin": "Solicitudes / min",
     "requestsPerMinTitle": "Lo define el ritmo compartido de la cuenta MiniMax, no cada adaptador.",
-    "requestsPerMinShared": "Solicitudes / min es el ritmo compartido de la cuenta MiniMax; no se define aquí.",
+    "requestsPerMinShared": "Las solicitudes/min y la concurrencia máxima las fija la cola compartida de la cuenta MiniMax; no se configuran aquí.",
     "maxConcurrent": "Máx. simultáneas",
     "save": "Guardar",
     "saving": "Guardando…",

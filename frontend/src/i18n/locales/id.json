@@ -6079,7 +6079,7 @@
     "none": "(none)",
     "requestsPerMin": "Requests / min",
     "requestsPerMinTitle": "Set by the shared MiniMax account pace, not per adapter.",
-    "requestsPerMinShared": "Requests / min is the shared MiniMax account pace; it is not set here.",
+    "requestsPerMinShared": "Permintaan/menit dan konkurensi maksimum diatur oleh antrean akun MiniMax bersama, bukan di sini.",
     "maxConcurrent": "Max concurrent",
     "save": "Save",
     "saving": "Saving…",

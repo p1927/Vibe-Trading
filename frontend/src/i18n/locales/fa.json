@@ -6079,7 +6079,7 @@
     "none": "(none)",
     "requestsPerMin": "Requests / min",
     "requestsPerMinTitle": "Set by the shared MiniMax account pace, not per adapter.",
-    "requestsPerMinShared": "Requests / min is the shared MiniMax account pace; it is not set here.",
+    "requestsPerMinShared": "درخواست در دقیقه و حداکثر هم‌زمانی را صف مشترک حساب MiniMax تعیین می‌کند و اینجا تنظیم نمی‌شوند.",
     "maxConcurrent": "Max concurrent",
     "save": "Save",
     "saving": "Saving…",

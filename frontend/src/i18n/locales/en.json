@@ -6056,7 +6056,7 @@
     "none": "(none)",
     "requestsPerMin": "Requests / min",
     "requestsPerMinTitle": "Set by the shared MiniMax account pace, not per adapter.",
-    "requestsPerMinShared": "Requests / min is the shared MiniMax account pace; it is not set here.",
+    "requestsPerMinShared": "Requests / min and Max concurrent are the shared MiniMax account queue's; they are not set here.",
     "maxConcurrent": "Max concurrent",
     "save": "Save",
     "saving": "Saving…",

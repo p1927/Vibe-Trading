@@ -20,9 +20,8 @@ type Draft = {
   max_concurrent: number;
 };
 
-// MiniMax's request rate is one shared account pace (minimax_queue.account_rpm), not this per-adapter
-// field: the registry ignores an rpm override for it, so the field is shown read-only instead of
-// pretending to be editable.
+// MiniMax's request rate and concurrency are the account queue's (minimax_queue), not this per-adapter
+// field: the registry refuses a rate_limit for it, so both are shown read-only and never sent.
 const SHARED_PACE_PROVIDERS = new Set(["minimax"]);
 
 /** Locale key (modelAdapters.*) for why this draft cannot be saved, or null. The backend persists whatever it is sent, and one bad
@@ -32,7 +31,7 @@ type DraftProblemKey = "modelAdapters.problemPriority" | "modelAdapters.problemR
 function draftProblem(draft: Draft, sharedPace: boolean): DraftProblemKey | null {
   if (!Number.isInteger(draft.priority)) return "modelAdapters.problemPriority";
   if (!sharedPace && !(Number.isInteger(draft.rpm) && draft.rpm >= 1)) return "modelAdapters.problemRpm";
-  if (!(Number.isInteger(draft.max_concurrent) && draft.max_concurrent >= 1)) return "modelAdapters.problemMaxConcurrent";
+  if (!sharedPace && !(Number.isInteger(draft.max_concurrent) && draft.max_concurrent >= 1)) return "modelAdapters.problemMaxConcurrent";
   return null;
 }
 
@@ -100,9 +99,9 @@ export function ModelAdapters() {
       const res = await api.updateModelAdapter(adapter.adapter_id, {
         priority: draft.priority,
         fallback_adapter_id: draft.fallback_adapter_id || null,
-        rate_limit: SHARED_PACE_PROVIDERS.has(adapter.provider)
-          ? { max_concurrent: draft.max_concurrent }
-          : { rpm: draft.rpm, max_concurrent: draft.max_concurrent },
+        ...(SHARED_PACE_PROVIDERS.has(adapter.provider)
+          ? {}
+          : { rate_limit: { rpm: draft.rpm, max_concurrent: draft.max_concurrent } }),
       });
       const list = res.adapters ?? [];
       setAdapters(list);
@@ -226,6 +225,8 @@ export function ModelAdapters() {
                           <input
                             type="number"
                             min={1}
+                            disabled={sharedPace}
+                            title={sharedPace ? t("modelAdapters.requestsPerMinTitle") : undefined}
                             value={draft.max_concurrent}
                             onChange={(e) => patchDraft(adapter.adapter_id, { max_concurrent: Number(e.target.value) })}
                             className="w-full rounded border border-border bg-background px-2 py-1 text-sm"

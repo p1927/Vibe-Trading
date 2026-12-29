@@ -50,7 +50,10 @@ describe("ModelAdapters page", () => {
     await waitFor(() => expect(mocked.updateModelAdapter).toHaveBeenCalled());
     const [id, body] = mocked.updateModelAdapter.mock.calls[0];
     expect(id).toBe("minimax-generative");
-    expect(body.rate_limit).toEqual({ max_concurrent: 1 });
+    // The registry refuses any rate_limit for MiniMax: sending one made every Save answer 400.
+    expect(body).not.toHaveProperty("rate_limit");
+    expect(screen.getAllByText("Max concurrent").map((l) => l.parentElement!.querySelector("input")!.disabled))
+      .toEqual([true, false]);
   });
 
   it.each([
