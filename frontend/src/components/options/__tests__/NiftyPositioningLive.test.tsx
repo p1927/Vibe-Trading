@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useNiftyIntraday } from "@/hooks/useNiftyIntraday";
 import { api } from "@/lib/api";
 import { POLL_MS, status, withGaps, type NiftyIntradayData, type LivePoint } from "@/lib/niftyIntraday";
-import { liveExpiry } from "../NiftyPositioning";
+import { Intraday, liveExpiry } from "../NiftyPositioning";
 import { LiveHeader, Today } from "../positioning/Today";
 import { rollovers } from "../positioning/Sessions";
 
@@ -104,6 +104,23 @@ describe("lines and rows", () => {
   it("marks the session where the levels moved to a new expiry", () => {
     const d = (date: string, expiry: string) => ({ date, levels: { expiry } }) as never;
     expect(rollovers([d("a", "e1"), d("b", "e1"), d("c", "e2")])).toEqual(["c"]);
+  });
+});
+
+describe("intraday flow cells", () => {
+  it("paints a measured zero grey and leaves a missing reading blank", () => {
+    const row = [100, 100, 101, null];
+    const flow = {
+      date: "d", expiry: "e", bucket_minutes: 5, source: "indmoney", recorded: 3,
+      times: ["09:15", "09:20", "09:25", "09:30"], strikes: [25000],
+      ce: [row], pe: [row], ce_volume: [row], pe_volume: [row],
+    };
+    const { container } = render(<Intraday flow={flow} spot={25000} />);
+    const fill = [...container.querySelectorAll("tbody td")].map((td) => td.querySelector("span[aria-hidden]")?.className);
+    expect(fill[0]).toContain("bg-muted");
+    expect(fill[1]).toContain("bg-muted");
+    expect(fill[2]).toContain("bg-success");
+    expect(fill[3]).toBeUndefined();
   });
 });
 

@@ -184,7 +184,7 @@ const FLOWS = {
 } as const;
 
 /** Strike by time: how open interest moved, and how much traded, between recorded readings. */
-function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
+export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
   const [side, setSide] = useState<"ce" | "pe">("ce");
   const [mode, setMode] = useState<keyof typeof FLOWS>("since");
   const near = new Set(
@@ -224,7 +224,7 @@ function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
         Expiry {flow.expiry}. Recorded {flow.recorded} of {flow.times.length} {flow.bucket_minutes}-minute slots from{" "}
         {flow.times[0]} to {flow.times[flow.times.length - 1]} IST. Figures are contracts, from the {flow.source} feed.{" "}
         {view.oi ? "Green added, red removed." : "Darker traded more; the data does not say who bought or sold first."}{" "}
-        Blank means there is no reading to compare.
+        Grey means {view.oi ? "no change" : "nothing traded"}; blank means there is no reading to compare.
       </p>
       <table className="mt-3 border-separate border-spacing-px text-[10px] tabular-nums">
         <thead className="text-muted-foreground">
@@ -245,11 +245,15 @@ function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
               </th>
               {r.moved.map((v, i) => (
                 <td key={flow.times[i]} className="relative h-4 min-w-3" title={`${r.strike} ${flow.times[i]}: ${show(v)}`}>
-                  {!!v && (
+                  {v !== null && (
+                    // A measured zero and a small move must never look like a missing reading.
                     <span
                       aria-hidden="true"
-                      className={cn("absolute inset-0", !view.oi ? "bg-primary" : v > 0 ? "bg-success" : "bg-danger")}
-                      style={{ opacity: Math.abs(v) / max }}
+                      className={cn(
+                        "absolute inset-0",
+                        v === 0 ? "bg-muted" : !view.oi ? "bg-primary" : v > 0 ? "bg-success" : "bg-danger",
+                      )}
+                      style={{ opacity: v === 0 ? 1 : 0.2 + (0.8 * Math.abs(v)) / max }}
                     />
                   )}
                   <span className="sr-only">{show(v)}</span>
