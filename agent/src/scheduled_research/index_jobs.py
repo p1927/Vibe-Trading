@@ -898,9 +898,14 @@ def run_global_macro_eod_refresh_job(config: dict[str, Any] | None = None) -> di
                 f"{int((time.monotonic() - stage_started) * 1000)}ms: {exc}"
             )
             result = {"status": "error", "series": series, "reason": str(exc)}
-        results[series] = result
-        if isinstance(result, dict) and result.get("status") == "error":
+        # A 90-day or full-history pull that wrote nothing is a failed fetch (yfinance answers a rate
+        # limit with an empty frame), so anything but `ok` fails the run.
+        status = result.get("status") if isinstance(result, dict) else None
+        if status != "ok":
             had_errors = True
+            if status != "error":
+                result = {**(result or {}), "error": f"refresh wrote nothing: {status}"}
+        results[series] = result
     # D59: the same job also runs the unified engine's scheduled refresh of the global-macro
     # factors it owns (acquire_and_persist over the lookback window, into each factor's declared
     # home). That home is what /history/global_macro now serves for those series, and before this
@@ -1015,7 +1020,7 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
     every other daily accumulator in this file.
 
     Persists one day's raw futures rows via
-    ``futures_positioning_store.persist_futures_day`` (never re-fetches or
+    ``futures_positioning_store.refresh_futures_history`` (never re-fetches or
     re-implements that logic here). Uses IST "today" as the default trading
     day, same convention ``run_max_pain_bhavcopy_job`` already uses, since
     NSE's F&O bhavcopy is published against IST trading days.
@@ -1033,14 +1038,14 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
     """
     _ensure_trade_integrations_on_path()
     from trade_integrations.dataflows.index_research.futures_positioning_store import (
-        persist_futures_day,
+        refresh_futures_history,
     )
 
     cfg = config or {}
     trading_day = cfg.get("trading_day") or (
         datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
     )
-    summary = persist_futures_day(trading_day)
+    summary = refresh_futures_history(trading_day)  # refetches recent missed sessions too
 
     # Warm the positioning view's per-day report cache (strike ladder, participant OI/volume), so its
     # first page load does not fetch ~40 NSE files. Only days not yet cached are fetched.
