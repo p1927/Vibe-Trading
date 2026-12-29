@@ -570,7 +570,6 @@ def run_index_prediction_post_close_job(config: dict[str, Any] | None = None) ->
             days=enrich_days,
             batch_historic=False,
             enrichment_mode="light",
-            skip_niftyinvest_fetch=False,
         ),
     )
     backtest = _timed(
