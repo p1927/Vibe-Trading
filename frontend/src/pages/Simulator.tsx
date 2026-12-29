@@ -570,6 +570,7 @@ export function Simulator() {
   }, [beginReplayStatus]);
 
   const handleSpeedChange = async (value: number) => {
+    const previous = replaySpeed;
     setReplaySpeed(value);
     if (!armedRange) return;
     // Live rate change on the already-armed clock (SimClock.set_speed) — no
@@ -578,6 +579,7 @@ export function Simulator() {
     try {
       await api.setReplaySpeed(value);
     } catch (err) {
+      setReplaySpeed(previous); // the clock still runs at the old rate
       setReplayError(err instanceof Error ? err.message : "Failed to change replay speed");
     } finally {
       setSpeedUpdating(false);
