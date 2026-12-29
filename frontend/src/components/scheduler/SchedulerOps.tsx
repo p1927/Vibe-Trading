@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { JobsPanel } from "@/components/scheduler/JobsPanel";
 import { api, type ScheduledRun, type SchedulerRegistryEntry } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { registrySourceError } from "@/lib/registrySources";
 
 const SECTION_ORDER = [
   "prediction",
@@ -82,7 +83,7 @@ export function SchedulerOps({ runs, refresh, showJobs, formatNextRun }: Schedul
       Promise.resolve()
         .then(() => api.listSchedulerRegistry(signal))
         .then(
-          (value) => { if (!signal?.aborted) { setRegistryEntries(value?.entries ?? []); setRegistryError(null); } },
+          (value) => { if (!signal?.aborted) { setRegistryEntries(value?.entries ?? []); setRegistryError(registrySourceError(value)); } },
           (error: unknown) => { if (!signal?.aborted) { setRegistryEntries([]); setRegistryError(reason(error)); } },
         ),
       Promise.resolve()

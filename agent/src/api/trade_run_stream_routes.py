@@ -89,17 +89,20 @@ def _command_center_snapshot_hash(data: Any) -> str:
 #: One rebuild costs ~0.4 CPU-s on NIFTY, so every open page shares it. Kept below the news poll
 #: interval, so a single page still gets a fresh rebuild on each of its own polls.
 _COMMAND_CENTER_NEWS_TTL_SECONDS = 15.0
-_news_cache: dict[str, tuple[float, dict[str, Any]]] = {}  # ticker -> (rebuild start, report)
+_news_cache: dict[str, tuple[float, float, dict[str, Any]]] = {}  # ticker -> (rebuild start, end, report)
 _news_locks: dict[str, threading.Lock] = {}
 
 
 def _shared_news_report(ticker: str) -> dict[str, Any]:
     """The hub rebuild of `ticker`'s news impact, run once for all streams per TTL (a failure is not kept)."""
+    market = market_for_ticker(ticker)  # raises for an unknown ticker before anything is kept for it
+    asked = time.monotonic()
     with _news_locks.setdefault(ticker, threading.Lock()):
         cached = _news_cache.get(ticker)
         started = time.monotonic()
-        if cached and started - cached[0] < _COMMAND_CENTER_NEWS_TTL_SECONDS:
-            return cached[1]
+        # A rebuild that ended while this caller waited is its answer, even if it took longer than the TTL.
+        if cached and (cached[1] >= asked or started - cached[0] < _COMMAND_CENTER_NEWS_TTL_SECONDS):
+            return cached[2]
         from trade_integrations.context.hub import load_index_research_json
         from trade_integrations.dataflows import news_hub_bridge
 
@@ -109,9 +112,9 @@ def _shared_news_report(ticker: str) -> dict[str, Any]:
             limit=12,
             horizon_days=7,
             force_rebuild=True,
-            market=market_for_ticker(ticker),
+            market=market,
         )
-        _news_cache[ticker] = (started, report)
+        _news_cache[ticker] = (started, time.monotonic(), report)
         return report
 
 
@@ -188,7 +191,8 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
             last_news_poll = now
             try:
                 report = await asyncio.to_thread(_shared_news_report, ticker)
-                snapshot = _command_center_snapshot_hash(report)
+                # Every rebuild stamps a new `as_of`, which the page does not show: it is not a change.
+                snapshot = _command_center_snapshot_hash({k: v for k, v in report.items() if k != "as_of"})
                 if snapshot != last_news_snapshot:
                     last_news_snapshot = snapshot
                     yield _command_center_sse_frame("news", {"status": "ok", "ticker": ticker, "report": report})

@@ -51,7 +51,7 @@ export function marketData<T>(path: string, signal: AbortSignal) {
 
 export type Article = { title: string; snippet?: string | null; source: string; published: string | null; url: string };
 export function newsSymbol(language: string) {
-  return language.startsWith("zh") ? "" : "SPY";
+  return language.startsWith("zh") ? "" : "NIFTY";
 }
 
 export async function readNews(symbol: string, signal: AbortSignal) {

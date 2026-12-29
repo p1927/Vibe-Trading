@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from trade_integrations.market_registry import UnknownMarketError
 
 from src.api import trade_routes  # noqa: F401  -- first: it imports the stream routes back (cycle)
 from src.api import trade_run_stream_routes as routes
@@ -275,3 +276,46 @@ def test_a_failed_news_rebuild_is_not_cached(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(RuntimeError):
         routes._shared_news_report("NIFTY")
     assert routes._shared_news_report("NIFTY") == {"items": []}
+
+
+def test_a_rebuild_longer_than_the_ttl_still_answers_everyone_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr("trade_integrations.context.hub.load_index_research_json", lambda ticker: None)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_NEWS_TTL_SECONDS", 0.05)
+    calls: list[str] = []
+
+    def _rebuild(**kwargs):
+        calls.append(kwargs["ticker"])
+        time.sleep(0.3)
+        return {"items": []}
+
+    monkeypatch.setattr("trade_integrations.dataflows.news_hub_bridge.resolve_news_impact", _rebuild)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(routes._shared_news_report, ["NIFTY"] * 4))
+    assert calls == ["NIFTY"]
+
+
+def test_an_unknown_ticker_keeps_nothing() -> None:
+    with pytest.raises(UnknownMarketError):
+        routes._shared_news_report("NOSUCHTICKER")
+    assert "NOSUCHTICKER" not in routes._news_locks
+
+
+def test_news_is_not_re_sent_when_only_the_rebuild_stamp_changed(monkeypatch: pytest.MonkeyPatch) -> None:
+    built: list[int] = []
+
+    def _rebuild(**kwargs):
+        built.append(1)
+        return {"as_of": str(len(built)), "items": ["a"] if len(built) < 3 else ["b", "a"]}
+
+    monkeypatch.setattr("src.trade.hub_bridge.load_hub_plan_artifact", lambda ticker, kind: {"spot": 24000.0})
+    monkeypatch.setattr("trade_integrations.context.hub.load_index_research_json", lambda ticker: None)
+    monkeypatch.setattr("trade_integrations.dataflows.news_hub_bridge.resolve_news_impact", _rebuild)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_NEWS_POLL_SECONDS", 0.0)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_NEWS_TTL_SECONDS", 0.0)
+
+    frames = [data for event, data in _drive("", "NIFTY", alive_ticks=3) if event == "news"]
+
+    assert len(built) == 3 and len(frames) == 2

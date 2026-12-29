@@ -336,6 +336,7 @@ def resume_agent(
     agent_id: str,
     _auth: None = Depends(require_local_or_auth),
 ) -> Dict[str, Any]:
+    from nautilus_openalgo_bridge.risk_state import HaltStateUnavailable
     from trade_integrations.autonomous_agents.proposals import resume_autonomous_agent
     from trade_integrations.autonomous_agents.store import get_agent, update_agent
     from src.scheduled_research.autonomous_agent_jobs import finalize_infra_heal, register_agent_jobs
@@ -384,6 +385,8 @@ def resume_agent(
         return {**result, **_scheduler_state_for_resume()}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HaltStateUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 def _scheduler_state_for_resume() -> Dict[str, Any]:
@@ -422,6 +425,7 @@ def stop_agent(
     agent_id: str,
     _auth: None = Depends(require_local_or_auth),
 ) -> Dict[str, Any]:
+    from nautilus_openalgo_bridge.risk_state import HaltStateUnavailable
     from trade_integrations.autonomous_agents.proposals import stop_autonomous_agent
     from trade_integrations.autonomous_agents.scheduler_cleanup import remove_obsolete_scheduler_jobs
 
@@ -431,6 +435,8 @@ def stop_agent(
         return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HaltStateUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @autonomous_router.delete("/{agent_id}")
@@ -439,6 +445,7 @@ def delete_agent_route(
     flatten_positions: bool = False,
     _auth: None = Depends(require_local_or_auth),
 ) -> Dict[str, Any]:
+    from nautilus_openalgo_bridge.risk_state import HaltStateUnavailable
     from trade_integrations.autonomous_agents.proposals import delete_autonomous_agent
     from trade_integrations.autonomous_agents.teardown import (
         FlattenIncompleteError,
@@ -477,6 +484,8 @@ def delete_agent_route(
                 "message": exc.reason,
             },
         ) from exc
+    except HaltStateUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except FlattenIncompleteError as exc:
         raise HTTPException(
             status_code=409,

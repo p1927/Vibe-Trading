@@ -134,6 +134,18 @@ beforeEach(() => {
 });
 
 describe("Scheduled page", () => {
+  it("names a registry source that is down although the registry answered", async () => {
+    mocked.listScheduledRuns.mockResolvedValue([run()]);
+    const registry = vi.spyOn(api, "listSchedulerRegistry").mockResolvedValue({
+      status: "ok",
+      entries: [],
+      sources: { stock_simulator: { status: "ok" }, openalgo: { status: "unreachable", error: "Connection refused" } },
+    });
+    render(<Scheduled />, { wrapper: MemoryRouter });
+    expect(await screen.findByText(/missing below: openalgo: Connection refused/)).toBeInTheDocument();
+    registry.mockRestore();
+  });
+
   it("focuses the exact scheduled job linked from a notification", async () => {
     mocked.listScheduledRuns.mockResolvedValue([run({ id: "another" }), run()]);
     render(<MemoryRouter initialEntries={["/scheduled?job=auckland-scan&created=1780000000000"]}><Scheduled /></MemoryRouter>);

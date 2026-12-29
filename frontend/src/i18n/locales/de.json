@@ -3654,7 +3654,7 @@
     "workspace": "Analysebereich",
     "researchSymbol": "Analysiere die jüngste Kursentwicklung von {{symbol}} und nenne die Quellen.",
     "filingsFailed": "Meldungen konnten nicht geladen werden. Bitte erneut versuchen.",
-    "newsFailed": "Aktualisierung fehlgeschlagen. Erneut versuchen oder Symbol wechseln.",
+    "newsFailed": "Aktualisierung fehlgeschlagen. Erneut versuchen.",
     "noFilings": "Keine passenden Berichte im Zeitraum.",
     "broadcast": "Nachrichten vorlesen",
     "readStory": "Artikel vorlesen",
