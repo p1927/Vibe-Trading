@@ -60,6 +60,8 @@ def _run(widget: dict, *, strategy: str = "bear_put_spread"):
             return_value=SimpleNamespace(analyze_mode=True),
         ),
         patch("trade_integrations.openalgo.rest_client.get_rest_client", return_value=fake_rest_client),
+        # the risk profile goes through the one OpenAlgo door, which holds its own reference
+        patch("trade_integrations.openalgo.market_data.get_rest_client", return_value=fake_rest_client),
         patch(
             "trade_integrations.monitor.execution_ledger.record_execution_from_widget",
             return_value={"execution_id": "ex_NIFTY_freshexecid"},
@@ -77,7 +79,7 @@ def test_writes_risk_profile_after_order_placed():
     response, calls = _run(_selector_widget())
 
     assert response.status == "success"
-    riskprofile_calls = [c for c in calls if c[0] == "riskprofile"]
+    riskprofile_calls = [c for c in calls if c[0] == "strategyperformance/riskprofile"]
     assert len(riskprofile_calls) == 1
     _, payload = riskprofile_calls[0]
     assert payload["strategy"] == "bear_put_spread"
@@ -92,7 +94,7 @@ def test_skips_risk_profile_when_widget_has_no_max_loss():
     response, calls = _run(widget)
 
     assert response.status == "success"
-    assert [c for c in calls if c[0] == "riskprofile"] == []
+    assert [c for c in calls if c[0] == "strategyperformance/riskprofile"] == []
 
 
 @pytest.mark.unit
@@ -105,7 +107,7 @@ def test_riskprofile_write_failure_does_not_fail_execution():
     )
 
     def fake_post(endpoint, payload, timeout=45):
-        if endpoint == "riskprofile":
+        if endpoint == "strategyperformance/riskprofile":
             raise RuntimeError("boom")
         return {"status": "success", "results": [{"orderid": "1", "status": "success"}]}
 
@@ -119,6 +121,8 @@ def test_riskprofile_write_failure_does_not_fail_execution():
             return_value=SimpleNamespace(analyze_mode=True),
         ),
         patch("trade_integrations.openalgo.rest_client.get_rest_client", return_value=fake_rest_client),
+        # the risk profile goes through the one OpenAlgo door, which holds its own reference
+        patch("trade_integrations.openalgo.market_data.get_rest_client", return_value=fake_rest_client),
         patch(
             "trade_integrations.monitor.execution_ledger.record_execution_from_widget",
             return_value={"execution_id": "ex_NIFTY_freshexecid"},
