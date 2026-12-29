@@ -7,7 +7,7 @@ import { formatIst } from "@/lib/istTime";
 interface Props {
   horizonDays: number;
   /** The cached scoreboard the page shows: the server lists no backtest track source for a stale cache (its `needs_refresh`). */
-  report?: Pick<IndexTrackScoreboardReport, "needs_refresh" | "as_of" | "schema_version" | "horizon_days"> | null;
+  report?: Pick<IndexTrackScoreboardReport, "status" | "needs_refresh" | "as_of" | "schema_version" | "horizon_days"> | null;
 }
 
 type ViewMode = "single" | "compare";
@@ -29,8 +29,9 @@ export function TrackScoreboardReplaySection({ horizonDays, report }: Props) {
       <div className="space-y-2 rounded-xl border bg-card p-4 shadow-sm" data-testid="backtest-replay-stale">
         <p className="text-[11px] font-semibold">Track forecast replay vs Nifty 50</p>
         <p className="text-[11px] text-amber-800 dark:text-amber-300">
-          No backtest forecasts to replay: the cached scoreboard is stale{detail ? ` (${detail})` : ""}, so the server lists no backtest
-          track. Recompute the scoreboard (button at the top of this page) to replay the {horizonDays}d tracks.
+          No backtest forecasts to replay:{" "}
+          {report.status === "empty" ? "no scoreboard has been computed yet" : `the cached scoreboard is stale${detail ? ` (${detail})` : ""}`},
+          so the server lists no backtest track. Recompute the scoreboard (button at the top of this page) to replay the {horizonDays}d tracks.
         </p>
       </div>
     );
