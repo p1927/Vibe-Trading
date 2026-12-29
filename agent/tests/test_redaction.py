@@ -284,3 +284,21 @@ def test_redaction_tracks_desk_home_changes_without_chdir(tmp_path, monkeypatch)
         assert redact_internal_paths(str(path)) == "<redacted>" + os.sep + os.path.join("private", "trace")
         sibling = str(home.with_name(name + "-public") / "trace")
         assert redact_internal_paths(sibling) == sibling
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "https://apps.bea.gov/api/data?UserID=FAKEsentinel0secret&method=x",
+        "https://api.tradingeconomics.com/calendar?c=FAKEsentinel0secret:FAKEsentinel0secret",
+        "https://api.example.com/v1?access_key=FAKEsentinel0secret",
+        "?registrationkey=FAKEsentinel0secret",
+        "{'X-Finnhub-Token': 'FAKEsentinel0secret', 'X-API-Key': 'FAKEsentinel0secret'}",
+        "{'APCA-API-KEY-ID': 'FAKEsentinel0secret', 'APCA-API-SECRET-KEY': 'FAKEsentinel0secret'}",
+        "totp_secret=FAKEsentinel0secret 'jwtToken': 'FAKEsentinel0secret'",
+    ],
+)
+def test_redact_text_covers_vendor_and_broker_key_spellings(raw: str) -> None:
+    once = redact_text(raw)
+    assert "FAKEsentinel" not in once
+    assert redact_text(once) == once

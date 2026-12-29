@@ -453,6 +453,10 @@ _TEXT_CREDENTIAL_KEYS = (
     r"|refresh[_-]?token|bearer[_-]?token|id[_-]?token|session[_-]?token"
     r"|client[_-]?secret|secret[_-]?access[_-]?key|secret[_-]?key"
     r"|private[_-]?key|app[_-]?secret"
+    # Header and vendor spellings the generic names miss: the key may be quoted
+    # (``'X-API-Key': ...``), so the prefix is part of the name.
+    r"|x[_-]api[_-]key|x[_-]finnhub[_-]token|apca[_-]api[_-](?:key[_-]id|secret[_-]key)"
+    r"|totp[_-]?secret|jwt[_-]?token|feed[_-]?token|enctoken|access[_-]?key|registrationkey"
     r"|passphrase|password|passwd|authorization|secret|token"
 )
 
@@ -612,6 +616,12 @@ _TEXT_TOKEN_PATTERN = re.compile(
 _TEXT_TELEGRAM_BOT_TOKEN_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_-])(?:bot)?\d+:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"
 )
+#: Credential query parameters too generic to match outside a URL: BEA's key is
+#: ``UserID=``, TradingEconomics sends ``c=<key>:<secret>``.
+_TEXT_URL_PARAM_PATTERN = re.compile(
+    r"(?P<head>[?&](?:(?i:userid)=|c=(?=[^&\s\"':%]+(?::|%3[Aa]))))[^&\s\"'\[\]]+"
+)
+
 _TEXT_WEBHOOK_URL_PATTERN = re.compile(
     r"(?P<head>(?i:https://hooks\.slack(?:-gov)?\.com)/(?:services|triggers)/[A-Za-z0-9]+/[A-Za-z0-9]+/"
     r"|(?i:https://(?:[a-z]+\.)?discord(?:app)?\.com)/api/(?:v\d+/)?webhooks/\d+/)"
@@ -653,6 +663,7 @@ def redact_text(text: object) -> str:
     s = _TEXT_AUTH_SCHEME_PATTERN.sub(r"\g<head>\g<scheme> " + _REDACTED, s)
     s = _TEXT_URL_USERINFO_PATTERN.sub(_REDACTED + "@", s)
     s = _TEXT_KV_PATTERN.sub(_sub_credential_pair, s)
+    s = _TEXT_URL_PARAM_PATTERN.sub(r"\g<head>" + _REDACTED, s)
     s = _TEXT_WEBHOOK_URL_PATTERN.sub(r"\g<head>" + _REDACTED, s)
     s = _TEXT_TELEGRAM_BOT_TOKEN_PATTERN.sub(_REDACTED, s)
     # Bare tokens with no key label in front of them.
