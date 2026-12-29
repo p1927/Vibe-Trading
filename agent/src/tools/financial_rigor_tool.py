@@ -34,6 +34,7 @@ import math
 from decimal import Context, Decimal, ROUND_HALF_EVEN
 from typing import Any
 
+from src.tools.tool_errors import status_error
 from src.agent.tools import BaseTool
 
 _CTX = Context(prec=28, rounding=ROUND_HALF_EVEN)
@@ -57,14 +58,22 @@ _AST_UNARYOPS = {
 
 def _err(msg: str) -> str:
     """Build the standard error JSON envelope."""
-    return json.dumps({"status": "error", "error": msg}, ensure_ascii=False)
+    return status_error(msg)
 
 
 def _exact(value: Any) -> Decimal:
-    """Convert any numeric to an exact Decimal, avoiding float binary traps."""
-    if isinstance(value, Decimal):
-        return value
-    return Decimal(str(value))
+    """Convert any numeric to an exact Decimal, avoiding float binary traps.
+
+    Raises:
+        ValueError: If ``value`` is a bool or is NaN / infinite, so a bad input
+            becomes an error envelope instead of an ``ok`` verdict.
+    """
+    if isinstance(value, bool):
+        raise ValueError("boolean is not a valid number")
+    number = value if isinstance(value, Decimal) else Decimal(str(value))
+    if not number.is_finite():
+        raise ValueError(f"number must be finite, got {value}")
+    return number
 
 
 def _fmt(value: float) -> str:
@@ -157,13 +166,13 @@ def verify_market_cap(
     """
     p, s, r = _exact(price), _exact(shares), _exact(reported_cap)
     calculated = _CTX.multiply(p, s)
-    # A zero reference has nothing to deviate from: only an equally-zero calculation agrees, anything
-    # else is a total miss (it used to read as 0% deviation, i.e. "pass").
-    if r != 0:
-        deviation = abs(float(calculated - r) / float(r)) * 100
-    else:
-        deviation = 0.0 if calculated == 0 else math.inf
-    if deviation > 5:
+    # A zero reported cap has no percent deviation; it can only match a zero
+    # calculated cap, so a non-zero product fails rather than reading as 0%.
+    deviation = abs(float(calculated - r) / float(r)) * 100 if r != 0 else None
+    if deviation is None:
+        verdict = "pass" if calculated == 0 else "fail"
+        deviation = 0.0 if calculated == 0 else None
+    elif deviation > 5:
         verdict = "fail"
     elif deviation > 1:
         verdict = "warn"
@@ -176,7 +185,7 @@ def verify_market_cap(
         "calculated_market_cap": float(calculated),
         "calculated_market_cap_display": _fmt(float(calculated)),
         "reported_market_cap": float(r),
-        "deviation_pct": round(deviation, 4) if math.isfinite(deviation) else None,
+        "deviation_pct": round(deviation, 4) if deviation is not None else None,
         "verdict": verdict,
     }
 
@@ -192,7 +201,9 @@ def verify_valuation(
     """Derive valuation ratios from raw per-share inputs (exact decimal).
 
     Each optional input, when supplied and non-zero, contributes its metric(s).
-    ROE additionally requires both ``eps`` and ``bvps``.
+    ROE additionally requires both ``eps`` and ``bvps``. Earnings yield and
+    FCF yield also need a non-zero price; a zero price omits them, the same
+    way dividend yield already does, instead of raising.
 
     Args:
         price: Current share price.
@@ -212,7 +223,8 @@ def verify_valuation(
         e = _exact(eps)
         if e != 0:
             metrics["PE"] = float(_CTX.divide(p, e))
-            metrics["earnings_yield_pct"] = float(_CTX.divide(e, p) * 100)
+            if p != 0:
+                metrics["earnings_yield_pct"] = float(_CTX.divide(e, p) * 100)
     if bvps is not None:
         b = _exact(bvps)
         if b != 0:
@@ -223,7 +235,8 @@ def verify_valuation(
         f = _exact(fcf_per_share)
         if f != 0:
             metrics["P_FCF"] = float(_CTX.divide(p, f))
-            metrics["FCF_yield_pct"] = float(_CTX.divide(f, p) * 100)
+            if p != 0:
+                metrics["FCF_yield_pct"] = float(_CTX.divide(f, p) * 100)
     if dividend is not None:
         d = _exact(dividend)
         if p != 0:
@@ -268,18 +281,19 @@ def cross_validate(
     per_source: list[dict[str, Any]] = []
     all_consistent = True
     for src, val in values.items():
-        # abs(median): a negative reference made every deviation negative, so every source "passed";
-        # a zero reference is agreed with only by an equally-zero value.
+        # Against a zero reference only an exactly-zero value agrees; any
+        # other value has no finite percent deviation and is inconsistent.
         if median != 0:
             dev = abs(float(val) - median) / abs(median) * 100
+            consistent = dev <= tolerance_pct
         else:
-            dev = 0.0 if float(val) == 0 else math.inf
-        consistent = dev <= tolerance_pct
+            dev = 0.0 if float(val) == 0 else None
+            consistent = dev is not None
         all_consistent = all_consistent and consistent
         per_source.append({
             "source": src,
             "value": float(val),
-            "deviation_pct": round(dev, 4) if math.isfinite(dev) else None,
+            "deviation_pct": round(dev, 4) if dev is not None else None,
             "consistent": consistent,
         })
     return {
@@ -306,12 +320,11 @@ def benford_check(values: list[Any]) -> dict[str, Any]:
     """
     digits: list[int] = []
     for raw in values:
-        v = abs(float(raw))
-        if v > 0 and math.isfinite(v):
-            sig = 10 ** (math.log10(v) - math.floor(math.log10(v)))
-            d = int(sig)
-            if 1 <= d <= 9:
-                digits.append(d)
+        # Decimal construction preserves the supplied digits without a float
+        # round-trip or context rounding at a leading-digit boundary.
+        value = Decimal(int(raw)) if isinstance(raw, bool) else Decimal(str(raw))
+        if value.is_finite() and not value.is_zero():
+            digits.append(value.as_tuple().digits[0])
     n = len(digits)
     if n < 50:
         return {
@@ -402,9 +415,15 @@ def three_scenario_valuation(
 
     Returns:
         Dict with the assumptions and a ``scenarios`` list, each carrying its
-        ``future_eps``, ``target_price`` and ``upside_pct``.
+        ``future_eps``, ``target_price`` and ``upside_pct`` (``None`` when the
+        current price is not positive).
+
+    Raises:
+        ValueError: If ``years`` is negative.
     """
     p, eps, shares = _exact(current_price), _exact(current_eps), _exact(shares_billion)
+    if int(years) < 0:
+        raise ValueError(f"years must be >= 0, got {years!r}")
     spec = [
         ("bull", growth_optimistic, pe_optimistic),
         ("base", growth_neutral, pe_neutral),
@@ -423,14 +442,16 @@ def three_scenario_valuation(
         for _ in range(int(years)):
             future_eps = _CTX.multiply(future_eps, _CTX.add(Decimal("1"), g))
         target_price = _CTX.multiply(future_eps, target_pe)
-        upside = float(target_price - p) / float(p) * 100 if p != 0 else 0.0
+        # Upside relative to a non-positive price is undefined; report null
+        # rather than a 0% that reads as "fairly valued".
+        upside = float(target_price - p) / float(p) * 100 if p > 0 else None
         scenarios.append({
             "scenario": name,
             "annual_growth": float(g),
             "target_pe": float(target_pe),
             "future_eps": float(future_eps),
             "target_price": float(target_price),
-            "upside_pct": round(upside, 2),
+            "upside_pct": round(upside, 2) if upside is not None else None,
         })
     result: dict[str, Any] = {
         "current_price": float(p),
@@ -454,17 +475,17 @@ class FinancialRigorTool(BaseTool):
 
     name = "financial_rigor"
     description = (
-        "Verify financial-data accuracy with exact decimal arithmetic (no float "
-        "drift). Takes raw numbers only — does not fetch data. Pair it with the "
-        "market-data / financial-statement tools: fetch there, verify here. Six "
-        "sub-commands selected via `command`: 'verify_market_cap' (price x shares "
-        "vs reported cap, verdict at 1%/5%), 'verify_valuation' (PE/PB/ROE/P-FCF/"
-        "yields/PS from raw per-share inputs), 'cross_validate' (one field across "
-        "sources, flag deviations > tolerance_pct, expose median consensus), "
-        "'benford' (Benford first-digit fabrication check, needs >=50 samples), "
-        "'calc' (safe exact arithmetic on an expression string), 'three_scenario' "
-        "(bull/base/bear target prices from EPS-growth and target-PE assumptions)."
+        "Verify financial figures with exact decimal arithmetic (no float drift) from "
+        "raw numbers; fetches nothing, so fetch with the market-data / "
+        "financial-statement tools first. Select via `command`: 'verify_market_cap' "
+        "(price x shares vs reported cap, verdict at 1%/5%), 'verify_valuation' "
+        "(PE/PB/ROE/P-FCF/yields/PS from raw per-share inputs), 'cross_validate' (one "
+        "field across sources, flag deviations > tolerance_pct, median consensus), "
+        "'benford' (first-digit fabrication check, needs >=50 samples), 'calc' (safe "
+        "exact arithmetic on an expression string), 'three_scenario' (bull/base/bear "
+        "target prices from EPS-growth and target-PE assumptions)."
     )
+    catalog_summary = "Verify financial figures with exact decimals: market cap, valuation ratios, cross-source gaps, Benford, scenarios."
     parameters = {
         "type": "object",
         "properties": {
@@ -479,8 +500,7 @@ class FinancialRigorTool(BaseTool):
             "price": {"type": "number", "description": "Share price."},
             "shares": {
                 "type": "number",
-                "description": "verify_market_cap: total share count; "
-                               "three_scenario: share count in billions.",
+                "description": "verify_market_cap: total shares; three_scenario: shares in billions.",
             },
             "reported_cap": {"type": "number", "description": "Reported market cap."},
             "currency": {"type": "string", "description": "Currency label (display only)."},
@@ -497,7 +517,7 @@ class FinancialRigorTool(BaseTool):
             "unit": {"type": "string", "description": "cross_validate: unit label."},
             "tolerance_pct": {
                 "type": "number", "default": 2.0,
-                "description": "cross_validate: max acceptable percent deviation.",
+                "description": "cross_validate: max percent deviation.",
             },
             "values": {
                 "type": "array", "items": {"type": "number"},
@@ -505,12 +525,12 @@ class FinancialRigorTool(BaseTool):
             },
             "expr": {
                 "type": "string",
-                "description": "calc: arithmetic expression (numbers and + - * /).",
+                "description": "calc: expression of numbers and + - * /.",
             },
             "growth": {
                 "type": "array", "items": {"type": "number"},
                 "minItems": 3, "maxItems": 3,
-                "description": "three_scenario: annual EPS growth as a decimal [bull, base, bear], e.g. 0.15 for 15% (values > 1 are auto-treated as percent).",
+                "description": "three_scenario: annual EPS growth [bull, base, bear] as decimals, e.g. 0.15 (values > 1 are read as percent).",
             },
             "pe": {
                 "type": "array", "items": {"type": "number"},
@@ -595,6 +615,16 @@ class FinancialRigorTool(BaseTool):
                 {"status": "error", "command": command, "error": str(exc)},
                 ensure_ascii=False,
             )
-        return json.dumps(
-            {"status": "ok", "command": command, **result}, ensure_ascii=False,
-        )
+        try:
+            # allow_nan=False: a finite input can still overflow float() to inf,
+            # and NaN / Infinity are not valid JSON.
+            return json.dumps(
+                {"status": "ok", "command": command, **result},
+                ensure_ascii=False, allow_nan=False,
+            )
+        except ValueError:
+            return json.dumps(
+                {"status": "error", "command": command,
+                 "error": "result is not representable as a finite number"},
+                ensure_ascii=False,
+            )

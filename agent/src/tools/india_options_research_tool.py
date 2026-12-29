@@ -26,6 +26,7 @@ class IndiaOptionsResearchTool(BaseTool):
     """Fetch auto-ranked options strategy suggestions for an India underlying."""
 
     name = "get_india_options_research"
+    catalog_summary = "Build India options research: chain analytics and strategy context for one underlying."
     description = (
         "Run the India options-research pipeline for one underlying (index or "
         "NSE stock) and return its auto-ranked multi-leg strategy suggestions "

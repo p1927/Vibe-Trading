@@ -14,7 +14,7 @@ from src.trade.session_context import (
 
 @dataclass(frozen=True)
 class _Entry:
-    title: str
+    name: str
     description: str
     body: str
     memory_type: str = "project"
@@ -93,7 +93,7 @@ def test_filters_nifty_injection_memory_on_us_spy_session() -> None:
         "execution_market": "US",
     }
     entry = _Entry(
-        title="Phase-2 prompt-injection — eleventh instance (SPY/NIFTY)",
+        name="Phase-2 prompt-injection — eleventh instance (SPY/NIFTY)",
         description="cross-ticker drift",
         body="Embedded NIFTY options long_straddle blocks in SPY Alpaca turn.",
     )
@@ -107,14 +107,14 @@ def test_filters_e2e_memory_on_autonomous_in_session() -> None:
         "execution_market": "IN",
     }
     entry = _Entry(
-        title="Bootstrap retry heuristic",
+        name="Bootstrap retry heuristic",
         description="dev",
         body="Commit from cached context rather than burn further context on idempotent reads.",
         keywords=("e2e-test",),
     )
     assert memory_matches_session(entry, cfg) is False
     # the tag decides, not the wording: untagged text that used to match is a real memory now
-    untagged = _Entry(title=entry.title, description=entry.description, body=entry.body)
+    untagged = _Entry(name=entry.name, description=entry.description, body=entry.body)
     assert memory_matches_session(untagged, cfg) is True
 
 
@@ -125,7 +125,7 @@ def test_keeps_trading_memory_on_autonomous_in_session() -> None:
         "execution_market": "IN",
     }
     entry = _Entry(
-        title="NIFTY iron condor sizing",
+        name="NIFTY iron condor sizing",
         description="options",
         body="Low VIX regime favors iron condor on NIFTY with 0.5% spot move watch.",
     )

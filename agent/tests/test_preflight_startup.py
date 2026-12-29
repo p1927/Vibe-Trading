@@ -28,7 +28,7 @@ def test_boot_gate_runs_no_network_probe(monkeypatch: pytest.MonkeyPatch) -> Non
     def network(*_a, **_k):
         raise AssertionError("boot gate made a network probe")
 
-    for name in ("_check_okx", "_check_yfinance", "_check_ccxt", "check_prediction_ml"):
+    for name in ("_check_ccxt", "check_prediction_ml"):
         monkeypatch.setattr(startup, name, network)
     pings: list[bool] = []
 
@@ -75,10 +75,8 @@ def test_background_probes_log_failures_and_never_raise(
 ) -> None:
     monkeypatch.setattr(startup, "_check_llm_provider",
                         lambda: CheckResult("LLM (x)", "error", "SSLError", "agent cannot function", critical=True))
-    monkeypatch.setattr(startup, "_check_okx",
-                        lambda: CheckResult("OKX API", "error", "timeout", "crypto backtest unavailable"))
-    monkeypatch.setattr(startup, "_check_yfinance", lambda: CheckResult("yfinance", "ready", "reachable", ""))
-    monkeypatch.setattr(startup, "_check_ccxt", lambda: CheckResult("ccxt", "ready", "installed", ""))
+    monkeypatch.setattr(startup, "_check_ccxt",
+                        lambda: CheckResult("ccxt", "error", "timeout", "crypto backtest unavailable"))
     monkeypatch.setattr(startup, "check_prediction_ml", lambda: CheckResult("Prediction ML", "ready", "ok", ""))
 
     with caplog.at_level(logging.WARNING, logger=startup.__name__):
@@ -88,5 +86,5 @@ def test_background_probes_log_failures_and_never_raise(
     assert thread.daemon and not thread.is_alive()
     levels = {r.getMessage().split(":")[0]: r.levelno for r in caplog.records}
     assert levels["preflight probe LLM (x)"] == logging.ERROR
-    assert levels["preflight probe OKX API"] == logging.WARNING
-    assert "preflight probe yfinance" not in levels
+    assert levels["preflight probe ccxt"] == logging.WARNING
+    assert "preflight probe Prediction ML" not in levels

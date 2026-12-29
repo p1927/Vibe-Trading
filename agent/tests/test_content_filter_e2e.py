@@ -13,12 +13,16 @@ backtest on 159516.SZ).  Verifies the entire pipeline:
 
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+
+
 from pathlib import Path
 from typing import Any, Callable
 
 import pytest
 
-from src.providers.chat import LLMResponse, ToolCallRequest
+from src.kernel.contracts import LLMResponse, ToolCallRequest
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +56,7 @@ class _InterleavedFilterLLM:
         timeout: int | None = None,
         idle_timeout_s: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_waiting_chunk=None,
     ) -> LLMResponse:
         self.calls += 1
         # Calls 1 and 3: content filter triggered
@@ -97,6 +102,7 @@ class _CleanRunLLM:
         timeout: int | None = None,
         idle_timeout_s: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_waiting_chunk=None,
     ) -> LLMResponse:
         self.calls += 1
         if self.calls < 5:
@@ -127,14 +133,14 @@ def _run(
     llm: Any,
     max_iterations: int = 5,
 ) -> dict[str, Any]:
-    """Build an AgentLoop, wire up a scratch run_dir, and execute."""
-    from src.agent.loop import AgentLoop
-    from src.memory.persistent import PersistentMemory
+    """Build an AgentRuntime, wire up a scratch run_dir, and execute."""
+    from src.agent.runtime import AgentRuntime
+    from src.memory.store import MemoryStore
     from src.tools import build_registry
 
-    pm = PersistentMemory()
-    agent = AgentLoop(
-        registry=build_registry(persistent_memory=pm, include_shell_tools=False),
+    pm = MemoryStore()
+    agent = AgentRuntime(
+        registry=build_registry(policy=ToolPolicy.from_config(get_env_config()), persistent_memory=pm, include_shell_tools=False),
         llm=llm,
         max_iterations=max_iterations,
         persistent_memory=pm,
@@ -147,9 +153,9 @@ def _run(
 
 def _read_trace(run_dir: str) -> list[dict[str, Any]]:
     """Read trace.jsonl entries from a run directory."""
-    from src.agent.trace import TraceWriter
+    from tests.recording_helpers import records_at
 
-    return TraceWriter.read(Path(run_dir))
+    return records_at(Path(run_dir))
 
 
 # ---------------------------------------------------------------------------

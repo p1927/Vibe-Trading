@@ -56,16 +56,18 @@ def print_banner(
     console: Console,
     *,
     model: str,
-    skills: int,
-    tools: int,
-    sessions: int,
     version: str = _VERSION,
     mode: str = "cli",
-    **_: object,
 ) -> None:
-    """Render the cold-start banner once before the prompt appears."""
+    """Render the cold-start banner once before the prompt appears.
 
-    del skills, tools, sessions
+    Args:
+        console: Rich console receiving the banner.
+        model: Model label displayed below the logo.
+        version: Version label displayed below the logo.
+        mode: Mode label displayed below the logo.
+    """
+
     width = max(len(line.rstrip()) for line in _LOGO)
     pad = _center_pad(console, width)
 

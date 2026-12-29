@@ -629,7 +629,7 @@ export function CommandCenter() {
 
   useEffect(() => {
     let cancelled = false;
-    // One-time metadata fetch (which agents exist) — not something that needs to ride the
+    // One-time metadata read (which agents exist) — not something that needs to ride the
     // live stream; the stream itself starts once an agentId is picked below.
     api
       .listAutonomousAgents()

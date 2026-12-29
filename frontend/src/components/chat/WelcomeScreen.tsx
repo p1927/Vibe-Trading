@@ -1,265 +1,188 @@
+import { MarketPulse } from "./MarketPulse";
+import { Link } from "react-router";
+import { useSessionsStore } from "@/stores/sessions";
+import { FoldMark } from "@/components/ui/FoldMark";
+import { useContentHeight } from "@/hooks/useContentHeight";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, TrendingUp, Globe, Sparkles, Users, UserCircle2, NotebookPen, Landmark, Gem } from "lucide-react";
+import { Search, ChartPie, FileText, History, ArrowUpRight, TrendingUp, Globe, Sparkles, Users, UserCircle2, NotebookPen, Landmark, Gem } from "lucide-react";
 
-interface Example {
-  titleKey: string;
-  descKey: string;
-  promptKey: string;
-}
 
-interface Category {
-  labelKey: string;
-  icon: React.ReactNode;
-  color: string;
-  examples: Example[];
-}
+const CATEGORIES = [
+  { name: "multiMarketBacktest", icon: TrendingUp, examples: ["adaptStrategy", "crossMarketPortfolio", "btcMacd", "usTechMaxDiv"] },
+  { name: "researchAnalysis", icon: Sparkles, examples: ["multiFactorAlpha", "optionsGreeks"] },
+  { name: "valueInvesting", icon: Gem, examples: ["valueCommittee", "bottleneckHunter", "thesisTracker", "valuationCheck"] },
+  { name: "deskTeams", icon: Users, examples: ["investmentCommittee", "quantStrategyDesk"] },
+  { name: "docWebResearch", icon: Globe, examples: ["earningsReport", "macroResearch"] },
+  { name: "tradeJournal", icon: NotebookPen, examples: ["analyzeBrokerExport", "diagnoseBehavior"] },
+  { name: "tradingConnectors", icon: Landmark, examples: ["checkConnector", "analyzePortfolio", "quoteTrend"] },
+  { name: "shadowAccount", icon: UserCircle2, examples: ["trainShadow", "shadowDelta", "shadowReport"] },
+] as const;
 
-const CATEGORIES: Category[] = [
-  {
-    labelKey: "welcome.categories.multiMarketBacktest",
-    icon: <TrendingUp className="h-4 w-4" />,
-    color: "text-red-400 border-red-500/30 hover:border-red-500/60 hover:bg-red-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.crossMarketPortfolio",
-        descKey: "welcome.examples.crossMarketPortfolioDesc",
-        promptKey: "welcome.examples.crossMarketPortfolioPrompt",
-      },
-      {
-        titleKey: "welcome.examples.btcMacd",
-        descKey: "welcome.examples.btcMacdDesc",
-        promptKey: "welcome.examples.btcMacdPrompt",
-      },
-      {
-        titleKey: "welcome.examples.usTechMaxDiv",
-        descKey: "welcome.examples.usTechMaxDivDesc",
-        promptKey: "welcome.examples.usTechMaxDivPrompt",
-      },
-    ],
-  },
-  {
-    labelKey: "welcome.categories.researchAnalysis",
-    icon: <Sparkles className="h-4 w-4" />,
-    color: "text-amber-400 border-amber-500/30 hover:border-amber-500/60 hover:bg-amber-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.multiFactorAlpha",
-        descKey: "welcome.examples.multiFactorAlphaDesc",
-        promptKey: "welcome.examples.multiFactorAlphaPrompt",
-      },
-      {
-        titleKey: "welcome.examples.optionsGreeks",
-        descKey: "welcome.examples.optionsGreeksDesc",
-        promptKey: "welcome.examples.optionsGreeksPrompt",
-      },
-    ],
-  },
-  {
-    labelKey: "welcome.categories.valueInvesting",
-    icon: <Gem className="h-4 w-4" />,
-    color: "text-yellow-400 border-yellow-500/30 hover:border-yellow-500/60 hover:bg-yellow-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.valueCommittee",
-        descKey: "welcome.examples.valueCommitteeDesc",
-        promptKey: "welcome.examples.valueCommitteePrompt",
-      },
-      {
-        titleKey: "welcome.examples.bottleneckHunter",
-        descKey: "welcome.examples.bottleneckHunterDesc",
-        promptKey: "welcome.examples.bottleneckHunterPrompt",
-      },
-      {
-        titleKey: "welcome.examples.thesisTracker",
-        descKey: "welcome.examples.thesisTrackerDesc",
-        promptKey: "welcome.examples.thesisTrackerPrompt",
-      },
-      {
-        titleKey: "welcome.examples.valuationCheck",
-        descKey: "welcome.examples.valuationCheckDesc",
-        promptKey: "welcome.examples.valuationCheckPrompt",
-      },
-    ],
-  },
-  {
-    labelKey: "welcome.categories.swarmTeams",
-    icon: <Users className="h-4 w-4" />,
-    color: "text-violet-400 border-violet-500/30 hover:border-violet-500/60 hover:bg-violet-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.investmentCommittee",
-        descKey: "welcome.examples.investmentCommitteeDesc",
-        promptKey: "welcome.examples.investmentCommitteePrompt",
-      },
-      {
-        titleKey: "welcome.examples.quantStrategyDesk",
-        descKey: "welcome.examples.quantStrategyDeskDesc",
-        promptKey: "welcome.examples.quantStrategyDeskPrompt",
-      },
-    ],
-  },
-  {
-    labelKey: "welcome.categories.docWebResearch",
-    icon: <Globe className="h-4 w-4" />,
-    color: "text-blue-400 border-blue-500/30 hover:border-blue-500/60 hover:bg-blue-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.earningsReport",
-        descKey: "welcome.examples.earningsReportDesc",
-        promptKey: "welcome.examples.earningsReportPrompt",
-      },
-      {
-        titleKey: "welcome.examples.macroResearch",
-        descKey: "welcome.examples.macroResearchDesc",
-        promptKey: "welcome.examples.macroResearchPrompt",
-      },
-    ],
-  },
-  {
-    labelKey: "welcome.categories.tradeJournal",
-    icon: <NotebookPen className="h-4 w-4" />,
-    color: "text-orange-400 border-orange-500/30 hover:border-orange-500/60 hover:bg-orange-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.analyzeBrokerExport",
-        descKey: "welcome.examples.analyzeBrokerExportDesc",
-        promptKey: "welcome.examples.analyzeBrokerExportPrompt",
-      },
-      {
-        titleKey: "welcome.examples.diagnoseBehavior",
-        descKey: "welcome.examples.diagnoseBehaviorDesc",
-        promptKey: "welcome.examples.diagnoseBehaviorPrompt",
-      },
-    ],
-  },
-  {
-    labelKey: "welcome.categories.tradingConnectors",
-    icon: <Landmark className="h-4 w-4" />,
-    color: "text-cyan-400 border-cyan-500/30 hover:border-cyan-500/60 hover:bg-cyan-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.checkConnector",
-        descKey: "welcome.examples.checkConnectorDesc",
-        promptKey: "welcome.examples.checkConnectorPrompt",
-      },
-      {
-        titleKey: "welcome.examples.analyzePortfolio",
-        descKey: "welcome.examples.analyzePortfolioDesc",
-        promptKey: "welcome.examples.analyzePortfolioPrompt",
-      },
-      {
-        titleKey: "welcome.examples.quoteTrend",
-        descKey: "welcome.examples.quoteTrendDesc",
-        promptKey: "welcome.examples.quoteTrendPrompt",
-      },
-    ],
-  },
-  {
-    labelKey: "welcome.categories.shadowAccount",
-    icon: <UserCircle2 className="h-4 w-4" />,
-    color: "text-emerald-400 border-emerald-500/30 hover:border-emerald-500/60 hover:bg-emerald-500/5",
-    examples: [
-      {
-        titleKey: "welcome.examples.trainShadow",
-        descKey: "welcome.examples.trainShadowDesc",
-        promptKey: "welcome.examples.trainShadowPrompt",
-      },
-      {
-        titleKey: "welcome.examples.shadowDelta",
-        descKey: "welcome.examples.shadowDeltaDesc",
-        promptKey: "welcome.examples.shadowDeltaPrompt",
-      },
-      {
-        titleKey: "welcome.examples.shadowReport",
-        descKey: "welcome.examples.shadowReportDesc",
-        promptKey: "welcome.examples.shadowReportPrompt",
-      },
-    ],
-  },
-];
+const FEATURED = [
+  { example: "crossMarketPortfolio", category: "multiMarketBacktest" },
+  { example: "thesisTracker", category: "valueInvesting" },
+] as const;
 
-const CAPABILITY_CHIP_KEYS = [
-  "welcome.capabilities.financeSkills",
-  "welcome.capabilities.swarmTeams",
-  "welcome.capabilities.autoTools",
-  "welcome.capabilities.markets",
-  "welcome.capabilities.connectors",
-  "welcome.capabilities.timeframes",
-  "welcome.capabilities.optimizers",
-  "welcome.capabilities.riskMetrics",
-  "welcome.capabilities.options",
-  "welcome.capabilities.pdfWeb",
-  "welcome.capabilities.factorML",
-  "welcome.capabilities.journalAnalyzer",
-  "welcome.capabilities.shadowBacktest",
-  "welcome.capabilities.memory",
-  "welcome.capabilities.sessionSearch",
+const QUICK_ACTIONS = [
+  {
+    titleKey: "welcome.tasks.research",
+    promptKey: "welcome.tasks.researchPrompt",
+    icon: <Search aria-hidden />,
+  },
+  {
+    titleKey: "welcome.tasks.backtest",
+    promptKey: "welcome.tasks.backtestPrompt",
+    icon: <TrendingUp aria-hidden />,
+  },
+  {
+    titleKey: "welcome.tasks.portfolio",
+    promptKey: "welcome.tasks.portfolioPrompt",
+    icon: <ChartPie aria-hidden />,
+  },
 ] as const;
 
 interface Props {
-  onExample: (s: string) => void;
+  onExample: (prompt: string) => void;
+  showWelcome?: boolean;
+  children?: React.ReactNode;
 }
 
-export function WelcomeScreen({ onExample }: Props) {
+export function WelcomeScreen({ onExample, showWelcome = true, children }: Props) {
   const { t } = useTranslation();
+  const [selected, setSelected] = useState<string>();
+  const fillExample = (prompt: string) => {
+    setSelected(prompt);
+    onExample(prompt);
+  };
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-8 text-center">
-      {/* Header */}
-      <div className="space-y-3">
-        <div className="h-16 w-16 mx-auto rounded-2xl bg-gradient-to-br from-primary/80 to-info/80 flex items-center justify-center shadow-lg">
-          <Bot className="h-8 w-8 text-white" />
+    <div className={showWelcome ? "chat-column research-desk" : "chat-column"}
+      onInput={selected ? () => setSelected(undefined) : undefined}>
+      {showWelcome && <header className="desk-heading">
+        <h1 className="research-question">{t("home.help")}</h1>
+      </header>}
+      {children}
+      {showWelcome && <>
+        <Suggestions selected={selected} onExample={fillExample} />
+        <MarketPulse overview onAsk={fillExample} />
+        <div className="mt-10">
+          <RecentWork />
         </div>
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">{t('welcome.title')}</h2>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto leading-relaxed">
-            {t('welcome.subtitle')}
-          </p>
-          <p className="text-sm text-muted-foreground mt-2 max-w-md leading-relaxed mx-auto">
-            {t('welcome.describePrompt')}
-          </p>
+      </>}
+    </div>
+  );
+}
+
+function RecentWork() {
+  const { t } = useTranslation();
+  const sessions = useSessionsStore(state => state.sessions);
+  const recent = sessions.filter(item => item.title?.trim()).slice(0, 2);
+  if (!recent.length) return null;
+  return <section className="recent-work" aria-label={t("journey.resume")}>
+    <h2><History aria-hidden className="size-4" />{t("journey.resume")}</h2>
+    {recent.map(item => <Link key={item.session_id} to={`/agent?session=${encodeURIComponent(item.session_id)}`}
+      title={item.title} className="min-w-0 truncate rounded-sm hover:underline focus-visible:outline-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{item.title}</Link>)}
+    <Link className="rounded-sm text-muted-foreground hover:underline focus-visible:outline-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3" to="/reports">{t("layout.reports")}<ArrowUpRight aria-hidden className="size-4 rtl:-rotate-90" /></Link>
+  </section>;
+}
+
+function Suggestions({ onExample, selected }: Pick<Props, "onExample"> & { selected?: string }) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const library = useContentHeight(open);
+  const [visited, setVisited] = useState(false);
+  const [category, setCategory] = useState(0);
+  const tabs = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const choose = (prompt: string) => {
+    setOpen(false);
+    onExample(prompt);
+  };
+  const selectExample = (key: typeof CATEGORIES[number]["examples"][number]) => {
+    choose(t(`welcome.examples.${key}Prompt`));
+  };
+
+  return (
+    <div className="welcome-suggestions mt-3 [container-type:inline-size]" onKeyDown={(event) => {
+      if (open && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }}>
+      <div className="task-launchers">
+        <div className="contents" role="group" aria-label={t("welcome.quickActions")} aria-describedby="suggestion-hint">
+          {QUICK_ACTIONS.map(({ titleKey, promptKey, icon }) => (
+            <button key={titleKey} type="button" title={t(promptKey)} aria-pressed={selected === t(promptKey)}
+              className={selected === t(promptKey) ? "task-launch text-primary" : "task-launch"}
+              onClick={() => choose(t(promptKey))}>
+              {icon}<span>{t(titleKey)}</span>
+            </button>
+          ))}
         </div>
+        <button type="button" ref={trigger} aria-expanded={open} aria-controls="welcome-examples"
+          className="desk-examples" onClick={() => { setVisited(true); setOpen(!open); }}>
+          {t("welcome.browseAllExamples")}
+          <FoldMark />
+        </button>
       </div>
+      <p id="suggestion-hint" className="sr-only">{t("welcome.tasks.hint")}</p>
+      <div id="welcome-examples" inert={!open} aria-hidden={!open} className="overflow-hidden motion-safe:transition-[height,opacity] motion-safe:duration-200 aria-hidden:opacity-0">
+        <div ref={library} className="pt-4">
+        <button type="button"
+          className="task-launch" aria-pressed={selected === t("welcome.examples.earningsReportPrompt")}
+          onClick={() => selectExample("earningsReport")}>
+          <FileText aria-hidden /><span>{t("welcome.examples.earningsReport")}</span>
+        </button>
 
-      {/* Capability chips */}
-      <div className="flex flex-wrap justify-center gap-2 max-w-lg">
-        {CAPABILITY_CHIP_KEYS.map((key) => (
-          <span
-            key={key}
-            className="px-2.5 py-1 text-xs rounded-full border border-border/60 text-muted-foreground bg-muted/30"
-          >
-            {t(key)}
-          </span>
-        ))}
-      </div>
-
-      {/* Example categories grid */}
-      <div className="w-full max-w-2xl text-left space-y-4">
-        <p className="text-xs text-muted-foreground px-1">{t('welcome.tryExample')}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {CATEGORIES.map((cat) => (
-            <div key={cat.labelKey} className="space-y-2">
-              <div className={`flex items-center gap-1.5 text-xs font-medium px-1 ${cat.color.split(" ").filter(c => c.startsWith("text-")).join(" ")}`}>
-                {cat.icon}
-                <span>{t(cat.labelKey as any)}</span>
-              </div>
-              <div className="space-y-1.5">
-                {cat.examples.map((ex) => (
-                  <button
-                    key={ex.titleKey}
-                    onClick={() => onExample(t(ex.promptKey as any))}
-                    className={`block w-full text-left px-3 py-2.5 rounded-xl border transition-colors ${cat.color}`}
-                  >
-                    <span className="text-sm font-medium text-foreground leading-snug">
-                      {t(ex.titleKey as any)}
-                    </span>
-                    <span className="block text-xs text-muted-foreground mt-0.5 leading-snug">
-                      {t(ex.descKey as any)}
-                    </span>
+          {visited && <section aria-label={t("welcome.featured")} className="desk-featured">
+            {FEATURED.map(({ example, category }) => (
+              <button key={example} type="button" className="inline-flex min-h-11 items-center rounded-sm text-start text-sm hover:underline focus-visible:outline-primary" onClick={() => selectExample(example)}>
+                <span className="sr-only">{t(`welcome.categories.${category}`)} · </span>
+                {t(`welcome.examples.${example}`)}
+              </button>
+            ))}
+          </section>}
+          <div id="welcome-example-library" aria-hidden={!open}>
+            {visited && <>
+              <select className="desk-category" aria-controls="example-list" aria-label={t("welcome.browseAllExamples")} value={category}
+                onChange={e => setCategory(Number(e.currentTarget.value))}>
+                {CATEGORIES.map(({name}, index) => <option key={name} value={index}>{t(`welcome.categories.${name}`)}</option>)}
+              </select>
+              <div ref={tabs} className="desk-tabs flex flex-wrap gap-1" role="tablist" aria-label={t("welcome.browseAllExamples")}
+                onKeyDown={event => {
+                  const forward = i18n.dir() === "rtl" ? "ArrowLeft" : "ArrowRight";
+                  const count = CATEGORIES.length;
+                  let next: number;
+                  if (event.key === "Home") next = 0;
+                  else if (event.key === "End") next = count - 1;
+                  else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                    next = (category + (event.key === forward ? 1 : -1) + count) % count;
+                  } else return;
+                  event.preventDefault();
+                  setCategory(next);
+                  tabs.current?.querySelectorAll("button")[next]?.focus();
+                }}>
+                {CATEGORIES.map(({ name, icon: Icon }, index) => (
+                  <button key={name} id={`welcome-category-${name}`} type="button" role="tab" tabIndex={index === category ? 0 : -1} aria-selected={index === category} aria-controls="example-list"
+                    onClick={() => setCategory(index)}
+                    className="suggestion-chip border-transparent text-muted-foreground aria-selected:bg-muted aria-selected:text-foreground">
+                    <Icon className="h-4 w-4" aria-hidden />{t(`welcome.categories.${name}`)}
                   </button>
                 ))}
               </div>
-            </div>
-          ))}
+              <div id="example-list" aria-labelledby={`welcome-category-${CATEGORIES[category].name}`} aria-label={t(`welcome.categories.${CATEGORIES[category].name}`)} role="tabpanel" className="mt-3 grid gap-1 sm:grid-cols-2">
+                {CATEGORIES[category].examples.map(example => (
+                  <button key={example} type="button" onClick={() => selectExample(example)}
+                    className="rounded-lg p-3 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary/40">
+                    <span className="block text-sm font-medium">{t(`welcome.examples.${example}`)}</span>
+                    <span className="block text-xs text-muted-foreground">{t(`welcome.examples.${example}Desc`)}</span>
+                  </button>
+                ))}
+              </div>
+            </>}
+          </div>
         </div>
       </div>
     </div>

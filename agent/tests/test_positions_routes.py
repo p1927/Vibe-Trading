@@ -22,7 +22,7 @@ from trade_integrations.autonomous_agents.store import save_agent
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     tmp = Path(tempfile.mkdtemp(prefix="positions_routes_test_"))
     monkeypatch.setattr(hub_context, "get_hub_dir", lambda: tmp)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 

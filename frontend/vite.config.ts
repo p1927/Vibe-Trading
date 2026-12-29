@@ -4,13 +4,12 @@ import path from "path";
 
 const PROXY_PATHS = [
   "/api",
+  "/data",
   "/auth",
   "/sessions",
-  "/swarm/presets",
-  "/swarm/runs",
-  "/qveris",
   "/settings/llm",
   "/settings/data-sources",
+  "/settings/custom-providers",
   "/channels",
   "/mandate",
   "/autonomous-agents",
@@ -29,6 +28,7 @@ const PROXY_PATHS = [
   "/scheduler-registry",
   "/skills",
   "/system",
+  "/qveris",
 ];
 
 export default defineConfig(({ mode }) => {
@@ -124,6 +124,8 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks: (id: string) => {
             if (/node_modules\/(react|react-dom|react-router)\//.test(id)) return "vendor-react";
+            if (/node_modules\/echarts\/lib\/chart\//.test(id)) return "vendor-series";
+            if (/node_modules\/zrender\//.test(id)) return "vendor-renderer";
             if (/node_modules\/(echarts|plotly\.js|react-plotly\.js|lightweight-charts)\//.test(id)) return "vendor-charts";
             return undefined;
           },

@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { Agent } from "../Agent";
 import { useAgentStore } from "@/stores/agent";
@@ -15,8 +15,8 @@ import { useAgentStore } from "@/stores/agent";
 const apiMock = vi.hoisted(() => ({
   getGoal: vi.fn(),
   getLLMSettings: vi.fn(),
-  getRun: vi.fn(),
-  getSessionMessages: vi.fn(),
+  getRunPreview: vi.fn(),
+  getSessionThread: vi.fn(),
   sseUrl: vi.fn((sid: string) => `/sessions/${sid}/events`),
 }));
 
@@ -26,9 +26,19 @@ const sseMock = vi.hoisted(() => ({
   onStatusChange: vi.fn(),
 }));
 
+// The fork's research drawer reads its own endpoints; these tests are about the chat.
+vi.mock("@/components/research/ContextDrawer", async (original) => ({
+  ...(await original<object>()),
+  ContextDrawer: () => null,
+}));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-  return { ...actual, api: apiMock };
+  const { threadFixture } = await import("./threadFixture");
+  return { ...actual, api: { ...apiMock,
+    getSessionProject: async () => ({ project: null }),
+    getSessionThread: async (sid: string) => threadFixture(await apiMock.getSessionThread(sid)),
+    listPendingInputs: async () => ({ items: [] }),
+  } };
 });
 
 vi.mock("@/hooks/useSSE", () => ({
@@ -86,7 +96,7 @@ describe("Agent background stream completion reconciliation", () => {
   });
 
   it("clears a background session's stale streamingSessionId once its reply is committed", async () => {
-    apiMock.getSessionMessages.mockImplementation((sid: string) => (
+    apiMock.getSessionThread.mockImplementation((sid: string) => (
       sid === "session-bg" ? Promise.resolve([storedReply(sid)]) : Promise.resolve([])
     ));
 
@@ -95,7 +105,7 @@ describe("Agent background stream completion reconciliation", () => {
       { initialEntries: ["/?session=session-one"] },
     );
     render(<RouterProvider router={router} />);
-    await waitFor(() => expect(apiMock.getSessionMessages).toHaveBeenCalledWith("session-one"));
+    await waitFor(() => expect(apiMock.getSessionThread).toHaveBeenCalledWith("session-one"));
 
     // Simulate: session-bg was mid-turn when the user navigated away from it earlier.
     act(() => {
@@ -112,7 +122,7 @@ describe("Agent background stream completion reconciliation", () => {
   });
 
   it("leaves streamingSessionId alone when the background session genuinely has no reply yet", async () => {
-    apiMock.getSessionMessages.mockImplementation((sid: string) => (
+    apiMock.getSessionThread.mockImplementation((sid: string) => (
       sid === "session-bg" ? Promise.resolve([storedPrompt(sid)]) : Promise.resolve([])
     ));
 
@@ -121,7 +131,7 @@ describe("Agent background stream completion reconciliation", () => {
       { initialEntries: ["/?session=session-one"] },
     );
     render(<RouterProvider router={router} />);
-    await waitFor(() => expect(apiMock.getSessionMessages).toHaveBeenCalledWith("session-one"));
+    await waitFor(() => expect(apiMock.getSessionThread).toHaveBeenCalledWith("session-one"));
 
     act(() => {
       useAgentStore.setState({ streamingSessionId: "session-bg" });
@@ -132,8 +142,27 @@ describe("Agent background stream completion reconciliation", () => {
     });
 
     await waitFor(() => {
-      expect(apiMock.getSessionMessages).toHaveBeenCalledWith("session-bg");
+      expect(apiMock.getSessionThread).toHaveBeenCalledWith("session-bg");
     });
     expect(useAgentStore.getState().streamingSessionId).toBe("session-bg");
+  });
+
+  it("recovers an unavailable conversation without discarding the composer draft", async () => {
+    apiMock.getSessionThread.mockReset()
+      .mockRejectedValueOnce(new Error("History unavailable"))
+      .mockResolvedValueOnce([storedReply("session-one")]);
+    const router = createMemoryRouter(
+      [{ path: "/", element: <Agent /> }],
+      { initialEntries: ["/?session=session-one"] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("History unavailable");
+    const composer = screen.getByRole("textbox");
+    fireEvent.change(composer, { target: { value: "Keep my draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Retry connection" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    await waitFor(() => expect(useAgentStore.getState().messages.some((message) => message.content === "done")).toBe(true));
+    expect(composer).toHaveValue("Keep my draft");
+    expect(apiMock.getSessionThread).toHaveBeenCalledTimes(2);
   });
 });

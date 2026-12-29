@@ -18,8 +18,8 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from src.core.atomic_write import atomic_write_text
-from src.agent.frontmatter import parse_frontmatter
-from src.memory.persistent import memory_lock
+from src.core.file_lock import file_lock
+from src.product.resources.frontmatter import parse_frontmatter
 
 E2E_TAG = "e2e-test"
 
@@ -60,9 +60,7 @@ def retag_legacy_e2e_entries(memory_dir: Path, *, apply: bool = False) -> list[P
     """
     changed: list[Path] = []
     # A dry run must not touch the home at all (memory_lock creates a .lock file).
-    with (memory_lock(memory_dir) if apply else nullcontext(True)) as acquired:
-        if not acquired:
-            raise RuntimeError(f"memory lock timeout for {memory_dir}; retag not applied")
+    with (file_lock(memory_dir / "retag") if apply else nullcontext()):
         for path in sorted(memory_dir.rglob("*.md")):
             if path.name == "MEMORY.md":
                 continue

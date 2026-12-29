@@ -29,9 +29,41 @@ env:
   NPM_CONFIG_FUND: "false"
 
 jobs:
+  change-scope:
+    name: Detect CI scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      scope: ${{ steps.changes.outputs.scope }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Classify the checked-out diff
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # For pull requests, HEAD is GitHub's test merge commit. For pushes,
+          # before may be outside the shallow clone when several commits land.
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" =~ [1-9a-f] ]] &&
+              ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" ||
+              echo "Base unavailable. Running full CI."
+          fi
+          scope=$(python3 tools/ci_readme.py scope "$BASE_SHA")
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "CI scope: $scope"
+
   hash-lock:
     name: Hash lock / ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
+    needs: change-scope
+    # Expand the matrix even for README changes so its required check names exist.
+    runs-on: ${{ needs.change-scope.outputs.scope == 'readme' && 'ubuntu-latest' || matrix.runner }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -48,17 +80,24 @@ jobs:
             architecture: x64
 
     steps:
+      - name: Report README-only scope
+        if: needs.change-scope.outputs.scope == 'readme'
+        run: echo "README-only diff. Dependency lock checks are skipped."
+
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.change-scope.outputs.scope == 'full'
 
-      # actions/setup-python v7.0.0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      # actions/setup-python v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: needs.change-scope.outputs.scope == 'full'
         with:
           python-version: "3.11"
           architecture: ${{ matrix.architecture }}
           cache: pip
 
       - name: Verify hash-locked dependencies
+        if: needs.change-scope.outputs.scope == 'full'
         # Both locks, separately: each must be internally complete on its own,
         # because the Docker build installs them as two independent
         # --require-hashes passes. A native matrix is required because package
@@ -67,24 +106,38 @@ jobs:
           python -m pip install --dry-run --ignore-installed --require-hashes -r requirements-lock.txt
           python -m pip install --dry-run --ignore-installed --require-hashes -r requirements-channels-lock.txt
 
-  test:
-    name: test / Python ${{ matrix.python-version }}
+  python-shard:
+    name: Python ${{ matrix.python-version }} / shard ${{ matrix.shard }}
+    needs: change-scope
+    if: needs.change-scope.outputs.scope == 'full'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Distinct output names keep parallel jobs from overwriting one another.
+    outputs:
+      py311_0: ${{ steps.report.outputs.py311_0 }}
+      py311_1: ${{ steps.report.outputs.py311_1 }}
+      py314_0: ${{ steps.report.outputs.py314_0 }}
+      py314_1: ${{ steps.report.outputs.py314_1 }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         # The floor and the ceiling of `requires-python` in pyproject.toml.
         # The ceiling leg exists because the <3.14 cap came off in 0bb1d870:
         # supporting a version nothing exercises is how the cap got stale in
-        # the first place. Raise the upper leg whenever the floor or a new
-        # CPython release moves.
+        # the first place. The cap is <3.15 since #2472 (a segfault at startup
+        # on 3.15.2): raise it together with this leg once 3.15 runs green.
         python-version: ["3.11", "3.14"]
+        shard: [0, 1]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      # Desk A/B tests use git archive on the original D1 implementation.
+      # Keep the checkout shallow and fetch just that extra snapshot.
+      - name: Fetch the pinned Desk comparison revision
+        run: git fetch --no-tags --depth=1 origin 46d1e0808e0b2580e2c77c1a57a08b90e4b61d19
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -95,21 +148,42 @@ jobs:
         # OpenBB Workspace bridge would report green while never being exercised.
         # `stats` is included for the same reason: the quantlib econometrics
         # tests skip without statsmodels/arch, and skipped is not tested.
-        run: pip install -e ".[dev,openbb,stats]"
+        # BaoStock-backed history contract tests exercise the real SDK with
+        # controlled replies, so install the existing optional source extra.
+        # The execution extra installs Nautilus Trader on Python >= 3.12.
+        # Exercise both ib_async generations with offline TWS callbacks.
+        # The other broker SDKs run on 3.11 with offline replies or loopback servers.
+        run: |
+          extras=dev,openbb,stats,anthropic,matrix,execution,ibkr
+          if [[ "${{ matrix.python-version }}" == "3.11" ]]; then
+            extras+=,dhan,longbridge,okx,shoonya,zerodha
+            sdks=(alpaca-py==0.45.0 futu-api==10.12.7208 ib_async==2.2.0 tigeropen==3.9.5)
+          else
+            sdks=(ib_async==3.1.0)
+          fi
+          python -m pip install -e ".[$extras]" "${sdks[@]}"
 
       - name: Verify optional extras under test are importable
         # Fails loudly if an extra stops resolving, instead of letting its
         # suite silently degrade to skips.
         run: |
+          python -c "import ib_async; print('ib_async', ib_async.__version__)"
+          python -c "import nio; from src.channels.matrix import MatrixChannel"
           python -c "import openbb_ai, importlib.metadata as m; print('openbb-ai', m.version('openbb-ai'))"
           python -c "import statsmodels; print('statsmodels', statsmodels.__version__)"
           python -c "import arch; print('arch', arch.__version__)"
+          python -c "import baostock; print('baostock imported')"
+          python -c "import langchain_anthropic; print('langchain-anthropic', langchain_anthropic.__version__)"
+
+      - name: Verify Nautilus Trader
+        if: matrix.python-version == '3.14'
+        run: python -c "import nautilus_trader; print(nautilus_trader.__version__)"
 
       - name: Repository safety gates
         run: bash tools/ci_grep_gates.sh
 
-      - name: Test environment variable gate
-        run: pytest tools/test_ci_env_var_gate.py -q
+      - name: Test repository safety gates
+        run: pytest tools/test_ci_datetime_gate.py tools/test_ci_env_var_gate.py tools/test_ci_private_files_gate.py tools/test_ci_readme.py tools/test_ci_python_shard.py -q
 
       - name: Syntax check
         run: |
@@ -117,7 +191,7 @@ jobs:
           python -m compileall -q cli
           python -m py_compile api_server.py
           python -m py_compile mcp_server.py
-          python -m py_compile src/agent/loop.py
+          python -m py_compile src/agent/runtime.py src/kernel/loop.py
           python -m py_compile src/tools/__init__.py
           python -m py_compile backtest/runner.py
 
@@ -125,10 +199,111 @@ jobs:
         # test_e2e_harness_v2.py is gated by VIBE_TRADING_RUN_LIVE_E2E
         # (real-LLM only); list --ignore here so CI's intent is explicit and
         # the suite never silently switches state on env presence.
-        run: pytest --ignore=agent/tests/e2e_backtest --ignore=agent/tests/test_e2e_harness_v2.py --cov=agent --cov-report=term-missing --cov-report=xml --tb=short -q
+        # Coverage is not collected: nothing consumed it (fail_under = 0, no
+        # upload), and on 3.11 its tracer was most of the job's runtime.
+        run: |
+          python -m pytest -p tools.ci_python_shard --ci-shard=${{ matrix.shard }} \
+            --ci-plan="$RUNNER_TEMP/plan.json" -n auto --reruns 2 --reruns-delay 1 \
+            --ignore=agent/tests/e2e_backtest --ignore=agent/tests/test_e2e_harness_v2.py \
+            --tb=short -v --junitxml="$RUNNER_TEMP/pytest.xml"
+
+      - name: Check broker SDK and Nautilus Trader test coverage
+        id: report
+        # Require IBKR on both interpreters, other broker SDKs on 3.11
+        # and Nautilus Trader on 3.14. A skipped case fails the job.
+        run: |
+          python - "$RUNNER_TEMP/pytest.xml" "$RUNNER_TEMP/plan.json" <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+          from xml.etree import ElementTree
+          from tools.ci_python_shard import shard_for
+
+          plan = json.loads(Path(sys.argv[2]).read_text())
+          shard = plan["shard"]
+
+          suites = {
+              (3, 11): {
+                  "test_alpaca_sdk_reads": 28,
+                  "test_connection_routes": 157,
+                  "test_dhan_period_reject": 5,
+                  "test_futu_bound_reads": 41,
+                  "test_india_account_reads": 69,
+                  "test_longbridge_portfolio": 26,
+                  "test_okx_read_evidence": 116,
+                  "test_sdk_order_gate": 275,
+                  "test_tiger_sdk_reads": 27,
+                  "test_zerodha_sdk": 51,
+              },
+              (3, 14): {
+                  "test_execution_replay": 93,
+                  "test_minute_portfolio": 41,
+                  "test_alpha_strategy_v2": 29,
+              },
+          }
+          report = ElementTree.parse(sys.argv[1])
+          required = suites[sys.version_info[:2]] | {
+              "test_ibkr_local": 39,
+              "test_ibkr_scoped_reads": 24,
+          }
+          for suite, minimum in required.items():
+              # The whole module runs together. Its owner still enforces the full minimum.
+              if shard_for(f"agent/tests/{suite}.py") != shard:
+                  continue
+              cases = report.findall(f".//testcase[@classname='agent.tests.{suite}']")
+              # Reruns can add extra XML entries for one parametrized case.
+              names = {case.attrib["name"] for case in cases}
+              skipped = [case.get("name") for case in cases if case.find("skipped") is not None]
+              if skipped or len(names) < minimum:
+                  sys.exit(f"{suite}: expected at least {minimum} cases, got {len(names)}, skipped {skipped}")
+              print(f"{suite}: {len(names)} passed")
+          version = f"{sys.version_info.major}{sys.version_info.minor}"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"py{version}_{shard}={json.dumps(plan)}", file=output)
+          PY
+
+  # Retain the existing required check names, including for README-only changes.
+  test:
+    name: test / Python ${{ matrix.python-version }}
+    needs: [change-scope, python-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - name: Check the CI scope and shard status
+        env:
+          SCOPE: ${{ needs.change-scope.outputs.scope }}
+          STATUS: ${{ needs.python-shard.result }}
+        run: |
+          case "$SCOPE:$STATUS" in
+            readme:skipped) echo "README-only diff. Python tests are skipped." ;;
+            full:success) ;;
+            *) echo "::error::Python checks incomplete ($SCOPE, $STATUS)"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.change-scope.outputs.scope == 'full'
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci_python_shard.py
+          sparse-checkout-cone-mode: false
+
+      - name: Verify both shards used the same collection and completed it
+        if: needs.change-scope.outputs.scope == 'full'
+        env:
+          SHARD_RESULTS: ${{ toJSON(needs.python-shard.outputs) }}
+        run: python3 tools/ci_python_shard.py "${{ matrix.python-version }}"
 
   frontend:
     name: frontend
+    needs: change-scope
+    # Keep this required check running on both routes and fail if scope detection failed.
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Split out of `test` on 2026-09-04. It used to be the tail of BOTH Python
@@ -141,28 +316,55 @@ jobs:
     # commands run on the same tree — but the frontend now owns its own budget
     # and the Python legs get ~65s of headroom back.
     steps:
+      - name: Require a valid CI scope
+        env:
+          SCOPE_RESULT: ${{ needs.change-scope.result }}
+          SCOPE: ${{ needs.change-scope.outputs.scope }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$SCOPE" in
+            readme|full) ;;
+            *) echo "CI scope could not be determined."; exit 1 ;;
+          esac
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: needs.change-scope.outputs.scope == 'readme'
+        with:
+          python-version: "3.11"
+
+      - name: Check README and referenced media
+        if: needs.change-scope.outputs.scope == 'readme'
+        run: |
+          python -m pip install --no-deps markdown-it-py==4.2.0 mdurl==0.1.2
+          python tools/ci_readme.py check
+          bash tools/ci_grep_gates.sh
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.change-scope.outputs.scope == 'full'
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Frontend build
+        if: needs.change-scope.outputs.scope == 'full'
         run: |
           cd frontend
           npm ci
           npm run build
 
       - name: Frontend tests
+        if: needs.change-scope.outputs.scope == 'full'
         run: |
           cd frontend
           npx vitest run --reporter=verbose
 
   windows-background:
     name: ${{ matrix.name }} / Python 3.14 background lifecycle
-    runs-on: ${{ matrix.runner }}
+    needs: change-scope
+    runs-on: ${{ needs.change-scope.outputs.scope == 'readme' && 'ubuntu-latest' || matrix.runner }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -176,30 +378,60 @@ jobs:
             architecture: x64
 
     steps:
+      - name: Report README-only scope
+        if: needs.change-scope.outputs.scope == 'readme'
+        run: echo "README-only diff. Windows background regressions are skipped."
+
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.change-scope.outputs.scope == 'full'
 
-      # actions/setup-python v7.0.0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      # actions/setup-python v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: needs.change-scope.outputs.scope == 'full'
         with:
           python-version: "3.14"
           architecture: ${{ matrix.architecture }}
           cache: pip
 
       - name: Install focused test dependencies
-        run: python -m pip install pytest pydantic pyyaml python-dotenv
+        if: needs.change-scope.outputs.scope == 'full'
+        # The private paper-strategy worker imports the actual daily engine.
+        # Exercise its blocked-stdio regression on native x64 and ARM64 too.
+        run: python -m pip install pytest pydantic pyyaml python-dotenv numpy pandas defusedxml requests
 
       - name: Run Windows background safety regressions
+        if: needs.change-scope.outputs.scope == 'full'
         env:
           PYTHONPATH: agent
         run: >-
           python -m pytest
           agent/tests/test_background_tools.py
           agent/tests/test_bash_tool.py
+          agent/tests/test_paper_trade_process_transport.py
+          -q
+
+
+      - name: Run scoped cancellation and restart recovery on native Windows
+        if: needs.change-scope.outputs.scope == 'full'
+        env:
+          PYTHONPATH: agent
+        run: >-
+          python -m pytest
+          agent/tests/test_background_host_lifecycle.py::test_cancel_all_reaps_only_its_owner
+          agent/tests/test_background_host_lifecycle.py::test_shutdown_closes_all_handles_and_reaps
+          agent/tests/test_background_host_lifecycle.py::test_cancellation_during_spawn_is_reaped
+          agent/tests/test_background_host_lifecycle.py::test_cancel_before_spawn_never_starts_command
+          agent/tests/test_background_host_lifecycle.py::test_completion_callback_keeps_originating_attempt
+          agent/tests/test_background_store_recovery.py::TestRecoveryIsConservative
+          agent/tests/test_background_store_recovery.py::test_cancel_intent_is_persisted_before_reaping
+          agent/tests/test_process_liveness.py::test_running_and_exited_processes_are_told_apart
           -q
 
   desktop-electron-windows:
     name: Windows desktop source lifecycle
+    needs: change-scope
+    if: needs.change-scope.outputs.scope != 'readme'
     runs-on: windows-2025
     timeout-minutes: 30
 
@@ -207,15 +439,15 @@ jobs:
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      # actions/setup-python v7.0.0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      # actions/setup-python v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
           architecture: x64
           cache: pip
 
-      # actions/setup-node v7.0.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      # actions/setup-node v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "22"
           cache: npm

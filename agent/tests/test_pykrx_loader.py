@@ -12,6 +12,10 @@ because mocked tests cannot see upstream login-policy or endpoint changes.
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import os
 import sys
 import types
@@ -21,6 +25,7 @@ import pytest
 
 from backtest.loaders import pykrx_loader as mod
 from backtest.loaders.pykrx_loader import DataLoader, _normalize, map_symbol
+from tests.loader_contract import assert_loader_contract
 
 
 class TestMapSymbol:
@@ -56,6 +61,7 @@ class TestNormalize:
     def test_renames_sorts_and_selects_ohlcv(self) -> None:
         out = _normalize(_pykrx_frame())
         assert out is not None
+        assert_loader_contract(out, context="pykrx normalized")
         assert list(out.columns) == ["open", "high", "low", "close", "volume"]
         assert out.index.name == "trade_date"
         assert out.index.is_monotonic_increasing
@@ -199,7 +205,7 @@ class TestProvenance:
                 "start_date": "2024-04-01",
                 "end_date": "2024-04-30",
                 "source": "pykrx",
-            }
+            }, roots=FileRoots.from_config(get_env_config().api)
         )
         assert list(result.data_map) == ["005930.KS"]
         assert result.effective_sources == ["yahoo"]
@@ -229,7 +235,7 @@ class TestProvenance:
                 "start_date": "2024-04-01",
                 "end_date": "2024-04-30",
                 "source": "auto",
-            }
+            }, roots=FileRoots.from_config(get_env_config().api)
         )
         # _detect_source maps .KS -> pykrx, which is exactly the stale guess.
         assert runner._detect_source("005930.KS") == "pykrx"

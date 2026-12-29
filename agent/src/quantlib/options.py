@@ -47,6 +47,12 @@ def brentq(*args, **kwargs):
 
     return _brentq(*args, **kwargs)
 
+
+def log_ndtr(*args, **kwargs):
+    from scipy.special import log_ndtr as _log_ndtr
+
+    return _log_ndtr(*args, **kwargs)
+
 __all__ = [
     "BARRIER_TYPES",
     "barrier_greeks",
@@ -508,10 +514,21 @@ def implied_volatility(market_price: float, S: float, K: float, T: float,
         sigma = min(max(sigma - diff / vega, MIN_SIGMA), MAX_SIGMA)
 
     try:
-        return identified(float(brentq(
-            lambda v: bs_price(S, K, T, r, v, option_type, q) - market_price,
-            MIN_SIGMA, MAX_SIGMA, xtol=tol, maxiter=max_iter,
-        )))
+        # brentq's xtol is in volatility units, whereas tol is an absolute
+        # price tolerance. Solve the root tightly, then check the same price
+        # residual Newton uses before reporting a converged volatility.
+        candidate = float(
+            brentq(
+                lambda v: bs_price(S, K, T, r, v, option_type, q) - market_price,
+                MIN_SIGMA,
+                MAX_SIGMA,
+                xtol=np.finfo(float).eps,
+                maxiter=max_iter,
+            )
+        )
+        if abs(bs_price(S, K, T, r, candidate, option_type, q) - market_price) >= tol:
+            return float("nan")
+        return identified(candidate)
     except (ValueError, RuntimeError):
         # ValueError: the bracket does not straddle a root. RuntimeError: brentq
         # ran out of its own iterations. Both mean "no volatility found", and
@@ -611,19 +628,20 @@ def barrier_option_price(
     df_q = np.exp(-q * T)
     df_r = np.exp(-r * T)
     hs_ratio = H / S
+    log_hs = np.log(hs_ratio)
 
     A = phi * S * df_q * norm.cdf(phi * x1) - phi * K * df_r * norm.cdf(phi * (x1 - sigma_sqrt_T))
     B = phi * S * df_q * norm.cdf(phi * x2) - phi * K * df_r * norm.cdf(phi * (x2 - sigma_sqrt_T))
-    C = phi * S * df_q * (hs_ratio ** (2.0 * (mu + 1.0))) * norm.cdf(eta * y1) - phi * K * df_r * (
-        hs_ratio ** (2.0 * mu)
-    ) * norm.cdf(eta * (y1 - sigma_sqrt_T))
-    D = phi * S * df_q * (hs_ratio ** (2.0 * (mu + 1.0))) * norm.cdf(eta * y2) - phi * K * df_r * (
-        hs_ratio ** (2.0 * mu)
-    ) * norm.cdf(eta * (y2 - sigma_sqrt_T))
+    C = phi * S * df_q * np.exp(2.0 * (mu + 1.0) * log_hs + log_ndtr(eta * y1)) - phi * K * df_r * np.exp(
+        2.0 * mu * log_hs + log_ndtr(eta * (y1 - sigma_sqrt_T))
+    )
+    D = phi * S * df_q * np.exp(2.0 * (mu + 1.0) * log_hs + log_ndtr(eta * y2)) - phi * K * df_r * np.exp(
+        2.0 * mu * log_hs + log_ndtr(eta * (y2 - sigma_sqrt_T))
+    )
 
     # Cash rebate component
     if rebate > 0.0:
-        E = rebate * df_r * (norm.cdf(eta * (x2 - sigma_sqrt_T)) - (hs_ratio ** (2.0 * mu)) * norm.cdf(eta * (y2 - sigma_sqrt_T)))
+        E = rebate * df_r * (norm.cdf(eta * (x2 - sigma_sqrt_T)) - np.exp(2.0 * mu * log_hs + log_ndtr(eta * (y2 - sigma_sqrt_T))))
     else:
         E = 0.0
 

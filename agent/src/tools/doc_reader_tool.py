@@ -15,13 +15,19 @@ truncated, text. PDF/Excel add format-specific metadata (pages, sheets, ...).
 
 from __future__ import annotations
 
+from src.tools.tool_errors import status_error
+from src.tools.path_utils import FileRoots
+
 import json
+from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from typing import Any, Callable
 
-from src.agent.progress import emit_progress
-from src.agent.tools import BaseTool
+from src.kernel.progress import emit_progress
+from src.agent.tools import BaseTool, FileBoundTool
 from src.security.scanner import with_security_warnings
+from src.tools.ocr import get_ocr_engine, get_ocr_install_hint
 from src.tools.path_utils import safe_document_path
 
 _MAX_CHARS = 15000
@@ -44,10 +50,14 @@ _TEXT_EXTS = {
     ".dockerfile", ".makefile", ".cmake",
 }
 
-from src.tools.ocr import get_ocr_engine, get_ocr_install_hint
 
 _cached_ocr_engine = None
 _cached_ocr_checked = False
+_PDFIUM_LOCK = RLock()
+
+
+def _err(msg: str) -> str:
+    return status_error(msg)
 
 
 def _get_ocr():
@@ -73,9 +83,6 @@ def _ocr_image_array(img) -> str:
 
 # ---------------- shared helpers ----------------
 
-def _err(msg: str) -> str:
-    return json.dumps({"status": "error", "error": msg}, ensure_ascii=False)
-
 
 def _truncate(text: str) -> tuple[str, bool]:
     """Clip to _MAX_CHARS, return (text, was_truncated)."""
@@ -91,6 +98,8 @@ def _envelope(path: Path, fmt: str, text: str, **extra: Any) -> str:
         "status": "ok",
         "file": path.name,
         "format": fmt,
+        "collected_at": datetime.now(UTC).isoformat(),
+        "time_basis": "Local read completed at collected_at; this is not the document publication time.",
         "char_count": len(text),
         "truncated": truncated,
         "text": body,
@@ -131,7 +140,13 @@ def _parse_pages(pages_str: str, total: int) -> list[int]:
 
 
 def _read_pdf(path: Path, pages: str, min_text_per_page: int = _MIN_TEXT_PER_PAGE) -> str:
-    """Extract PDF text; OCR pages with too little text."""
+    """Keep PDFium's process-global native state exclusive across reader calls."""
+    with _PDFIUM_LOCK:
+        return _read_pdf_locked(path, pages, min_text_per_page)
+
+
+def _read_pdf_locked(path: Path, pages: str, min_text_per_page: int) -> str:
+    """Extract PDF text and close native handles before releasing the lock."""
     try:
         import pypdfium2 as pdfium  # type: ignore
     except ImportError:
@@ -150,12 +165,15 @@ def _read_pdf(path: Path, pages: str, min_text_per_page: int = _MIN_TEXT_PER_PAG
         ocr_pages = 0
         ocr_attempted_pages = 0  # pages where OCR ran but returned empty
         skipped_pages = 0
+        native_text_without_ocr = False
+        qualified_native_pages = 0
         for idx, i in enumerate(targets, start=1):
             if not 0 <= i < total_pages:
                 continue
             page = doc[i]
             text = page.get_textpage().get_text_range().strip()
             if len(text) >= min_text_per_page:
+                qualified_native_pages += 1
                 chunks.append(f"--- Page {i + 1} ---\n{text}")
                 emit_progress(
                     "reading_pdf",
@@ -165,12 +183,22 @@ def _read_pdf(path: Path, pages: str, min_text_per_page: int = _MIN_TEXT_PER_PAG
                 )
                 continue
             if not _ocr_available():
-                skipped_pages += 1
+                if text:
+                    # Enrich an accepted mixed document with available text;
+                    # the qualifying-page gate below preserves OCR refusal.
+                    chunks.append(f"--- Page {i + 1} ---\n{text}")
+                    native_text_without_ocr = True
+                else:
+                    skipped_pages += 1
                 emit_progress(
                     "reading_pdf",
                     current=idx,
                     total=total_targets,
-                    message=f"page {i + 1}/{total_pages} (skipped: no OCR)",
+                    message=(
+                        f"page {i + 1}/{total_pages} (native text only: no OCR)"
+                        if text
+                        else f"page {i + 1}/{total_pages} (skipped: no OCR)"
+                    ),
                 )
                 continue
             bitmap = page.render(scale=300 / 72)
@@ -201,6 +229,13 @@ def _read_pdf(path: Path, pages: str, min_text_per_page: int = _MIN_TEXT_PER_PAG
                 f"extractable text, and no OCR engine is available. {hint}"
             )
         engine = _get_ocr()
+        if native_text_without_ocr and not qualified_native_pages and not ocr_pages:
+            hint = get_ocr_install_hint(engine)
+            return _err(
+                "Selected PDF pages contain only native text below "
+                f"min_text_per_page ({min_text_per_page}), and no OCR engine "
+                f"is available. {hint}"
+            )
 
         # Compute OCR quality metrics
         pages_read = len(targets)
@@ -210,11 +245,11 @@ def _read_pdf(path: Path, pages: str, min_text_per_page: int = _MIN_TEXT_PER_PAG
             if ocr_attempted_pages > 0:
                 # OCR was attempted but returned no usable text
                 quality_flag = "degraded"
-            elif skipped_pages:
+            elif skipped_pages or native_text_without_ocr:
                 quality_flag = "no_ocr_engine"
             else:
                 quality_flag = "no_ocr_needed"
-        elif skipped_pages > 0:
+        elif skipped_pages > 0 or ocr_attempted_pages > 0:
             quality_flag = "degraded"
         else:
             quality_flag = "good"
@@ -243,16 +278,23 @@ def _read_pdf(path: Path, pages: str, min_text_per_page: int = _MIN_TEXT_PER_PAG
 def _read_docx(path: Path) -> str:
     try:
         import docx  # type: ignore
+        from docx.text.paragraph import Paragraph
     except ImportError:
         return _err("python-docx not installed; run: pip install python-docx")
 
     doc = docx.Document(str(path))
-    parts: list[str] = [p.text for p in doc.paragraphs if p.text.strip()]
-    for t_idx, table in enumerate(doc.tables, start=1):
-        parts.append(f"\n--- Table {t_idx} ---")
-        for row in table.rows:
-            cells = [c.text.strip().replace("\n", " ") for c in row.cells]
-            parts.append(" | ".join(cells))
+    parts: list[str] = []
+    table_count = 0
+    for block in doc.iter_inner_content():
+        if isinstance(block, Paragraph):
+            if block.text.strip():
+                parts.append(block.text)
+        else:
+            table_count += 1
+            parts.append(f"\n--- Table {table_count} ---")
+            for row in block.rows:
+                cells = [c.text.strip().replace("\n", " ") for c in row.cells]
+                parts.append(" | ".join(cells))
     return _envelope(path, "docx", "\n".join(parts), paragraphs=len(doc.paragraphs), tables=len(doc.tables))
 
 
@@ -264,21 +306,47 @@ def _read_excel(path: Path) -> str:
     except ImportError:
         return _err("pandas not installed; cannot read Excel")
 
-    xls = pd.ExcelFile(path)
-    parts: list[str] = []
-    sheet_info: list[dict[str, Any]] = []
-    total_sheets = len(xls.sheet_names)
-    for idx, name in enumerate(xls.sheet_names, start=1):
-        emit_progress(
-            "reading_excel",
-            current=idx,
-            total=total_sheets,
-            message=f"sheet {name}",
-        )
-        df = xls.parse(name, dtype=str)
-        preview = df.head(100).to_string(index=False)
-        parts.append(f"--- Sheet: {name} ({len(df)} rows × {len(df.columns)} cols) ---\n{preview}")
-        sheet_info.append({"name": name, "rows": len(df), "cols": len(df.columns)})
+    from contextlib import ExitStack, closing
+
+    with ExitStack() as stack:
+        xls = stack.enter_context(pd.ExcelFile(path))
+        formulas = None
+        if path.suffix.lower() == ".xlsx":
+            from openpyxl import load_workbook
+
+            formulas = stack.enter_context(closing(load_workbook(
+                path, read_only=True, data_only=False, keep_links=False)))
+        parts: list[str] = []
+        sheet_info: list[dict[str, Any]] = []
+        total_sheets = len(xls.sheet_names)
+        for idx, name in enumerate(xls.sheet_names, start=1):
+            emit_progress(
+                "reading_excel",
+                current=idx,
+                total=total_sheets,
+                message=f"sheet {name}",
+            )
+            df = xls.parse(name, dtype=str, keep_default_na=False, na_values=[""])
+            preview = df.head(100).to_string(index=False)
+            parts.append(f"--- Sheet: {name} ({len(df)} rows × {len(df.columns)} cols) ---\n{preview}")
+            sheet_info.append({"name": name, "rows": len(df), "cols": len(df.columns)})
+            if formulas is not None:
+                # pandas can omit an entire column if a formula lacks a cached value.
+                # Show formula text separately, within the normal untrusted-text budget.
+                lines = []
+                for cells in formulas[name].iter_rows(max_row=101, max_col=256):
+                    for cell in cells:
+                        if cell.data_type == "f":
+                            value = cell.value
+                            literal = value if isinstance(value, str) else "[special formula]"
+                            lines.append(f"{cell.coordinate}: {literal if len(literal) <= 300 else '[long formula]'}")
+                            if len(lines) > 20:
+                                break
+                    if len(lines) > 20:
+                        break
+                if lines:
+                    parts.append("Formulas in A1:IV101 (up to 20 shown, results unverified):\n"
+                                 + "\n".join(lines[:20]) + ("\n[more formulas]" if len(lines) > 20 else ""))
     return _envelope(path, "excel", "\n\n".join(parts), sheets=sheet_info)
 
 
@@ -287,19 +355,35 @@ def _read_excel(path: Path) -> str:
 def _read_pptx(path: Path) -> str:
     try:
         from pptx import Presentation  # type: ignore
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
     except ImportError:
         return _err("python-pptx not installed; run: pip install python-pptx")
 
     prs = Presentation(str(path))
     parts: list[str] = []
-    for idx, slide in enumerate(prs.slides, start=1):
-        parts.append(f"--- Slide {idx} ---")
-        for shape in slide.shapes:
-            if shape.has_text_frame:
+    def append_shapes(shapes) -> None:
+        """Append native text once in the existing shape-tree order."""
+        for shape in shapes:
+            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                append_shapes(shape.shapes)
+            elif shape.has_table:
+                for row in shape.table.rows:
+                    cells = [
+                        cell.text.strip().replace("\n", " ")
+                        for cell in row.cells
+                        if not cell.is_spanned
+                    ]
+                    if any(cells):
+                        parts.append(" | ".join(cells))
+            elif shape.has_text_frame:
                 for para in shape.text_frame.paragraphs:
                     line = "".join(run.text for run in para.runs).strip()
                     if line:
                         parts.append(line)
+
+    for idx, slide in enumerate(prs.slides, start=1):
+        parts.append(f"--- Slide {idx} ---")
+        append_shapes(slide.shapes)
     return _envelope(path, "pptx", "\n".join(parts), slides=len(prs.slides))
 
 
@@ -385,7 +469,7 @@ _HANDLERS: dict[str, Callable[[Path], str]] = {
 }
 
 
-def read_document(file_path: str, pages: str = "", min_text_per_page: int = _MIN_TEXT_PER_PAGE) -> str:
+def read_document(file_path: str, pages: str = "", min_text_per_page: int = _MIN_TEXT_PER_PAGE, *, roots: FileRoots) -> str:
     """Read any supported document; dispatch by extension.
 
     Args:
@@ -399,7 +483,7 @@ def read_document(file_path: str, pages: str = "", min_text_per_page: int = _MIN
         plus format-specific metadata (total_pages, sheets, etc.).
     """
     try:
-        path = safe_document_path(file_path)
+        path = safe_document_path(file_path, roots=roots)
     except ValueError as exc:
         return _err(str(exc))
     if not path.exists():
@@ -423,20 +507,26 @@ def read_document(file_path: str, pages: str = "", min_text_per_page: int = _MIN
         return _err(f"{type(exc).__name__}: {exc}")
 
 
-class DocReaderTool(BaseTool):
+class DocReaderTool(FileBoundTool, BaseTool):
     """Universal document reader — PDF/Word/Excel/PowerPoint/images/text."""
 
     name = "read_document"
+    background_safe = True
     description = (
+        "Local file_path only. For public URLs try read_url. "
         "Read a document of any common format: PDF, Word (.docx), Excel "
         "(.xlsx/.xls), PowerPoint (.pptx), images (OCR), or plain text "
         "(txt/md/json/yaml/csv/html/code files). Returns extracted text in "
         "a unified JSON envelope. For PDFs, accepts an optional `pages` range."
     )
+    catalog_summary = "Extract local PDF, Word, Excel, PowerPoint, image (OCR) or text. For public URLs try read_url."
     parameters = {
         "type": "object",
         "properties": {
-            "file_path": {"type": "string", "description": "Absolute path to the file."},
+            "file_path": {
+                "type": "string",
+                "description": "Absolute file path or the uploads/<name> handle returned by upload.",
+            },
             "pages": {
                 "type": "string",
                 "description": "PDF only: page range (e.g. '1-10', '5', '1,3,5-8'). Ignored for other formats.",
@@ -453,8 +543,12 @@ class DocReaderTool(BaseTool):
     repeatable = True
 
     def execute(self, **kwargs: Any) -> str:
+        file_path = kwargs.get("file_path")
+        if not isinstance(file_path, str) or not file_path.strip():
+            return _err("file_path is required: pass the uploaded uploads/<name> handle or an absolute file path.")
         return read_document(
-            kwargs["file_path"],
+            file_path,
             kwargs.get("pages", ""),
             min_text_per_page=kwargs.get("min_text_per_page", _MIN_TEXT_PER_PAGE),
+            roots=self.roots,
         )

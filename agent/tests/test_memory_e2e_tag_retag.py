@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from src.memory.e2e_retag import E2E_TAG, retag_legacy_e2e_entries
-from src.memory.persistent import PersistentMemory
+from src.memory.store import MemoryStore
 from src.trade.session_context import memory_matches_session
 
 _CFG = {"session_kind": "autonomous_agent", "symbols": ["NIFTY"], "execution_market": "IN"}
@@ -22,7 +23,11 @@ def _write(memdir: Path, name: str, desc: str, body: str, keywords: str = "[]") 
 
 
 def _entry(memdir: Path, name: str):
-    return next(e for e in PersistentMemory(memdir).list_entries() if e.title == name)
+    # A copy: opening a MemoryStore migrates the flat legacy files into notes/.
+    copy = memdir.parent / f"{memdir.name}-read"
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(memdir, copy)
+    return next(n for n in MemoryStore(copy).notes() if n.name == name)
 
 
 def test_retag_dry_run_apply_idempotent_and_filter_follows_the_tag(tmp_path: Path) -> None:

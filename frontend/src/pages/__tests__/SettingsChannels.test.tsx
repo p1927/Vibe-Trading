@@ -1,17 +1,21 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Settings } from "../Settings";
 
 const apiMock = vi.hoisted(() => ({
   getLLMSettings: vi.fn(),
   getDataSourceSettings: vi.fn(),
   getChannelStatus: vi.fn(),
+  getChannelsConfig: vi.fn(),
   listLLMModels: vi.fn(),
   startChannels: vi.fn(),
   stopChannels: vi.fn(),
+  putChannelConfig: vi.fn(),
+  testChannel: vi.fn(),
   updateLLMSettings: vi.fn(),
   updateDataSourceSettings: vi.fn(),
   getQverisConfig: vi.fn(),
   getQverisStatus: vi.fn(),
+  listCustomProviders: vi.fn().mockResolvedValue({status: "ok", providers: []}),
 }));
 
 vi.mock("@/lib/api", async () => {
@@ -19,6 +23,17 @@ vi.mock("@/lib/api", async () => {
   return {
     ...actual,
     api: apiMock,
+    request: async (path: string) => {
+      if (path === "/api/setup/status") return {checks: [
+        {capability: "broker", state: "optional", action: "broker"},
+        {capability: "data", state: "incomplete", reason_code: "invalid_market_order", action: "data"},
+      ]};
+      if (path !== "/api/notifications") throw new Error("Unexpected endpoint " + path);
+      return {
+        targets: [], rules: [], items: [], pending: 0, oldest: null,
+        host: { online: true, errors: [], last_pass: 1 },
+      };
+    },
     isAuthRequiredError: vi.fn(() => false),
   };
 });
@@ -101,13 +116,37 @@ function channelStatus(overrides = {}) {
   };
 }
 
+function channelsConfig() {
+  return {
+    config_path: "agent/agent.json",
+    writable: true,
+    runtime_running: false,
+    channels: {
+      dingtalk: {
+        display_name: "DingTalk",
+        available: true,
+        loaded: true,
+        install_hint: "",
+        error: "",
+        supports_test: true,
+        sdk_available: true,
+        fields: [],
+        values: { enabled: false },
+        secrets: {},
+      },
+    },
+  };
+}
+
 describe("Settings IM channels panel", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     apiMock.getLLMSettings.mockResolvedValue(llmSettings());
     apiMock.getDataSourceSettings.mockResolvedValue(dataSourceSettings());
     apiMock.getChannelStatus.mockResolvedValue(channelStatus());
     apiMock.getQverisConfig.mockResolvedValue({ enabled: false, base_url: "https://qveris.ai/api/v1", api_key_masked: "", mode: "free", budget_credits_per_session: 50, configured: false });
     apiMock.getQverisStatus.mockResolvedValue({ enabled: false, ok: true, error: null, remaining_credits: null, recent: [] });
+    apiMock.getChannelsConfig.mockResolvedValue(channelsConfig());
     apiMock.listLLMModels.mockResolvedValue({
       provider: "openrouter",
       models: ["deepseek/deepseek-v3.2"],
@@ -118,24 +157,59 @@ describe("Settings IM channels panel", () => {
     apiMock.stopChannels.mockResolvedValue(channelStatus());
   });
 
-  it("renders channel runtime status and refreshes it", async () => {
-    render(<Settings />);
+  function channelButton(name: string) {
+    return within(document.getElementById("channels")!).getByRole("button", { name });
+  }
 
-    expect(await screen.findByText("IM Channels")).toBeInTheDocument();
+  // The settings request mounts the channel and notification panels, which
+  // fetch their own status. Flush both sets of resolved promises before use.
+  async function mountSettings() {
+    await act(async () => { render(<Settings />); });
+    expect(screen.getByText("IM Channels")).toBeInTheDocument();
+    expect(apiMock.getChannelStatus).toHaveBeenCalled();
+  }
+
+  async function mountChannels() {
+    await mountSettings();
     expect(screen.getByText("websocket")).toBeInTheDocument();
+  }
+
+  it("renders channel runtime status and refreshes it", async () => {
+    await mountChannels();
     expect(screen.getByText("telegram")).toBeInTheDocument();
+    expect(await screen.findByText("Sender online")).toBeInTheDocument();
     expect(screen.getByText("pip install 'vibe-trading-ai[telegram]'")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(channelButton("Refresh"));
 
     await waitFor(() => expect(apiMock.getChannelStatus).toHaveBeenCalledTimes(2));
   });
 
-  it("starts channels from the settings control surface", async () => {
-    render(<Settings />);
-    await screen.findByText("IM Channels");
+  it("retries just the failed model panel without reloading other settings", async () => {
+    apiMock.getLLMSettings.mockRejectedValueOnce(new Error("offline"));
+    await mountChannels();
+    expect(screen.getByText(/offline/)).toBeVisible();
+    expect(screen.getByRole("link", {name: /Check the data source order/})).toHaveAttribute("href", "#data");
+    expect(screen.getByRole("link", {name: /Broker connections/})).toHaveAttribute("href", "/portfolio#connections");
+    expect(screen.getByText("Data Source Settings")).toBeVisible();
+    const requests = apiMock.getDataSourceSettings.mock.calls.length;
+    fireEvent.click(document.querySelector<HTMLButtonElement>("#model button")!);
+    await waitFor(() => expect(screen.queryByText(/offline/)).toBeNull());
+    expect(apiMock.getDataSourceSettings).toHaveBeenCalledTimes(requests);
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Start channels" }));
+  it("keeps model settings and channels available during a data source failure", async () => {
+    apiMock.getDataSourceSettings.mockRejectedValueOnce(new Error("data unavailable"));
+    await mountChannels();
+    expect(screen.getByText(/data unavailable/)).toBeVisible();
+    expect(screen.getByText("LLM Settings")).toBeVisible();
+    expect(screen.getByText("Sender online")).toBeVisible();
+  });
+
+  it("starts channels from the settings control surface", async () => {
+    await mountChannels();
+
+    fireEvent.click(channelButton("Start channels"));
 
     await waitFor(() => expect(apiMock.startChannels).toHaveBeenCalledTimes(1));
   });
@@ -145,13 +219,11 @@ describe("Settings IM channels panel", () => {
       new Error('Expected JSON from /channels/status, got text/html: <!doctype html>'),
     );
 
-    render(<Settings />);
-
-    expect(await screen.findByText("LLM Settings")).toBeInTheDocument();
+    await mountSettings();
+    expect(screen.getByText("LLM Settings")).toBeInTheDocument();
     expect(screen.getByText("Data Source Settings")).toBeInTheDocument();
-    expect(screen.getByText("IM Channels")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start channels" })).toBeDisabled();
+    expect(channelButton("Refresh")).toBeInTheDocument();
+    expect(channelButton("Start channels")).toBeDisabled();
   });
 
   it("renders SDK-managed provider authentication without editable transport fields", async () => {

@@ -9,25 +9,28 @@ calendar when no code is given.
 All requests reuse the shared, per-host-throttled Eastmoney client
 (:mod:`backtest.loaders.eastmoney_client`); Eastmoney rate-limits by source IP
 and temporarily bans bursting callers, so this module never issues an
-un-throttled GET. It only knows Eastmoney's ``RPT_LIFT_STOCK`` report layout,
+un-throttled GET. It only knows Eastmoney's ``RPT_LIFT_STAGE`` report layout,
 not any loader's DataFrame conventions.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from backtest.loaders import eastmoney_client
+from src.tools.tool_errors import tool_error
+from src.data_gateway.reads import public_data_read
+from src.utils.json_values import dump_market_result
 from src.agent.tools import BaseTool
+from src.utils.numeric import optional_float
 
 logger = logging.getLogger(__name__)
 
 # Eastmoney datacenter report endpoint + the restricted-share unlock report.
 _DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
-_REPORT_NAME = "RPT_LIFT_STOCK"
+_REPORT_NAME = "RPT_LIFT_STAGE"
 
 # Per-bar columns requested from the report, in our display order.
 _COLUMNS = (
@@ -118,16 +121,6 @@ def _select_sort(code: str | None) -> tuple[str, str]:
     return "FREE_DATE", "1"
 
 
-def _to_float(value: Any) -> float | None:
-    """Best-effort float coercion; ``None`` for missing/garbage values."""
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _shape_record(raw: Any) -> dict[str, Any] | None:
     """Project one Eastmoney report row into our compact record shape.
 
@@ -148,13 +141,27 @@ def _shape_record(raw: Any) -> dict[str, Any] | None:
         "name": raw.get("SECURITY_NAME_ABBR"),
         "free_date": str(free_date)[:10],
         "share_type": raw.get("FREE_SHARES_TYPE"),
-        "free_shares": _to_float(raw.get("FREE_SHARES")),
-        "able_free_shares": _to_float(raw.get("ABLE_FREE_SHARES")),
-        "lift_market_cap": _to_float(raw.get("LIFT_MARKET_CAP")),
-        "free_ratio": _to_float(raw.get("FREE_RATIO")),
-        "total_ratio": _to_float(raw.get("TOTAL_RATIO")),
+        # RPT_LIFT_STAGE's FREE_SHARES is the float the unlock is measured
+        # against (FREE_RATIO = CURRENT_FREE_SHARES / FREE_SHARES), not the
+        # unlock: 603162 on 2026-09-21 unlocked 232.88 of 42,489.17 (万股).
+        "free_shares": optional_float(raw.get("CURRENT_FREE_SHARES")),
+        "able_free_shares": optional_float(raw.get("ABLE_FREE_SHARES")),
+        "float_shares": optional_float(raw.get("FREE_SHARES")),
+        "lift_market_cap": optional_float(raw.get("LIFT_MARKET_CAP")),
+        "free_ratio": optional_float(raw.get("FREE_RATIO")),
+        "total_ratio": optional_float(raw.get("TOTAL_RATIO")),
     }
 
+
+# Eastmoney reports share counts in 万股 and market value in 万元.
+_UNITS = {
+    "free_shares": "10k shares (万股)",
+    "able_free_shares": "10k shares (万股)",
+    "float_shares": "10k shares (万股)",
+    "lift_market_cap": "10k CNY (万元)",
+    "free_ratio": "fraction of float_shares",
+    "total_ratio": "fraction of total shares",
+}
 
 def _extract_rows(payload: Any) -> list[dict]:
     """Pull the ``result.data`` list out of a datacenter payload.
@@ -209,6 +216,10 @@ def _fetch_lockups(code: str | None, horizon_days: int) -> list[dict]:
         },
     )
 
+    rejection = eastmoney_client.datacenter_rejection(payload)
+    if rejection is not None:
+        raise ValueError(f"eastmoney datacenter rejected the request: {rejection}")
+
     records: list[dict] = []
     for raw in _extract_rows(payload):
         shaped = _shape_record(raw)
@@ -239,31 +250,21 @@ def get_lockup_expiry(code: str | None, horizon_days: int) -> str:
     if code_str:
         bare_code = _normalize_code(code_str)
         if bare_code is None:
-            return json.dumps(
-                {
-                    "ok": False,
-                    "error": (
-                        f"unrecognized A-share code {code!r}; expected a 6-digit "
-                        "code such as '600519' or '600519.SH'"
-                    ),
-                },
-                ensure_ascii=False,
-            )
+            return tool_error(f"unrecognized A-share code {code!r}; expected a 6-digit "
+                        "code such as '600519' or '600519.SH'")
 
     try:
         records = _fetch_lockups(bare_code, horizon)
     except Exception as exc:  # noqa: BLE001 - surface any upstream failure cleanly
         logger.warning("get_lockup_expiry failed (code=%s): %s", bare_code, exc)
-        return json.dumps(
-            {"ok": False, "error": f"eastmoney lockup query failed: {exc}"},
-            ensure_ascii=False,
-        )
+        return tool_error(f"eastmoney lockup query failed: {exc}")
 
     scope = "single_code" if bare_code is not None else "market_calendar"
     data: dict[str, Any] = {
         "scope": scope,
         "count": len(records),
         "records": records,
+        "units": _UNITS,
     }
     if bare_code is not None:
         data["code"] = bare_code
@@ -273,18 +274,17 @@ def get_lockup_expiry(code: str | None, horizon_days: int) -> str:
     if len(records) >= _MAX_RECORDS:
         data["truncated"] = True
 
-    return json.dumps(
+    return dump_market_result(
         {"ok": True, "market": "a_share", "source": "eastmoney", "data": data},
-        ensure_ascii=False,
     )
 
 
 class LockupExpiryTool(BaseTool):
-    """Surface Chinese A-share restricted-share unlock (限售解禁) schedules."""
+    """Surface Chinese A-share restricted-share unlock schedules."""
 
     name = "get_lockup_expiry"
     description = (
-        "Fetch Chinese A-share lockup-expiry (restricted-share unlock, 限售解禁) "
+        "Fetch Chinese A-share lockup-expiry (restricted-share unlock) "
         "data from Eastmoney. Pass a 6-digit A-share code (e.g. '600519' or "
         "'600519.SH') to get that stock's full historical unlock schedule, or "
         "omit the code to get a market-wide calendar of upcoming unlocks within "
@@ -292,6 +292,7 @@ class LockupExpiryTool(BaseTool):
         "and often pressures the stock. Example: "
         '{"code": "600519.SH"} or {"horizon_days": 30}.'
     )
+    catalog_summary = "A-share restricted-share unlock schedule for one stock, or the upcoming market-wide unlock calendar."
     parameters = {
         "type": "object",
         "properties": {
@@ -317,6 +318,7 @@ class LockupExpiryTool(BaseTool):
     }
     repeatable = True
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Execute the lockup-expiry query and return a JSON envelope."""
         return get_lockup_expiry(

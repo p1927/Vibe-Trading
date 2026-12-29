@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Tuple
 
-from src.agent.skills import (
+from src.product.resources.skills import (
     SkillSection,
     SkillsLoader,
     find_sections,
@@ -60,7 +60,7 @@ def _render_outline(name: str, sections: List[SkillSection], total: int) -> str:
 
     Args:
         name: Skill name, echoed into the usage hint.
-        sections: Output of :func:`src.agent.skills.split_sections`.
+        sections: Output of :func:`src.product.resources.skills.split_sections`.
         total: Length of the whole document.
 
     Returns:
@@ -152,13 +152,15 @@ class LoadSkillTool(BaseTool):
 
     name = "load_skill"
     description = (
-        "Load documentation for a named skill. Use this to learn about "
-        "unfamiliar strategy patterns or workflows before starting. A skill that "
+        "Load the documentation of a named skill, to learn unfamiliar strategy "
+        "patterns or workflows before starting. A skill that "
         "fits comes back complete. A long one comes back as an outline of its "
         "sections plus its opening text: call again with section=\"<title from "
         "the outline>\" for that section in full, or with offset=next_offset to "
-        "read straight through."
+        "read straight through. The first read also lists the skill's reference "
+        "files under resources; read them with read_file when a step needs them."
     )
+    catalog_summary = "Load a named skill's workflow documentation, whole or section by section."
     parameters = {
         "type": "object",
         "properties": {
@@ -185,13 +187,24 @@ class LoadSkillTool(BaseTool):
     }
     repeatable = True
 
-    def __init__(self, skills_loader: SkillsLoader | None = None) -> None:
+    def __init__(
+        self,
+        skills_loader: SkillsLoader | None = None,
+        allowed_skills: "frozenset[str] | None" = None,
+    ) -> None:
         """Initialize LoadSkillTool.
 
         Args:
             skills_loader: SkillsLoader instance; creates one automatically if omitted.
+            allowed_skills: When not ``None``, only these skill names may be
+                loaded; any other name fails closed with an error listing the
+                allowed set. ``None`` (the default) keeps the historical
+                unrestricted behavior. Swarm workers receive their spec's
+                ``skills`` list here so the documented per-agent skill
+                boundary is enforced at runtime, not only in the prompt.
         """
         self._loader = skills_loader or SkillsLoader()
+        self._allowed_skills = allowed_skills
 
     def execute(self, **kwargs: Any) -> str:
         """Load a skill as a skeleton, a named section, or a character page.
@@ -211,6 +224,12 @@ class LoadSkillTool(BaseTool):
             KeyError: If ``name`` is missing.
         """
         name = kwargs["name"]
+        if self._allowed_skills is not None and name not in self._allowed_skills:
+            allowed = ", ".join(sorted(self._allowed_skills)) or "(none)"
+            return _error(
+                f"Error: skill {name!r} is outside the skill allowlist for this "
+                f"context. Allowed skills: {allowed}"
+            )
         content = self._loader.get_content(name)
         if content.startswith("Error:"):
             return json.dumps({"status": "error", "content": content}, ensure_ascii=False)
@@ -272,8 +291,16 @@ class LoadSkillTool(BaseTool):
                 f"({total} characters)"
             )
 
+        # Only the opening read lists the files beside SKILL.md; a later page
+        # or section would repeat the same list.
+        opening: Dict[str, Any] = {}
+        if raw_offset is None:
+            resources = self._loader.get_resources(name)
+            if resources:
+                opening["resources"] = resources
+
         document, complete = _paged(
-            {"status": "ok", "mode": "document", "total_chars": total},
+            {"status": "ok", "mode": "document", "total_chars": total, **opening},
             content,
             offset,
             _PAGE_CHARS,
@@ -298,9 +325,10 @@ class LoadSkillTool(BaseTool):
                 "total_chars": total,
                 "section_count": len(sections),
                 "outline": outline,
+                **opening,
             },
             content,
             0,
-            max(_PAGE_CHARS - len(outline), _MIN_PAGE_CHARS),
+            max(_PAGE_CHARS - len(outline) - len(json.dumps(opening, ensure_ascii=False)), _MIN_PAGE_CHARS),
         )
         return mapped

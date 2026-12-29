@@ -35,6 +35,7 @@ broker. See the live-trading SPEC §7.5.
 
 from __future__ import annotations
 
+import inspect
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -42,7 +43,7 @@ from typing import Any, Awaitable, Callable, Mapping, Protocol
 
 from src.live.audit import LiveActionEvent, write_live_action
 from src.live.halt import halt_flag_set, trip_halt
-from src.live.mandate.model import Mandate
+from src.live.mandate.model import MANDATE_SCHEMA_VERSION, Mandate, consent_current, parse_expiry
 from src.live.mandate.store import load_mandate
 from src.live.runtime.flatten import flatten_and_cancel
 from src.live.runtime.jobstore import JobStore
@@ -166,53 +167,12 @@ def _report_is_unsafe(report: Any) -> bool:
     return True
 
 
-def _parse_expiry(raw: str) -> datetime | None:
-    """Parse an ISO-8601 UTC ``expires_at`` string into an aware ``datetime``.
-
-    The mandate commit path writes the expiry with a trailing ``Z`` (e.g.
-    ``2026-06-28T00:00:00Z``); :func:`datetime.fromisoformat` does not accept
-    ``Z`` before Python 3.11, so it is normalized to ``+00:00`` first. A naive
-    result is assumed UTC. Returns ``None`` when the value cannot be parsed so
-    the caller can fail-closed.
-
-    Args:
-        raw: The ``ConsentMeta.expires_at`` value.
-
-    Returns:
-        A timezone-aware UTC ``datetime``, or ``None`` if unparseable.
-    """
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    normalized = raw.strip()
-    if normalized.endswith(("Z", "z")):
-        normalized = normalized[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(normalized)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+_parse_expiry = parse_expiry
 
 
 def _mandate_is_expired(mandate: Mandate, now: datetime) -> bool:
-    """Return whether ``mandate`` is at/past its expiry as of ``now`` (fail-closed).
-
-    An unparseable ``expires_at`` is treated as expired: a live mandate with a
-    malformed expiry must not keep trading (mirrors
-    ``order_guard._is_expired``).
-
-    Args:
-        mandate: The loaded mandate.
-        now: The injected current UTC time.
-
-    Returns:
-        ``True`` if the mandate is dead.
-    """
-    expires = _parse_expiry(mandate.consent.expires_at)
-    if expires is None:
-        return True
-    return now >= expires
+    """Check consent at the injected runner clock."""
+    return not consent_current(mandate.consent, now)
 
 
 def _pin_mandate_prompt(broker: str, mandate: Mandate, now: datetime) -> str:
@@ -253,6 +213,7 @@ def _pin_mandate_prompt(broker: str, mandate: Mandate, now: datetime) -> str:
         f"- Allowed instruments: {instruments}\n"
         f"- Max trades per UTC day: {caps.max_trades_per_day}\n\n"
         "=== DISCOVERY UNIVERSE (pick symbols within these structural filters) ===\n"
+        f"- Allowed order symbols only: {', '.join(universe.allowed_symbols) or '(none, hold)'}\n"
         f"- Asset classes: {asset_classes}\n"
         f"- Min market cap (USD): {universe.min_market_cap_usd}\n"
         f"- Min avg daily volume (USD): {universe.min_avg_daily_volume_usd}\n"
@@ -443,10 +404,13 @@ class LiveRunner:
             return self._halted_result()
 
         mandate = self._load_mandate(self.broker)
-        if mandate is None:
+        if mandate is None or mandate.schema_version != MANDATE_SCHEMA_VERSION:
             return self._no_mandate_result()
         if _mandate_is_expired(mandate, now):
-            return self._expired_result()
+            return self._expired_result(mandate, now)
+
+        if not mandate.universe.allowed_symbols:
+            return self._no_mandate_result("renew the mandate to approve order symbols")
 
         if not self._any_market_open(now):
             logger.info("tick skipped for %s: market closed", self.broker)
@@ -534,6 +498,9 @@ class LiveRunner:
                 reason=str(exc),
                 audit_id=audit_id,
             ).to_dict()
+
+        if result.get("status") == "waiting":
+            return TickResult(outcome="waiting", broker=self.broker, reason="decision cadence").to_dict()
 
         audit_id = self._audit(
             kind="tick_completed",
@@ -725,19 +692,10 @@ class LiveRunner:
                     )
                 return
             report = report or {}
-            read_errors = [
-                entry
-                for entry in report.get("errors", [])
-                if isinstance(entry, dict)
-                and entry.get("phase") in ("read_open_orders", "read_positions")
-            ]
-            if read_errors:
-                detail = "; ".join(str(entry.get("error")) for entry in read_errors)
-                logger.warning(
-                    "preemptive sweep read failure for %s during execution: %s",
-                    self.broker,
-                    detail,
-                )
+            errors = [entry for entry in report.get("errors", []) if isinstance(entry, dict)]
+            if errors:
+                detail = "; ".join(str(entry.get("error")) for entry in errors)
+                logger.warning("preemptive sweep failure for %s: %s", self.broker, detail)
             if not report.get("side_effects_attempted"):
                 # No cancel or close was attempted → nothing happened that a
                 # later tick (or a restart) must not repeat. Do NOT latch: the
@@ -750,8 +708,7 @@ class LiveRunner:
                 # Every occurrence is still logged. A flat book is also not a
                 # breach — auditing "nothing to act on" as kind=breach/error
                 # made a clean outcome indistinguishable from a real one.
-                if read_errors:
-                    detail = "; ".join(str(e.get("error")) for e in read_errors)
+                if errors:
                     kind, outcome = "breach", "error"
                     intent = "preemptive halt sweep read failed — retrying on next tick"
                 else:
@@ -784,24 +741,33 @@ class LiveRunner:
                     intent="durable sweep latch write failed — restart may replay; verify broker state",
                     error=str(exc),
                 )
+            if errors:
+                # Record incomplete work after the durable latch. Even a
+                # failing audit must not turn an attempted write into a retry.
+                self._audit(
+                    kind="breach",
+                    outcome="error",
+                    intent="halt sweep incomplete — check remaining orders and positions at the broker",
+                    error=detail,
+                )
         finally:
             release_claim(self.broker, episode)
 
-    def _no_mandate_result(self) -> dict[str, Any]:
+    def _no_mandate_result(self, reason: str = "no valid mandate") -> dict[str, Any]:
         """Audit + return the result when no valid mandate is on file."""
         audit_id = self._audit(
             kind="order_rejected",
             outcome="blocked",
-            intent="tick aborted — no valid mandate on file",
+            intent=f"tick aborted — {reason}",
         )
         return TickResult(
             outcome=TICK_NO_MANDATE,
             broker=self.broker,
-            reason="no valid mandate",
+            reason=reason,
             audit_id=audit_id,
         ).to_dict()
 
-    def _expired_result(self) -> dict[str, Any]:
+    def _expired_result(self, mandate, now) -> dict[str, Any]:
         """Trip a stop, clear authority, audit, and return on proactive expiry.
 
         This is the §7.5 component-7 proactive path: expiry is acted on in the
@@ -809,10 +775,12 @@ class LiveRunner:
         reaches the agent invocation. The kill switch is tripped (per-broker) so
         all in-flight live authority for this channel is cut immediately.
         """
+        created = _parse_expiry(mandate.consent.created_at)
+        reason = "mandate expired" if created and created <= now else "invalid consent start — check system clock"
         try:
             self._trip_halt(
                 _RUNNER_TRIP_SOURCE,
-                "mandate expired — proactive runner stop",
+                f"{reason} — proactive runner stop",
                 broker=self.broker,
             )
         except Exception:  # A trip failure must not swallow the expiry outcome.
@@ -820,12 +788,12 @@ class LiveRunner:
         audit_id = self._audit(
             kind="halt_tripped",
             outcome="blocked",
-            intent="mandate expired — proactive stop, authority revoked",
+            intent=f"{reason} — proactive stop, authority revoked",
         )
         return TickResult(
             outcome=TICK_EXPIRED,
             broker=self.broker,
-            reason="mandate expired — proactive stop",
+            reason=f"{reason} — proactive stop",
             audit_id=audit_id,
         ).to_dict()
 
@@ -895,12 +863,12 @@ class LiveRunner:
 
         now = self._clock()
         mandate = self._load_mandate(self.broker)
-        if mandate is None:
-            logger.warning("live runner not starting for %s: no mandate", self.broker)
+        if mandate is None or mandate.schema_version != MANDATE_SCHEMA_VERSION:
+            logger.warning("live runner not starting for %s: no supported mandate", self.broker)
             return
         if _mandate_is_expired(mandate, now):
-            logger.warning("live runner not starting for %s: mandate expired", self.broker)
-            self._expired_result()
+            logger.warning("live runner not starting for %s: inactive mandate", self.broker)
+            self._expired_result(mandate, now)
             return
 
         resolved_jobs = self._resolve_jobs(jobs, now)
@@ -930,9 +898,20 @@ class LiveRunner:
         if jobs is not None:
             return list(jobs)
 
-        store = self._job_store or JobStore()
+        store = self._job_store or JobStore(broker=self.broker)
         try:
-            persisted = store.load()
+            if self._job_store is None and not store.path.exists():
+                # Older runners shared one file. Migrate only explicitly bound
+                # jobs, retaining that file for other brokers' migrations.
+                persisted = [
+                    job for job in JobStore().load()
+                    if isinstance(job.payload, dict)
+                    and job.payload.get("broker") == self.broker
+                ]
+                if persisted:
+                    store.save(persisted)
+            else:
+                persisted = store.load()
         except Exception:  # noqa: BLE001 — a corrupt store must not wedge start
             logger.exception("job store load failed for %s; recomputing", self.broker)
             persisted = []
@@ -1004,7 +983,13 @@ class LiveRunner:
             )
         return built
 
-    def stop_loop(self) -> None:
-        """Stop the scheduler if one was injected (idempotent)."""
+    async def stop_loop(self) -> None:
+        """Stop and await an injected scheduler (idempotent).
+
+        Callers must await this method so the scheduler has stopped before
+        they restart the runner or report a completed stop.
+        """
         if self._scheduler is not None:
-            self._scheduler.stop()
+            result = self._scheduler.stop()
+            if inspect.isawaitable(result):
+                await result

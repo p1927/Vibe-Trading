@@ -34,6 +34,31 @@ def test_get_sec_filings_wrapper_matches_tool_contract():
     assert not missing, f"MCP wrapper is missing parameters the tool declares: {missing}"
 
 
+def test_sec_document_selectors_reach_the_agent_tool():
+    accession = "0000320193-23-000106"
+    with patch.object(mcp_server, "_get_registry") as registry:
+        _sec(ticker="AAPL", accession_number=accession, item="1A", find="supply chain", limit=2, offset=4)
+    registry.return_value.execute.assert_called_once_with(
+        "get_sec_filings",
+        {
+            "ticker": "AAPL",
+            "limit": 2,
+            "offset": 4,
+            "accession_number": accession,
+            "item": "1A",
+            "find": "supply chain",
+        },
+    )
+
+
+def test_read_url_forwards_capture_and_offset():
+    url = "https://example.com/transcript"
+    snapshot = "a" * 64
+    with patch("src.tools.web_reader_tool.read_url", return_value="{}") as reader:
+        mcp_server.read_url(url, offset=8000, snapshot=snapshot)
+    reader.assert_called_once_with(url, offset=8000, snapshot=snapshot)
+
+
 def test_get_financial_statements_wrapper_matches_tool_contract():
     spec = FinancialStatementsTool.parameters
     sig = inspect.signature(_fin)

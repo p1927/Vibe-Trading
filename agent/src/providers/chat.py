@@ -1,375 +1,68 @@
-"""ChatLLM: raw LLM message interface with function calling support.
-
-ChatLLM is designed specifically for the AgentLoop ReAct cycle.
-"""
+"""Synchronous and streaming chat facade and client lifecycle."""
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import html
 import inspect
 import logging
-import os
-import re
-import time as _time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutureTimeout
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
-from src.config.accessor import get_env_config
-from src.providers.content_filter import is_content_filter_triggered
+from src.kernel import contracts
+from src.product.tool_policy import ToolPolicy
+from src.providers.adapters.anthropic import _DIRECT_ANTHROPIC_LLM_TYPE, _PROMPT_CACHE_CONTROL, prompt_cache_messages
 from src.providers.llm import build_llm
+from src.providers.minimax_content import strip_response_think, think_filtered
+from src.providers.request_guards import unwrap_provider_error
+from src.providers.response import parse_response
+from src.providers.settings import ProviderConfig, current_settings, resolve_config
+from src.providers.stream import collect_stream
 from src.providers.trade_minimax_pace import trade_llm_span
-from src.providers.minimax_content import (
-    ThinkBlockStreamFilter,
-    merge_reasoning,
-    split_minimax_think_blocks,
-)
+
 
 logger = logging.getLogger(__name__)
 
 
-def _dedupe_finish_reason(raw: str) -> str:
-    """Relays (OpenRouter) emit finish_reason per chunk; AIMessageChunk.__add__
-    concatenates into 'stopstop', 'tool_callstool_calls', etc. Return the
-    canonical suffix so ReAct equality checks survive.
-    """
-    return next(
-        (m for m in ("tool_calls", "function_call", "content_filter", "length", "stop")
-         if raw.endswith(m)),
-        raw,
-    )
-
-
-def _text_content(content: Any) -> str:
-    """Normalize provider text or content blocks to plain assistant text."""
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-
-    parts: list[str] = []
-    for block in content:
-        if isinstance(block, str):
-            parts.append(block)
-        elif isinstance(block, dict) and isinstance(block.get("text"), str):
-            parts.append(block["text"])
-        elif isinstance(getattr(block, "text", None), str):
-            parts.append(block.text)
-    return "".join(parts)
-
-
-_STREAM_END = object()
-
-
-def _iter_with_idle_timeout(chunks: Any, idle_timeout_s: Optional[float]) -> Any:
-    """Yield ``chunks``, raising ``TimeoutError`` when the next one takes longer than ``idle_timeout_s``.
-
-    The deadline is enforced while WAITING for a chunk (a stream that stalls forever never yields, so checking
-    on arrival, as this used to, never trips). The blocked reader thread is abandoned; the provider's own HTTP
-    timeout is what finally frees it.
-    """
-    iterator = iter(chunks)
-    if not idle_timeout_s:
-        yield from iterator
-        return
-    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="llm-stream")
-    try:
-        while True:
-            try:
-                chunk = pool.submit(next, iterator, _STREAM_END).result(timeout=idle_timeout_s)
-            except _FutureTimeout:
-                # A bare TimeoutError lets the wrapper convert it into a retryable ProviderStreamError.
-                raise TimeoutError(f"no stream delta for {idle_timeout_s:.0f}s") from None
-            if chunk is _STREAM_END:
-                return
-            yield chunk
-    finally:
-        pool.shutdown(wait=False)
-
-
-@dataclass
-class ToolCallRequest:
-    """Tool call request returned by the LLM.
-
-    Attributes:
-        id: Tool call ID (used to match tool_result messages).
-        name: Tool name.
-        arguments: Tool argument dict.
-        thought_signature: Gemini thinking-model signature to echo on the next turn.
-        extra_content: Provider-specific tool-call metadata that must be
-            replayed with the assistant turn, such as Gemini thought signatures.
-    """
-
-    id: str
-    name: str
-    arguments: Dict[str, Any]
-    thought_signature: Optional[str] = None
-    extra_content: Dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class LLMRuntimeSnapshot:
-    """Immutable identity of the model configuration used by one ChatLLM."""
-
-    provider: str
-    configured_model: str
-    reasoning_effort: str
-
-
-@dataclass
-class LLMResponse:
-    """LLM response.
-
-    Attributes:
-        content: Text content (final answer or thinking text).
-        tool_calls: List of tool call requests.
-        reasoning_content: Optional thinking trace surfaced by reasoning models.
-        finish_reason: Finish reason string.
-        usage_metadata: Real token counts reported by the provider, when
-            available. Mirrors LangChain's ``AIMessage.usage_metadata`` —
-            ``{"input_tokens": int, "output_tokens": int, "total_tokens": int}``.
-            ``None`` if the provider did not return usage information; callers
-            should fall back to a heuristic in that case.
-        content_filter_triggered: ``True`` when the provider blocked the
-            response via content moderation (e.g. DashScope/Qwen content
-            moderation filter, ``finish_reason == "content_filter"``).
-        response_model: Model identifier reported by the provider response,
-            when available. This is authoritative runtime metadata and must
-            not be inferred from the model's natural-language self-report.
-    """
-
-    content: Optional[str] = None
-    tool_calls: List[ToolCallRequest] = field(default_factory=list)
-    reasoning_content: Optional[str] = None
-    finish_reason: str = "stop"
-    usage_metadata: Optional[Dict[str, int]] = None
-    content_filter_triggered: bool = False
-    response_model: Optional[str] = None
-
-    @property
-    def has_tool_calls(self) -> bool:
-        """Return True if the response contains tool calls."""
-        return len(self.tool_calls) > 0
-
-
-def _extract_retry_after_s(original: Exception) -> Optional[float]:
-    """Return the provider-suggested Retry-After delay in seconds, if any."""
-    response = getattr(original, "response", None)
-    headers = getattr(response, "headers", None)
-    if headers is None:
-        return None
-    raw = headers.get("Retry-After")
-    if raw is None:
-        return None
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return None
-    return value if value >= 0.0 else None
-
-
-class ProviderStreamError(RuntimeError):
-    """Raised when provider streaming fails before a complete response."""
-
-    def __init__(self, *, provider: str, model: str, original: Exception) -> None:
-        """Initialize a provider-contextual stream error.
-
-        Args:
-            provider: Effective provider name.
-            model: Effective model name.
-            original: Original exception from the stream path.
-
-        Attributes:
-            retry_after_s: Provider-suggested Retry-After delay in seconds,
-                extracted from the original exception's response headers when
-                present and parseable as a non-negative number; otherwise None.
-        """
-        self.provider = provider
-        self.model = model
-        self.original = original
-        self.status_code: Optional[int] = getattr(original, "status_code", None)
-        self.retry_after_s: Optional[float] = _extract_retry_after_s(original)
-        safe_message = _redact_provider_error(str(original))
-        hint = ""
-        lowered = safe_message.lower()
-        if any(m in lowered for m in ("<!doctype html", "<html", "__next_error__")):
-            # An HTML body from a JSON API almost always means the base URL
-            # points at a website root, not the API root (a frequent .env
-            # misconfiguration for OpenAI-compatible coding-plan gateways).
-            hint = (
-                " — the endpoint returned an HTML page instead of a JSON API "
-                f"response; verify the {provider} base URL points at the API "
-                "root (e.g. the OpenAI-compatible '/v1' path), not the site root"
-            )
-        super().__init__(
-            f"provider_stream_error provider={provider} model={model}: "
-            f"{type(original).__name__}: {safe_message}{hint}"
-        )
-
-    @property
-    def retryable(self) -> bool:
-        """Whether a single retry could plausibly succeed.
-
-        Returns:
-            False for deterministic client errors (4xx other than 408/429),
-            True for everything else — timeouts, rate limits, 5xx, and
-            transport errors that carry no HTTP status.
-        """
-        if self.status_code is None:
-            return True
-        if self.status_code in (408, 429):
-            return True
-        return not 400 <= self.status_code < 500
-
-
-def _redact_provider_error(message: str) -> str:
-    """Redact configured secret/proxy values from provider errors."""
-    redacted = message
-    sensitive_markers = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "PROXY")
-    for key, value in os.environ.items():
-        if not value or len(value) < 8:
-            continue
-        if any(marker in key.upper() for marker in sensitive_markers):
-            redacted = redacted.replace(value, "[redacted]")
-    return redacted
-
-
-def _is_no_stream_chunk_error(exc: Exception) -> bool:
-    """True when a provider accepted the request but streamed zero chunks.
-
-    LangChain raises ``ValueError("No generation chunks were returned")`` when
-    an OpenAI-compatible endpoint returns a non-streaming (or empty-SSE) body.
-    That's a streaming-capability gap, not a provider failure — a plain
-    non-streaming ``invoke`` still succeeds, so ``stream_chat`` falls back
-    instead of surfacing it as a hard ``ProviderStreamError``.
-    """
-    return isinstance(exc, ValueError) and "no generation chunks" in str(exc).lower()
-
-
-_DSML_BAR = r"(?:\|\||｜｜)"
-_DSML_TAG = rf"{_DSML_BAR}\s*DSML\s*{_DSML_BAR}"
-_DSML_TOOL_CALLS_RE = re.compile(
-    rf"<\s*{_DSML_TAG}\s*tool_calls\s*>(?P<body>.*?)"
-    rf"</\s*{_DSML_TAG}\s*tool_calls\s*>",
-    re.DOTALL,
-)
-_DSML_INVOKE_RE = re.compile(
-    rf"<\s*{_DSML_TAG}\s*invoke\b(?P<attrs>[^>]*)>(?P<body>.*?)"
-    rf"</\s*{_DSML_TAG}\s*invoke\s*>",
-    re.DOTALL,
-)
-_DSML_PARAMETER_RE = re.compile(
-    rf"<\s*{_DSML_TAG}\s*parameter\b(?P<attrs>[^>]*)>(?P<body>.*?)"
-    rf"</\s*{_DSML_TAG}\s*parameter\s*>",
-    re.DOTALL,
-)
-_DSML_ATTR_RE = re.compile(r"""([A-Za-z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
-_DSML_PREFIXES = ("<||dsml||tool_calls", "<｜｜dsml｜｜tool_calls")
-
-
-def _parse_dsml_attrs(raw: str) -> dict[str, str]:
-    """Parse attributes from a DSML tag."""
-    attrs: dict[str, str] = {}
-    for match in _DSML_ATTR_RE.finditer(raw):
-        attrs[match.group(1)] = html.unescape(match.group(2) or match.group(3) or "")
-    return attrs
-
-
-def _is_possible_dsml_tool_call_prefix(content: str) -> bool:
-    """Return True while buffered stream text could still be a DSML call."""
-    compact = re.sub(r"\s+", "", content.lstrip()[:80]).lower()
-    if not compact:
-        return True
-    return any(prefix.startswith(compact) or compact.startswith(prefix) for prefix in _DSML_PREFIXES)
-
-
-def _parse_dsml_tool_calls(content: Any) -> list[ToolCallRequest]:
-    """Parse DeepSeek-style DSML tool calls embedded as assistant content.
-
-    Some OpenAI-compatible relays/models return tool calls as a textual DSML
-    block rather than LangChain ``AIMessage.tool_calls``. Treat only pure DSML
-    tool-call payloads as executable so examples embedded in normal prose never
-    cross into the tool path.
-    """
-    if not isinstance(content, str):
-        return []
-
-    stripped = content.strip()
-    blocks = list(_DSML_TOOL_CALLS_RE.finditer(stripped))
-    if not blocks:
-        return []
-
-    outside = _DSML_TOOL_CALLS_RE.sub("", stripped).strip()
-    if outside not in {"", "/"}:
-        return []
-
-    tool_calls: list[ToolCallRequest] = []
-    for block in blocks:
-        for invoke in _DSML_INVOKE_RE.finditer(block.group("body")):
-            invoke_attrs = _parse_dsml_attrs(invoke.group("attrs"))
-            name = invoke_attrs.get("name", "").strip()
-            if not name:
-                continue
-
-            arguments: dict[str, Any] = {}
-            for param in _DSML_PARAMETER_RE.finditer(invoke.group("body")):
-                param_attrs = _parse_dsml_attrs(param.group("attrs"))
-                param_name = param_attrs.get("name", "").strip()
-                if param_name:
-                    arguments[param_name] = html.unescape(param.group("body")).strip()
-
-            tool_calls.append(
-                ToolCallRequest(
-                    id=f"dsml_call_{len(tool_calls) + 1}",
-                    name=name,
-                    arguments=arguments,
-                )
-            )
-
-    return tool_calls
+def fallback_environment(settings: dict[str, str], provider: str, model: str) -> dict[str, str]:
+    """Settings for a fallback provider: it never borrows the configured provider's generic OpenAI connection."""
+    environment = {**settings, "LANGCHAIN_PROVIDER": provider, "LANGCHAIN_MODEL_NAME": model}
+    if provider != "openai":
+        for key in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_API_BASE"):
+            environment.pop(key, None)
+    return environment
 
 
 class ChatLLM:
     """LLM chat client with function calling support.
 
-    Uses build_llm() to obtain a provider model and bind_tools() to attach tool definitions.
-
-    Attributes:
-        model_name: Model name.
+    Args:
+        model_name: Optional model name override.
+        policy: Tool policy used when constructing and configuring the provider client.
+        snapshot: Resolved provider configuration. Defaults to a snapshot of current settings.
+        selection: Label identifying the source of the model selection in runtime metadata.
     """
 
-    def __init__(self, model_name: Optional[str] = None, *, provider: Optional[str] = None) -> None:
-        """Initialize ChatLLM.
-
-        Args:
-            model_name: Model name; defaults to the environment variable value.
-            provider: Provider override; defaults to the environment variable value.
-                Used by ``build_fallback()`` to build a sibling instance pointed at a
-                different provider without touching process-wide config.
-        """
-        self._llm = build_llm(model_name=model_name, provider=provider)
-        runtime_cfg = get_env_config().llm
-        configured_model = (
-            model_name or runtime_cfg.langchain_model_name
-        ).strip()
-        self.model_name = configured_model
-        self.runtime_snapshot = LLMRuntimeSnapshot(
-            provider=(provider or runtime_cfg.langchain_provider).strip().lower() or "openai",
-            configured_model=configured_model,
-            reasoning_effort=runtime_cfg.langchain_reasoning_effort.strip().lower(),
+    def __init__(
+        self,
+        model_name: Optional[str] = None,
+        *,
+        policy: ToolPolicy,
+        snapshot: ProviderConfig | None = None,
+        selection: str = "configured",
+    ) -> None:
+        """Initialize ChatLLM."""
+        self.policy = policy
+        self.config = snapshot or resolve_config(model_name=model_name)
+        self._llm = build_llm(model_name=model_name, snapshot=self.config, policy=policy)
+        self.model_name = model_name or self.config.model
+        self.runtime_snapshot = contracts.LLMRuntimeSnapshot(
+            provider=self.config.provider or "openai",
+            configured_model=self.model_name,
+            reasoning_effort=self.config.options.langchain_reasoning_effort.strip().lower(),
+            selection=selection,
         )
 
     def close(self) -> None:
-        """Best-effort release of HTTP clients owned by this adapter.
-
-        LangChain may lend multiple adapters the same cached HTTPX clients.
-        Those process-scoped clients must remain open when one ``ChatLLM`` is
-        discarded. Only explicitly marked, Vibe-created clients are closed;
-        adapters without the ownership marker keep the legacy best-effort
-        behavior for compatibility.
-        """
+        """Best-effort release of HTTP clients owned by this adapter."""
         for label, client in self._close_candidates():
             close_fn = getattr(client, "aclose", None)
             if not callable(close_fn):
@@ -397,6 +90,19 @@ class ChatLLM:
                     await result
             except Exception:
                 logger.debug("ChatLLM.aclose: failed to close %s", label, exc_info=True)
+
+    def _prompt_cache_request(
+        self, messages: list[contracts.ModelMessage]
+    ) -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
+        """Return the messages and call kwargs to send, with cache markers when they apply."""
+        if getattr(self._llm, "_llm_type", None) != _DIRECT_ANTHROPIC_LLM_TYPE:
+            return messages, {}
+        if self.config.options.vibe_trading_anthropic_prompt_cache is not True:
+            return messages, {}
+        prepared = prompt_cache_messages(messages)
+        if prepared is messages:
+            return messages, {}
+        return prepared, {"cache_control": dict(_PROMPT_CACHE_CONTROL)}
 
     def _close_candidates(self) -> list[tuple[str, Any]]:
         """Return unique clients this wrapper is responsible for closing."""
@@ -443,30 +149,17 @@ class ChatLLM:
                 )
 
         task.add_done_callback(_log_failure)
-
     def build_fallback(self) -> Optional["ChatLLM"]:
         """Build a cross-provider fallback ChatLLM for this call only, or None.
 
-        Reuses the same adapter catalog (``integrations/trade_integrations/dataflows/
-        model_adapters/catalog.yaml``) that already backs the batch/ingestion fallback in
-        ``generative.py`` (e.g. minimax-generative -> nvidia-generative), instead of
-        hand-rolling a second, parallel fallback config — so both the chat and batch LLM
-        paths agree on "what's the fallback for provider X" from one source of truth.
-
-        Looks up the enabled ``generative`` adapter matching this instance's own provider,
-        follows its ``fallback_adapter_id``, and returns a ready ``ChatLLM`` for that
-        adapter's provider/model — or None if there's no such adapter, no fallback
-        configured for it, the fallback is disabled/uncredentialed, or the registry isn't
-        importable here. Callers should treat None as "no fallback available" and
-        propagate the original error, exactly as ``generative.py`` does for its own
-        exhausted-primary case.
+        Reuses Trade's adapter catalog (``model_adapters/catalog.yaml``), the same source of truth for
+        "what is the fallback for provider X" as the batch path in ``generative.py``. Returns None when
+        there is no configured, credentialed fallback or Trade is not importable; callers then
+        propagate the original error.
         """
         try:
             from trade_integrations.dataflows.model_adapters.generative import _PROVIDER_CONFIGURED
-            from trade_integrations.dataflows.model_adapters.registry import (
-                get_adapter_by_id,
-                list_adapters,
-            )
+            from trade_integrations.dataflows.model_adapters.registry import get_adapter_by_id, list_adapters
         except ImportError:
             return None
 
@@ -489,56 +182,21 @@ class ChatLLM:
             return None
 
         try:
-            return ChatLLM(fallback.model, provider=fallback.provider)
+            environment = fallback_environment(current_settings(), fallback.provider, fallback.model)
+            return ChatLLM(
+                fallback.model,
+                policy=self.policy,
+                snapshot=resolve_config(model_name=fallback.model, environment=environment),
+            )
         except Exception:
             logger.warning(
-                "chat fallback adapter %r (provider=%r model=%r) failed to build; "
-                "no fallback available",
-                fallback_id,
-                fallback.provider,
-                fallback.model,
-                exc_info=True,
+                "chat fallback adapter %r (provider=%r model=%r) failed to build; no fallback available",
+                fallback_id, fallback.provider, fallback.model, exc_info=True,
             )
             return None
 
-    def _runtime_provider_model(self) -> tuple[str, str]:
-        """Provider/model for logging and error attribution.
-
-        Falls back to the global env config when ``runtime_snapshot`` was never set —
-        e.g. a test double built via ``ChatLLM.__new__`` that skips ``__init__`` — so
-        this stays a drop-in replacement for the pre-fallback-feature reads.
-        """
-        snapshot = getattr(self, "runtime_snapshot", None)
-        if snapshot is not None:
-            return snapshot.provider, self.model_name or "(unset)"
-        cfg = get_env_config().llm
-        return (
-            cfg.langchain_provider.strip().lower() or "openai",
-            self.model_name or cfg.langchain_model_name.strip() or "(unset)",
-        )
-
-    def chat(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None, timeout: Optional[int] = None) -> LLMResponse:
-        """Call the LLM synchronously.
-
-        Args:
-            messages: Message list (OpenAI format).
-            tools: Tool definition list (OpenAI function calling format).
-            timeout: Optional per-call timeout in seconds.
-
-        Returns:
-            LLMResponse.
-        """
-        provider, model = self._runtime_provider_model()
-        with trade_llm_span(provider, model) as llm_meta:
-            llm = self._llm.bind_tools(tools) if tools else self._llm
-            config = {"timeout": timeout} if timeout else {}
-            ai_message = llm.invoke(messages, config=config)
-            response = self._parse_response(ai_message, provider)
-            self._note_llm_usage(llm_meta, response)
-            return response
-
     @staticmethod
-    def _note_llm_usage(llm_meta: Dict[str, Any], response: "LLMResponse") -> None:
+    def _note_llm_usage(llm_meta: Dict[str, Any], response: contracts.LLMResponse) -> None:
         """Hand Trade's call log what the provider reported (tokens only when it reported them)."""
         llm_meta["tool_calls"] = len(response.tool_calls or [])
         llm_meta["finish_reason"] = response.finish_reason
@@ -546,291 +204,88 @@ class ChatLLM:
         llm_meta["input_tok"] = usage.get("input_tokens")
         llm_meta["output_tok"] = usage.get("output_tokens")
 
+    def _prepare_call(
+        self, messages: list[contracts.ModelMessage], tools: list[dict] | None,
+    ) -> tuple[Any, list[contracts.ModelMessage], dict[str, Any]]:
+        """Bind offered tools and apply the adapter's request cache markers."""
+        available = self.policy.offered_tools(tools) if tools else []
+        llm = self._llm.bind_tools(available) if available else self._llm
+        prepared, call_kwargs = self._prompt_cache_request(messages)
+        return llm, prepared, call_kwargs
+
+    def chat(self, messages: list[contracts.ModelMessage], tools: Optional[List[Dict[str, Any]]] = None, timeout: Optional[int] = None) -> contracts.LLMResponse:
+        """Call the LLM synchronously.
+
+        Args:
+            messages: Message list in OpenAI format.
+            tools: Tool definitions in OpenAI function-calling format, if any.
+            timeout: Optional per-call timeout in seconds.
+
+        Returns:
+            The parsed model response.
+
+        Raises:
+            ProviderRedirectError: If a redirect refusal is unwrapped from the SDK error.
+            Exception: If the request otherwise fails or the response cannot be parsed.
+        """
+        provider = self.runtime_snapshot.provider
+        with trade_llm_span(provider, self.model_name or "(unset)") as llm_meta:
+            llm, messages, call_kwargs = self._prepare_call(messages, tools)
+            config = {"timeout": timeout} if timeout else {}
+            try:
+                ai_message = llm.invoke(messages, config=config, **call_kwargs)
+            except Exception as exc:
+                if (cause := unwrap_provider_error(exc)) is not exc:
+                    raise cause from None
+                raise
+            response = strip_response_think(parse_response(ai_message), provider)
+            self._note_llm_usage(llm_meta, response)
+            return response
+
     def stream_chat(
         self,
-        messages: List[Dict[str, Any]],
+        messages: list[contracts.ModelMessage],
         tools: Optional[List[Dict[str, Any]]] = None,
         on_text_chunk: Optional[Any] = None,
         on_reasoning_chunk: Optional[Any] = None,
         timeout: Optional[int] = None,
         idle_timeout_s: Optional[float] = None,
         should_cancel: Optional[Callable[[], bool]] = None,
-    ) -> LLMResponse:
-        """Stream the LLM and optionally forward text deltas (e.g. thinking).
-
-        Iterates AIMessageChunk; text deltas invoke ``on_text_chunk`` and
-        reasoning-only deltas invoke ``on_reasoning_chunk``. Aggregates chunks
-        into one response. Stream failures are explicit provider errors.
+        on_waiting_chunk: Optional[Callable[[], None]] = None,
+    ) -> contracts.LLMResponse:
+        """Stream a response and forward deltas to the supplied callbacks.
 
         Args:
             messages: Messages in OpenAI format.
             tools: Tool definitions for function calling.
-            on_text_chunk: Optional callback ``(delta: str) -> None``.
-            on_reasoning_chunk: Optional callback ``(delta: str) -> None``.
-            timeout: Optional per-call timeout in seconds.
-            idle_timeout_s: Optional per-chunk idle timeout; when no stream
-                delta arrives for this long the call fails as a retryable
-                timeout instead of hanging the loop silently.
-            should_cancel: Optional predicate polled per chunk; when it returns
-                True the stream stops early and the partial response is returned.
-                Lets a caller abort a live stream promptly (cooperative cancel).
+            on_text_chunk: Optional callback receiving each released text delta.
+            on_reasoning_chunk: Optional callback receiving reasoning-only deltas.
+            timeout: Optional total timeout in seconds.
+            idle_timeout_s: Optional timeout in seconds between SDK chunks.
+            should_cancel: Optional predicate that stops the stream and returns partial output when
+                true.
+            on_waiting_chunk: Optional callback for provider-confirmed waiting activity.
 
         Returns:
-            Parsed ``LLMResponse``.
+            Parsed response including accumulated text, tool calls, and available usage. Cancelled
+            responses omit tool calls.
+
+        Raises:
+            ProviderStreamError: If streaming or the fallback request fails.
         """
-        provider, model = self._runtime_provider_model()
+        provider = self.runtime_snapshot.provider
+        model = self.model_name or "(unset)"
+        on_text, flush_think = think_filtered(provider, on_text_chunk, on_reasoning_chunk)
         with trade_llm_span(provider, model) as llm_meta:
-            response = self._stream_chat_impl(
-                messages,
-                tools=tools,
-                on_text_chunk=on_text_chunk,
-                on_reasoning_chunk=on_reasoning_chunk,
-                timeout=timeout,
-                idle_timeout_s=idle_timeout_s,
-                should_cancel=should_cancel,
+            response = collect_stream(
+                self._llm, self._prepare_call, messages, tools,
+                provider=provider, model=model,
+                secrets=(self.config.api_key, self.config.auth_token),
+                on_text_chunk=on_text, on_reasoning_chunk=on_reasoning_chunk,
+                timeout=timeout, idle_timeout_s=idle_timeout_s,
+                should_cancel=should_cancel, on_waiting_chunk=on_waiting_chunk,
             )
+            flush_think()
+            response = strip_response_think(response, provider)
             self._note_llm_usage(llm_meta, response)
             return response
-
-    def _stream_chat_impl(
-        self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
-        on_text_chunk: Optional[Any] = None,
-        on_reasoning_chunk: Optional[Any] = None,
-        timeout: Optional[int] = None,
-        idle_timeout_s: Optional[float] = None,
-        should_cancel: Optional[Callable[[], bool]] = None,
-    ) -> LLMResponse:
-        """Internal stream_chat body (instrumentation wraps the public method)."""
-        try:
-            llm = self._llm.bind_tools(tools) if tools else self._llm
-            config = {"timeout": timeout} if timeout else {}
-            accumulated = None
-            pending_text = ""
-            possible_dsml_text = True
-            provider, _ = self._runtime_provider_model()
-            think_filter = ThinkBlockStreamFilter() if provider == "minimax" else None
-            cancelled = False
-            for chunk in _iter_with_idle_timeout(llm.stream(messages, config=config), idle_timeout_s):
-                if should_cancel and should_cancel():
-                    cancelled = True
-                    break
-                chunk_text = _text_content(chunk.content)
-                chunk_reasoning = ""
-                if think_filter is not None and chunk_text:
-                    chunk_text, chunk_reasoning = think_filter.feed(chunk_text)
-                if chunk_text and on_text_chunk:
-                    if possible_dsml_text:
-                        pending_text += chunk_text
-                        if _is_possible_dsml_tool_call_prefix(pending_text):
-                            pass
-                        else:
-                            possible_dsml_text = False
-                            on_text_chunk(pending_text)
-                            pending_text = ""
-                    else:
-                        on_text_chunk(chunk_text)
-                if chunk_reasoning and on_reasoning_chunk:
-                    on_reasoning_chunk(chunk_reasoning)
-                reasoning = getattr(chunk, "additional_kwargs", {}).get("reasoning_content")
-                if reasoning and not chunk.content and on_reasoning_chunk:
-                    on_reasoning_chunk(reasoning)
-                accumulated = chunk if accumulated is None else accumulated + chunk
-            if accumulated is None:
-                if cancelled:
-                    return LLMResponse(content="", tool_calls=[], finish_reason="stop")
-                # Endpoint streamed nothing (no SSE support); a non-streaming
-                # invoke still works — fall back rather than return empty.
-                logger.warning(
-                    "Provider stream returned no chunks; falling back to "
-                    "non-streaming invoke."
-                )
-                return self.chat(messages, tools=tools, timeout=timeout)
-            response = self._parse_response(accumulated, provider)
-            if think_filter is not None:
-                trailing_text, trailing_reasoning = think_filter.flush()
-                if trailing_reasoning and on_reasoning_chunk:
-                    on_reasoning_chunk(trailing_reasoning)
-                if trailing_text and on_text_chunk:
-                    on_text_chunk(trailing_text)
-            if pending_text and not (response.has_tool_calls and response.content == ""):
-                on_text_chunk(pending_text)
-            return response
-        except Exception as exc:
-            if _is_no_stream_chunk_error(exc):
-                # Provider streamed zero chunks (endpoint lacks real SSE); a
-                # non-streaming invoke still returns a valid response.
-                logger.warning(
-                    "Provider stream produced no chunks (%s); falling back to "
-                    "non-streaming invoke.",
-                    type(exc).__name__,
-                )
-                return self.chat(messages, tools=tools, timeout=timeout)
-            provider, model = self._runtime_provider_model()
-            raise ProviderStreamError(provider=provider, model=model, original=exc) from exc
-
-    @staticmethod
-    def _tool_call_thought_signature_maps(ai_message: Any) -> tuple[dict[str, str], dict[int, str]]:
-        """Return Gemini thought signatures captured by ``ChatOpenAIWithReasoning``."""
-        by_id: dict[str, str] = {}
-        by_index: dict[int, str] = {}
-        additional_kwargs = getattr(ai_message, "additional_kwargs", {})
-        entries = additional_kwargs.get("tool_call_thought_signatures", [])
-
-        if isinstance(entries, dict):
-            entries = [entries]
-        if not isinstance(entries, list):
-            return by_id, by_index
-
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            signature = entry.get("thought_signature")
-            if not signature:
-                continue
-            if entry.get("id"):
-                by_id[str(entry["id"])] = signature
-            index = entry.get("index")
-            if isinstance(index, int):
-                by_index[index] = signature
-        return by_id, by_index
-
-    @staticmethod
-    def _parse_response(ai_message: Any, provider: Optional[str] = None) -> LLMResponse:
-        """Convert a LangChain AIMessage (or AIMessageChunk) to ``LLMResponse``.
-
-        ``provider`` is the provider that produced ``ai_message``; a fallback instance
-        (``build_fallback``) differs from the globally configured one, so callers pass theirs.
-        Omitted, the configured provider is assumed.
-
-        Single source for reasoning: ``additional_kwargs["reasoning_content"]``,
-        populated by ``ChatOpenAIWithReasoning`` on both stream and non-stream paths.
-
-        ``usage_metadata`` is forwarded as-is from the underlying message so
-        downstream cost / billing audit code (e.g. swarm worker token totals)
-        can use real provider tokens instead of a character-count heuristic.
-        For ``AIMessageChunk`` the metadata accumulates via the ``__add__``
-        merge LangChain performs while the response is being streamed; the
-        final aggregate carries the same shape as the non-stream path.
-        """
-        usage = getattr(ai_message, "usage_metadata", None)
-        # Some providers / older LangChain versions surface a ``UsageMetadata``
-        # TypedDict that doesn't json-serialise without a cast. Normalise to a
-        # plain ``dict[str, int]`` so the value can be persisted alongside the
-        # rest of the run state without surprises.
-        if usage is not None and not isinstance(usage, dict):
-            try:
-                usage = dict(usage)
-            except (TypeError, ValueError):
-                usage = None
-        additional_kwargs = getattr(ai_message, "additional_kwargs", {}) or {}
-        response_metadata = getattr(ai_message, "response_metadata", {}) or {}
-        response_model = response_metadata.get("model_name") or response_metadata.get("model")
-        if response_model is not None:
-            response_model = str(response_model).strip() or None
-        thought_signatures_by_id, thought_signatures_by_index = (
-            ChatLLM._tool_call_thought_signature_maps(ai_message)
-        )
-        raw_tool_calls = additional_kwargs.get("tool_calls") or []
-        raw_by_id = {
-            raw.get("id"): raw
-            for raw in raw_tool_calls
-            if isinstance(raw, dict) and raw.get("id")
-        }
-
-        native_tool_calls: list[ToolCallRequest] = []
-        for index, tc in enumerate(ai_message.tool_calls):
-            extra_content = _merge_tool_call_extra_content(tc, raw_by_id.get(tc["id"]))
-            signature = (
-                thought_signatures_by_id.get(str(tc["id"]))
-                or thought_signatures_by_index.get(index)
-                or extra_content.get("thought_signature")
-            )
-            if signature:
-                extra_content.setdefault("thought_signature", signature)
-            native_tool_calls.append(
-                ToolCallRequest(
-                    id=tc["id"],
-                    name=tc["name"],
-                    arguments=tc["args"],
-                    thought_signature=signature,
-                    extra_content=extra_content,
-                )
-            )
-
-        content = _text_content(ai_message.content)
-        reasoning_content = additional_kwargs.get("reasoning_content")
-        provider = (provider or get_env_config().llm.langchain_provider).strip().lower()
-        if provider == "minimax" and content:
-            content, embedded_thinking = split_minimax_think_blocks(content)
-            reasoning_content = merge_reasoning(reasoning_content, embedded_thinking)
-        dsml_tool_calls = [] if native_tool_calls else _parse_dsml_tool_calls(content)
-        tool_calls = native_tool_calls or dsml_tool_calls
-
-        raw_finish_reason = (
-            ai_message.response_metadata.get("finish_reason")
-            or ai_message.response_metadata.get("stop_reason")
-            or "stop"
-        )
-        finish_reason = (
-            "tool_calls"
-            if dsml_tool_calls
-            else "tool_calls"
-            if raw_finish_reason == "tool_use"
-            else _dedupe_finish_reason(
-                raw_finish_reason
-            )
-        )
-        content_filter_triggered = is_content_filter_triggered(
-            raw_finish_reason
-        )
-
-        return LLMResponse(
-            content="" if dsml_tool_calls else content,
-            tool_calls=tool_calls,
-            reasoning_content=reasoning_content,
-            finish_reason=finish_reason,
-            usage_metadata=usage,
-            content_filter_triggered=content_filter_triggered,
-            response_model=response_model,
-        )
-
-
-def _extract_tool_call_extra_content(raw_tool_call: Any) -> Dict[str, Any]:
-    """Extract provider-specific tool-call metadata LangChain would drop."""
-    if not isinstance(raw_tool_call, dict):
-        return {}
-
-    extra_content: Dict[str, Any] = {}
-    raw_extra = raw_tool_call.get("extra_content")
-    if isinstance(raw_extra, dict):
-        extra_content.update(raw_extra)
-        google_extra = raw_extra.get("google")
-        if isinstance(google_extra, dict):
-            signature = google_extra.get("thought_signature") or google_extra.get(
-                "thoughtSignature"
-            )
-            if signature:
-                extra_content["thought_signature"] = signature
-
-    function = raw_tool_call.get("function")
-    if isinstance(function, dict):
-        function_extra = function.get("extra_content")
-        if isinstance(function_extra, dict):
-            extra_content.update(function_extra)
-        if function.get("thought_signature"):
-            extra_content["thought_signature"] = function["thought_signature"]
-
-    if raw_tool_call.get("thought_signature"):
-        extra_content["thought_signature"] = raw_tool_call["thought_signature"]
-
-    return extra_content
-
-
-def _merge_tool_call_extra_content(*raw_tool_calls: Any) -> Dict[str, Any]:
-    """Merge provider metadata from standardized and raw tool-call shapes."""
-    extra_content: Dict[str, Any] = {}
-    for raw_tool_call in raw_tool_calls:
-        extra_content.update(_extract_tool_call_extra_content(raw_tool_call))
-    return extra_content

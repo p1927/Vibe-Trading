@@ -12,12 +12,16 @@ client with a configured key is used to prove the auth gate rejects.
 
 from __future__ import annotations
 
+import asyncio
+import threading
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 import api_server
 from src.api import system_routes
-
+from src.config.accessor import reset_env_config
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -28,7 +32,8 @@ from src.api import system_routes
 def local_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Loopback client with no API key configured (dev-mode: auth passes)."""
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("VIBE_TRADING_API_KEY", raising=False)
+    reset_env_config()
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 
@@ -51,10 +56,11 @@ def test_live_returns_healthy(local_client: TestClient):
     assert body["service"] == "Vibe-Trading API"
 
 
-def test_health_is_backward_compatible_alias(local_client: TestClient):
+def test_health_answers_like_live(local_client: TestClient):
+    """The Trade stack probes /health (check_dev_ports.py, stack_lib.sh)."""
     resp = local_client.get("/health")
     assert resp.status_code == 200
-    assert resp.json()["status"] == "healthy"
+    assert resp.json()["service"] == "Vibe-Trading API"
 
 
 def test_ready_returns_200_when_provider_ready(
@@ -83,12 +89,11 @@ def test_ready_returns_503_when_provider_not_ready(
 
 def test_readiness_helper_real_missing_credential(monkeypatch: pytest.MonkeyPatch):
     """The un-mocked helper flags a configured provider with no credential."""
-    import src.providers.llm as llm
-    from src.config.accessor import reset_env_config
+    from src.providers import settings
 
     # Neutralize the .env reload inside _sync_provider_env so the test fully
     # controls the environment (otherwise a machine-local OPENAI_API_KEY leaks in).
-    monkeypatch.setattr(llm, "_ensure_dotenv", lambda: None)
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
     monkeypatch.setenv("LANGCHAIN_PROVIDER", "openai")
     monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "gpt-4o-mini")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -101,7 +106,6 @@ def test_readiness_helper_real_missing_credential(monkeypatch: pytest.MonkeyPatc
 
 def test_readiness_helper_real_ready(monkeypatch: pytest.MonkeyPatch):
     """The un-mocked helper reports ready when provider+model+key are present."""
-    from src.config.accessor import reset_env_config
 
     monkeypatch.setenv("LANGCHAIN_PROVIDER", "openai")
     monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "gpt-4o-mini")
@@ -114,7 +118,6 @@ def test_readiness_helper_real_ready(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
-    from src.config.accessor import reset_env_config
 
     monkeypatch.setenv("LANGCHAIN_PROVIDER", "")
     monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "")
@@ -130,11 +133,13 @@ def test_readiness_helper_missing_provider(monkeypatch: pytest.MonkeyPatch):
 # ---------------------------------------------------------------------------
 
 
-def test_correlation_requires_auth_for_remote_client(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize("endpoint", ["/correlation/analysis", "/api/system/update"])
+def test_system_routes_require_auth_for_remote_client(monkeypatch: pytest.MonkeyPatch, endpoint):
     """A non-loopback caller with a configured key but no token is rejected."""
-    monkeypatch.setattr(api_server, "_API_KEY", "server-secret")
+    monkeypatch.setenv("API_AUTH_KEY", "server-secret")
+    reset_env_config()
     remote = TestClient(api_server.app, client=("203.0.113.9", 51000))
-    resp = remote.get("/correlation", params={"codes": "AAPL,SPY"})
+    resp = remote.get(endpoint, params={"codes": "AAPL,SPY"})
     assert resp.status_code == 401
 
 
@@ -147,11 +152,11 @@ def test_correlation_allows_local_and_masks_generic_error(
     def _boom(**_kwargs):
         raise RuntimeError("sensitive internal detail: db=prod host=10.0.0.5")
 
-    monkeypatch.setattr(corr, "compute_correlation_matrix", _boom)
-    resp = local_client.get("/correlation", params={"codes": "AAPL,SPY"})
-    assert resp.status_code == 500
+    monkeypatch.setattr(corr, "compute_correlation_analysis", _boom)
+    resp = local_client.get("/correlation/analysis", params={"codes": "AAPL,SPY"})
+    assert resp.status_code == 502
     detail = resp.json()["detail"]
-    assert detail == "Correlation computation failed"
+    assert detail == "Data request failed. Check data-source connectivity and retry."
     assert "sensitive internal detail" not in detail
 
 
@@ -164,8 +169,8 @@ def test_correlation_value_error_still_surfaces_message(
     def _bad(**_kwargs):
         raise ValueError("Not enough overlapping history")
 
-    monkeypatch.setattr(corr, "compute_correlation_matrix", _bad)
-    resp = local_client.get("/correlation", params={"codes": "AAPL,SPY"})
+    monkeypatch.setattr(corr, "compute_correlation_analysis", _bad)
+    resp = local_client.get("/correlation/analysis", params={"codes": "AAPL,SPY"})
     assert resp.status_code == 400
     assert resp.json()["detail"] == "Not enough overlapping history"
 
@@ -178,7 +183,7 @@ def test_correlation_rate_limit_returns_429(
 
     monkeypatch.setattr(
         corr,
-        "compute_correlation_matrix",
+        "compute_correlation_analysis",
         lambda **_kwargs: {"labels": ["AAPL", "SPY"], "matrix": [[1.0, 0.5], [0.5, 1.0]]},
     )
     # Tighten the limiter to make the boundary cheap and deterministic.
@@ -188,9 +193,9 @@ def test_correlation_rate_limit_returns_429(
         system_routes._SlidingWindowRateLimiter(max_requests=2, window_seconds=60.0),
     )
 
-    ok1 = local_client.get("/correlation", params={"codes": "AAPL,SPY"})
-    ok2 = local_client.get("/correlation", params={"codes": "AAPL,SPY"})
-    blocked = local_client.get("/correlation", params={"codes": "AAPL,SPY"})
+    ok1 = local_client.get("/correlation/analysis", params={"codes": "AAPL,SPY"})
+    ok2 = local_client.get("/correlation/analysis", params={"codes": "AAPL,SPY"})
+    blocked = local_client.get("/correlation/analysis", params={"codes": "AAPL,SPY"})
 
     assert ok1.status_code == 200
     assert ok2.status_code == 200
@@ -208,7 +213,7 @@ def test_correlation_rate_limiter_is_per_client(monkeypatch: pytest.MonkeyPatch)
 
 # ---------------------------------------------------------------------------
 # 2026-08-25-correlation-route-blocks-event-loop-takes-down-health — a slow
-# /correlation (or /correlation/regime) fetch must not starve the single
+# /correlation/analysis fetch must not starve the single
 # asyncio event loop, or every other request on this single-process server
 # (including /health) hangs behind it. Verified by making the route's own
 # blocking work artificially slow and proving /health still answers promptly
@@ -236,19 +241,19 @@ def test_correlation_does_not_block_health_while_computing(
     import backtest.correlation as corr
 
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
 
     def _slow(**_kwargs):
         time.sleep(1.5)
-        return {"labels": ["AAPL", "SPY"], "matrix": [[1.0, 0.5], [0.5, 1.0]]}
+        return {"labels": ["AAPL", "SPY"], "matrix": [[1.0, 0.5], [0.5, 1.0]], "regime": None}
 
-    monkeypatch.setattr(corr, "compute_correlation_matrix", _slow)
+    monkeypatch.setattr(corr, "compute_correlation_analysis", _slow)
 
     with TestClient(api_server.app, client=("127.0.0.1", 50000)) as client:
         results: dict[str, object] = {}
 
         def _call_correlation():
-            results["correlation"] = client.get("/correlation", params={"codes": "AAPL,SPY"})
+            results["correlation"] = client.get("/correlation/analysis", params={"codes": "AAPL,SPY"})
 
         thread = threading.Thread(target=_call_correlation)
         thread.start()
@@ -268,39 +273,112 @@ def test_correlation_does_not_block_health_while_computing(
     assert results["correlation"].status_code == 200
 
 
-def test_correlation_regime_does_not_block_health_while_computing(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """See test_correlation_does_not_block_health_while_computing above for why
-    this uses ``with TestClient(...) as client`` instead of ``local_client``."""
-    import threading
-    import time
 
-    import backtest.regime as regime
+@pytest.mark.parametrize("latest,available", [("99.0.0", True), ("0.0.1", False)])
+def test_update_check_preserves_install_kind(local_client, monkeypatch, latest, available):
+    from src import update
 
-    monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.setattr(update, "fetch_latest_version", lambda: latest)
+    monkeypatch.setattr(update, "detect_install_kind", lambda: "editable")
+    response = local_client.get("/api/system/update")
+    assert response.status_code == 200
+    assert response.json() == {
+        "current_version": api_server.APP_VERSION,
+        "latest_version": latest, "available": available,
+        "method": "container" if any(update.Path(p).exists() for p in ("/.dockerenv", "/run/.containerenv")) else "editable",
+    }
 
-    def _slow(**_kwargs):
-        time.sleep(1.5)
-        return {"timeline": []}
 
-    monkeypatch.setattr(regime, "compute_regime_timeline", _slow)
+def test_update_check_failure_is_not_up_to_date(local_client, monkeypatch):
+    from src import update
 
-    with TestClient(api_server.app, client=("127.0.0.1", 50000)) as client:
+    def unavailable():
+        raise ValueError("private upstream detail")
 
-        def _call_regime():
-            client.get("/correlation/regime", params={"codes": "AAPL,SPY"})
+    monkeypatch.setattr(update, "fetch_latest_version", unavailable)
+    response = local_client.get("/api/system/update")
+    assert response.status_code == 503
+    assert "private" not in response.text
 
-        thread = threading.Thread(target=_call_regime)
-        thread.start()
-        time.sleep(0.3)
 
-        started = time.monotonic()
-        health_resp = client.get("/health")
-        health_elapsed = time.monotonic() - started
+@pytest.mark.parametrize("payload", [None, [], {"info": None}, {"info": {"version": 99}}])
+def test_update_rejects_malformed_upstream_payload(local_client, monkeypatch, payload):
+    from src import update
 
-        thread.join(timeout=5)
+    response = httpx.Response(200, json=payload, request=httpx.Request("GET", update.PYPI_JSON_URL))
+    monkeypatch.setattr(update.requests, "get", lambda *a, **k: response)
+    result = local_client.get("/api/system/update")
+    assert result.status_code == 503
+    assert result.json() == {"detail": "Could not check for updates. Try again later."}
 
-    assert health_resp.status_code == 200
-    assert health_elapsed < 1.0
+
+def test_readiness_reports_environment_override_and_applied_save(local_client, monkeypatch, tmp_path):
+    """Readiness follows the process now and the saved provider on the next request."""
+    from src.config.accessor import reset_env_config
+    from src.providers import settings
+
+    path = tmp_path / ".env"
+    path.write_text("LANGCHAIN_PROVIDER=openrouter\nLANGCHAIN_MODEL_NAME=deepseek/deepseek-v3.2\n")
+    monkeypatch.setattr(api_server, "ENV_PATH", path)
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "moonshot")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "kimi-k2.6")
+    for key in ("MOONSHOT_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "OPENROUTER_BASE_URL",
+                "LANGCHAIN_TEMPERATURE", "MAX_RETRIES", "TIMEOUT_SECONDS"):
+        monkeypatch.setenv(key, "")
+    try:
+        path_readiness = "/api/system/llm-readiness"
+        runtime = local_client.get(path_readiness).json()
+        assert (runtime["provider"], runtime["model"]) == ("moonshot", "kimi-k2.6")
+        assert (runtime["ready"], runtime["source"], runtime["reason"]) == (
+            False, "process_environment", "missing_key",
+        )
+        assert runtime["failure"]["kind"] == "llm_not_configured"
+        explicit = local_client.get(path_readiness, params={"provider": "moonshot", "model": ""}).json()
+        assert (explicit["source"], explicit["reason"]) == ("session", "missing_model")
+
+        saved = local_client.get("/settings/llm").json()
+        assert (saved["provider"], saved["model_name"]) == ("moonshot", "kimi-k2.6")
+        update = local_client.put("/settings/llm", json={
+            "provider": "openrouter", "model_name": "deepseek/deepseek-v3.2", "api_key": "fixture-key",
+        })
+        assert update.status_code == 200
+        applied = local_client.get(path_readiness)
+        assert applied.json() == {
+            "provider": "openrouter", "model": "deepseek/deepseek-v3.2", "source": "saved_settings",
+            "ready": True, "reason": None, "failure": None,
+        }
+        assert "fixture-key" not in applied.text
+    finally:
+        reset_env_config()
+
+
+def test_host_alias_is_resolved_at_call_time(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from src.api import _compat
+
+    observed = []
+    alias = SimpleNamespace(_validate_path_param=lambda *args: observed.append(args))
+    monkeypatch.setitem(sys.modules, "agent.api_server", alias)
+    assert _compat._api_host() is api_server
+    monkeypatch.delitem(sys.modules, "api_server")
+    _compat._host_validate_path_param("run_1", "run")
+    assert observed == [("run_1", "run")]
+    _compat.set_host_attr("setting", 3)
+    assert _compat.host_attr("setting", None) == alias.setting == 3
+
+
+def test_readiness_uses_only_the_selected_connection(local_client, monkeypatch):
+    from src.providers import settings
+
+    monkeypatch.setattr(settings, "_ensure_dotenv", lambda: None)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "deepseek")
+    monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "deepseek-v4-pro")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-unrelated")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "https://relay.invalid/v1")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    missing = local_client.get("/ready")
+    assert missing.status_code == 503 and "credential" in missing.json()["detail"]
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "synthetic-dedicated")
+    assert local_client.get("/ready").status_code == 200

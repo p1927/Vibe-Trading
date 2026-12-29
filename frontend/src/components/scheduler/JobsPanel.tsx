@@ -1,8 +1,11 @@
-import { ChevronDown, ChevronRight, Loader2, Pause, Play, PlayCircle, Square } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, ChevronRight, Loader2, Pause, Play, PlayCircle, Square, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { api, type ScheduledRun, type SchedulerRegistryEntry } from "@/lib/api";
 import { LiveLogTail } from "@/components/scheduler/LiveLogTail";
+import { ScheduledJobDetailPanel } from "@/components/scheduler/ScheduledJobDetailPanel";
+import { formatIst } from "@/lib/istTime";
 import { StatusPill } from "@/components/scheduler/StatusPill";
 import { RunNotes, runStatus } from "@/components/scheduler/runDisplay";
 
@@ -18,6 +21,7 @@ interface JobsPanelProps {
   setExpandedLogKey: (updater: (prev: string | null) => string | null) => void;
   onTogglePause: (run: ScheduledRun) => void;
   onToggleRegistryPause: (entry: SchedulerRegistryEntry) => void;
+  onTriggerRegistry: (entry: SchedulerRegistryEntry) => void;
   onCancelRun: (run: ScheduledRun) => void;
   onTriggerRun: (run: ScheduledRun) => void;
   onResumeAllAutoPaused: () => void;
@@ -56,6 +60,7 @@ export function JobsPanel({
   setExpandedLogKey,
   onTogglePause,
   onToggleRegistryPause,
+  onTriggerRegistry,
   onCancelRun,
   onTriggerRun,
   onResumeAllAutoPaused,
@@ -150,6 +155,7 @@ export function JobsPanel({
                   expandedLogKey={expandedLogKey}
                   setExpandedLogKey={setExpandedLogKey}
                   onToggleRegistryPause={onToggleRegistryPause}
+                  onTriggerRegistry={onTriggerRegistry}
                 />
               ),
             )}
@@ -183,6 +189,7 @@ function RunRow({
 }) {
   const { t } = useTranslation();
   const status = runStatus(t, run);
+  const [showDetails, setShowDetails] = useState(false);
   const canTrigger = !run.paused && run.status !== "running";
 
   return (
@@ -190,16 +197,14 @@ function RunRow({
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{run.prompt}</span>
-          <StatusPill label={status.label} tone={status.tone} />
+          {!(run.paused && run.auto_paused_reason) && <StatusPill label={status.label} tone={status.tone} />}
           {run.paused && run.auto_paused_reason ? (
             <span title={run.auto_paused_reason}>
               <StatusPill label={t("scheduled.autoPaused")} tone="warning" />
             </span>
-          ) : run.paused ? (
-            <StatusPill label={t("scheduled.jobPaused")} tone="neutral" />
           ) : null}
         </div>
-        <p className={hintClass}>{formatNextRun(run)}</p>
+        <p className={hintClass}>{run.paused ? t("scheduled.pausedNoNextRun") : formatNextRun(run)}</p>
         <RunNotes run={run} t={t} />
       </div>
       <div className="flex items-center gap-1.5">
@@ -255,8 +260,19 @@ function RunRow({
           )}
           {t("scheduled.liveLog")}
         </button>
+        <button
+          type="button"
+          onClick={() => setShowDetails((open) => !open)}
+          aria-expanded={showDetails}
+          aria-label={t("scheduled.toggleDetailsAria", { prompt: run.prompt })}
+          className={cn(actionButtonClass, "gap-1")}
+        >
+          {showDetails ? <ChevronDown className="h-3.5 w-3.5" aria-hidden /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden />}
+          {t("scheduled.viewDetails")}
+        </button>
       </div>
       {expandedLogKey === run.id && <LiveLogTail streamUrl={streamUrlFor(run)} />}
+      {showDetails && <ScheduledJobDetailPanel jobId={run.id} />}
     </li>
   );
 }
@@ -267,12 +283,14 @@ function RegistryRow({
   expandedLogKey,
   setExpandedLogKey,
   onToggleRegistryPause,
+  onTriggerRegistry,
 }: {
   entry: SchedulerRegistryEntry;
   busyId: string | null;
   expandedLogKey: string | null;
   setExpandedLogKey: (updater: (prev: string | null) => string | null) => void;
   onToggleRegistryPause: (entry: SchedulerRegistryEntry) => void;
+  onTriggerRegistry: (entry: SchedulerRegistryEntry) => void;
 }) {
   const { t } = useTranslation();
   const isAlwaysOn = entry.source === "stock_simulator";
@@ -290,18 +308,16 @@ function RegistryRow({
               tone={entry.enabled ? "success" : "neutral"}
             />
           )}
-          {!entry.controls.pause && !entry.controls.resume && (
+          {!entry.controls.pause && !entry.controls.resume && !entry.controls.trigger_now && (
             <span className={hintClass}>{t("scheduled.readOnly")}</span>
           )}
         </div>
         <p className={hintClass}>{entry.schedule_display}</p>
+        {entry.next_run_at != null && (
+          <p className={hintClass}>{t("scheduled.nextRun", { when: formatIst(entry.next_run_at) })}</p>
+        )}
       </div>
       <div className="flex items-center gap-1.5">
-        {/* No backend support for registry trigger-now yet — controls.trigger_now
-            is hardcoded false for every source today (see
-            openalgo/services/scheduler_registry_service.py and
-            stock_simulator/service/scheduler_introspection.py), so this button
-            is intentionally absent rather than rendered disabled. */}
         {(entry.controls.pause || entry.controls.resume) && (
           <button
             type="button"
@@ -316,6 +332,18 @@ function RegistryRow({
           >
             {entry.enabled ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
             {entry.enabled ? t("scheduled.pauseJob") : t("scheduled.resumeJob")}
+          </button>
+        )}
+        {entry.controls.trigger_now && (
+          <button
+            type="button"
+            disabled={busyId === entry.id}
+            onClick={() => void onTriggerRegistry(entry)}
+            aria-label={t("scheduled.runNowAria", { prompt: entry.label })}
+            className={actionButtonClass}
+          >
+            <Zap className="h-3.5 w-3.5" aria-hidden />
+            {t("scheduled.runNow")}
           </button>
         )}
         {entry.supports_live_log && entry.live_log_stream_url && (

@@ -1,9 +1,14 @@
 ---
 name: event-driven
-description: Event-driven strategy based on sentiment-scored signals from news, announcements, and macro events. The LLM acts as the NLP engine, and event data follows a CSV schema.
+description: "Event-driven strategy from LLM-scored news, announcements and macro events in a CSV schema. Use to backtest trading on events or news sentiment."
 category: strategy
+tools: [read_url, project, project_write]
 ---
 # Event-Driven Strategy
+
+For a company earnings reaction that must reopen in research, load research-projects and discover event-reaction/v1 through project(action="research",query="event-reaction/v1"). Save the dated disclosure first. Choose published or received explicitly. Daily market_result can reference one get_market_data result containing the instrument and benchmark, using 1D and max_rows=0. Supply the exact _result_file.sha256, qualified instrument and benchmark plus event revisions, cutoff, estimation length and horizon. The host derives consecutive daily returns and retains quote provenance. The saved result keeps the first reaction session and earliest executable entry separately. A post-close announcement starts reacting next session. Today’s collection cannot establish an entry in a past historical window. Inspect gaps before reporting a result.
+
+The research wrapper fixes `market_adjusted`: AR is the asset return minus the benchmark return (alpha=0, beta=1), and CAR sums AR. Its pre-event observation requirement does not make it an OLS market-model fit. Do not copy the separate quantlib function's default `market` model into this saved result's description. For daily data `reaction` is the first later observed session close, while `entry` is the earliest executable session open; report both clocks literally, without calling the close timestamp an opening fill.
 
 ## Purpose
 
@@ -164,14 +169,6 @@ Score:
 5. **Event data in backtests**: historical backtests require a fully prepared historical event CSV in advance; you cannot fetch it in real time. It is recommended to maintain separate event files per instrument
 6. **Commas in the `summary` field**: a common reason for CSV parsing errors — avoid commas in `summary`, or read with `pd.read_csv(quoting=csv.QUOTE_ALL)`
 7. **Decay parameter sensitivity**: overly large `decay_lambda` makes event impact disappear too quickly, while overly small values keep stale events active for too long. In theory, different event types should use different decay profiles, but the default simplifies all of them to `0.1`
-
-## Dependencies
-
-```bash
-pip install pandas numpy
-```
-
-No additional dependencies. LLM analysis is handled by the Agent itself, and the `read_url` tool is built in.
 
 ## Signal Convention
 

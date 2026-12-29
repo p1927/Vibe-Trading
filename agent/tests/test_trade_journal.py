@@ -8,6 +8,10 @@ filtering, and the analyze_trade_journal error/dispatch paths).
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import json
 from pathlib import Path
 
@@ -18,6 +22,7 @@ from src.tools.trade_journal_parsers import (
     TradeRecord,
     _infer_market_from_symbol,
     _normalize_side,
+    _to_float,
     _qualify_a_share,
     parse_tonghuashun,
     parse_eastmoney,
@@ -112,6 +117,49 @@ def test_normalize_side_rejects_missing_or_unknown(raw: object) -> None:
 
 
 @pytest.mark.parametrize(
+    "raw",
+    [
+        "红利入账",
+        "红利",
+        "分红",
+        "分红入账",
+        "派息",
+        "股息入账",
+        "股息",
+        "现金分红",
+        "Dividend",
+        " Cash Dividend ",
+    ],
+)
+def test_normalize_side_dividend_tokens(raw: str) -> None:
+    assert _normalize_side(raw) == "dividend"
+
+
+@pytest.mark.parametrize(
+    "raw", ["红股入账", "转股入账", "配股缴款", "配股上市", "利息归本", "利息"]
+)
+def test_tonghuashun_corporate_action_rows_are_skipped(raw: str) -> None:
+    """Known non-trade corporate-action rows drop out instead of raising."""
+    df = pd.DataFrame([{
+        "成交时间": "2026-01-10 09:00:00", "证券代码": "600519", "证券名称": "贵州茅台",
+        "操作": raw, "成交数量": "100", "成交价格": "", "成交金额": "",
+        "手续费": "", "印花税": "", "过户费": "",
+    }])
+    assert parse_tonghuashun(df) == []
+
+
+@pytest.mark.parametrize(
+    "raw", ["stock dividend", "stock split", "bonus issue", "rights issue", "interest"]
+)
+def test_generic_corporate_action_rows_are_skipped(raw: str) -> None:
+    df = pd.DataFrame([{
+        "datetime": "2026-01-10 09:00:00", "symbol": "AAPL",
+        "side": raw, "quantity": "", "price": "",
+    }])
+    assert parse_generic(df) == []
+
+
+@pytest.mark.parametrize(
     "symbol,expected",
     [
         ("00700.HK", "hk"),
@@ -146,6 +194,25 @@ def test_detect_format_signatures() -> None:
 
     unknown = pd.DataFrame(columns=["foo", "bar"])
     assert detect_format(unknown) == "unknown"
+
+
+def test_detect_format_needs_a_futu_value_column_to_claim_futu() -> None:
+    # `Date,Symbol,Side` is an ordinary English journal header, not a Futu
+    # signature. parse_futu reads Quantity/Amount by exact spelling, so a
+    # journal using the generic aliases used to be claimed as Futu and then
+    # parsed to zero quantity/price/amount while parse_file still succeeded.
+    aliased = pd.DataFrame(columns=["Date", "Symbol", "Side", "Qty", "Price"])
+    assert detect_format(aliased) == "generic"
+
+    lowercase_values = pd.DataFrame(
+        columns=["Date", "Symbol", "Side", "quantity", "price", "amount"]
+    )
+    assert detect_format(lowercase_values) == "generic"
+
+    direction_aliased = pd.DataFrame(columns=["Date", "Symbol", "Direction", "Size"])
+    assert detect_format(direction_aliased) == "generic"
+
+    assert detect_format(pd.DataFrame(columns=["Date", "Symbol", "Side", "Amount"])) == "futu"
 
 
 def test_records_to_dataframe_sorts_and_handles_empty() -> None:
@@ -201,11 +268,86 @@ def test_parse_file_tonghuashun_csv(tmp_path: Path) -> None:
     assert records[1].fee == pytest.approx(5 + 180 + 0.1)
 
 
+def test_parse_file_tonghuashun_dividend_and_bonus_rows(tmp_path: Path) -> None:
+    """A 红利入账 row used to kill the whole parse with "Unsupported trade side"."""
+    csv = tmp_path / "ths_dividend.csv"
+    csv.write_text(
+        "成交时间,证券代码,证券名称,操作,成交数量,成交价格,成交金额,手续费,印花税,过户费\n"
+        "2026-01-02 09:35:00,600519,贵州茅台,买入,100,1700,170000,5,0,0.1\n"
+        "2026-01-10 09:00:00,600519,贵州茅台,红利入账,,,500,0,0,0\n"
+        "2026-01-12 09:00:00,600519,贵州茅台,红股入账,10,,,0,0,0\n",
+        encoding="utf-8",
+    )
+    fmt, records = parse_file(csv)
+    assert fmt == "tonghuashun"
+    # The bonus-share row is dropped; the dividend row keeps its cash in amount.
+    assert [r.side for r in records] == ["buy", "dividend"]
+    dividend = records[1]
+    assert dividend.symbol == "600519.SH"
+    assert dividend.amount == 500.0
+    assert dividend.quantity == 0.0
+
+
+def test_parse_futu_dividend_row_carries_cash_amount() -> None:
+    df = pd.DataFrame([
+        {
+            "Date": "2026-01-02", "Time": "10:00:00", "Symbol": "AAPL",
+            "Name": "Apple", "Side": "Buy", "Quantity": "10", "Price": "180",
+            "Amount": "1800", "Commission": "1", "Platform Fee": "0",
+        },
+        {
+            "Date": "2026-01-10", "Time": "", "Symbol": "AAPL",
+            "Name": "Apple", "Side": "Dividend", "Quantity": "", "Price": "",
+            "Amount": "25.5", "Commission": "", "Platform Fee": "",
+        },
+    ])
+    records = parse_futu(df)
+    assert [r.side for r in records] == ["buy", "dividend"]
+    assert records[1].amount == 25.5
+    assert records[1].quantity == 0.0
+    assert records[1].market == "us"
+
+
 def test_parse_file_unknown_raises(tmp_path: Path) -> None:
     csv = tmp_path / "weird.csv"
     csv.write_text("foo,bar\n1,2\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Unrecognized"):
         parse_file(csv)
+
+
+@pytest.mark.parametrize(
+    "header,commission",
+    [
+        ("Date,Symbol,Side,Qty,Price", ""),
+        ("Date,Symbol,Side,Size,Price", ""),
+        ("Date,Symbol,Side,quantity,price,commission", ",1.5"),
+    ],
+)
+def test_parse_file_keeps_economics_for_aliased_english_journals(
+    tmp_path: Path, header: str, commission: str
+) -> None:
+    """Capitalized generic aliases must not be routed to the Futu parser.
+
+    The Futu parser reads ``Quantity``/``Price``/``Amount`` by exact spelling, so
+    these journals came back with every economic field zeroed while ``parse_file``
+    still reported success.
+    """
+    csv = tmp_path / "aliased_journal.csv"
+    csv.write_text(
+        f"{header}\n"
+        f"2026-01-02,AAPL,Buy,10,100{commission}\n"
+        f"2026-01-05,AAPL,Sell,10,120{commission}\n",
+        encoding="utf-8",
+    )
+
+    fmt, records = parse_file(csv)
+
+    assert fmt == "generic"
+    assert [r.quantity for r in records] == [10.0, 10.0]
+    assert [r.price for r in records] == [100.0, 120.0]
+    assert [r.amount for r in records] == [1000.0, 1200.0]
+    expected_fee = [1.5, 1.5] if commission else [0.0, 0.0]
+    assert [r.fee for r in records] == expected_fee
 
 
 @pytest.mark.parametrize(
@@ -338,6 +480,54 @@ def test_compute_profile_win_rate_and_pnl() -> None:
     assert profile["total_pnl"] == -300.0  # 200 - 500
 
 
+def _dividend_rec(dt: str, symbol: str, amount: float, market: str = "china_a") -> TradeRecord:
+    return TradeRecord(
+        datetime=dt,
+        symbol=symbol,
+        name="",
+        side="dividend",
+        quantity=0.0,
+        price=0.0,
+        amount=amount,
+        fee=0.0,
+        market=market,
+    )
+
+
+def test_compute_profile_dividend_rows() -> None:
+    profile = _compute_profile(
+        _df(
+            [
+                _rec("2026-01-01 10:00:00", "A.SH", "buy", 100, 10),
+                _rec("2026-01-05 10:00:00", "A.SH", "sell", 100, 12),  # +200 win
+                _dividend_rec("2026-01-10 09:00:00", "A.SH", 500.0),
+            ]
+        )
+    )
+    assert profile["total_trades"] == 2  # the dividend row is not a trade
+    assert profile["total_roundtrips"] == 1
+    assert profile["total_dividends"] == 500.0
+    assert profile["total_pnl"] == 700.0  # 200 roundtrip + 500 dividend
+    # A 09:00 dividend row must not leak into the trading-activity stats.
+    assert profile["market_distribution"] == {"china_a": 2}
+    assert profile["hourly_distribution"] == {10: 2}
+    # Nor into the per-symbol trade count and turnover.
+    assert profile["top_symbols"] == [{"symbol": "A.SH", "trades": 2, "total_amount": 2200.0}]
+
+
+def test_compute_profile_without_dividends_is_unchanged() -> None:
+    profile = _compute_profile(
+        _df(
+            [
+                _rec("2026-01-01 10:00:00", "A.SH", "buy", 100, 10),
+                _rec("2026-01-05 10:00:00", "A.SH", "sell", 100, 12),
+            ]
+        )
+    )
+    assert profile["total_dividends"] == 0.0
+    assert profile["total_pnl"] == 200.0
+
+
 def test_compute_profile_empty() -> None:
     assert _compute_profile(records_to_dataframe([])) == {"error": "empty trade journal"}
 
@@ -449,7 +639,7 @@ def test_apply_filter_empty_expr_is_noop() -> None:
 
 
 def test_analyze_missing_file(allow_tmp: Path) -> None:
-    result = json.loads(analyze_trade_journal(str(allow_tmp / "does_not_exist_12345.csv")))
+    result = json.loads(analyze_trade_journal(str(allow_tmp / "does_not_exist_12345.csv"), roots=FileRoots.from_config(get_env_config().api)))
     assert result["status"] == "error"
     assert "not found" in result["error"].lower()
 
@@ -457,7 +647,7 @@ def test_analyze_missing_file(allow_tmp: Path) -> None:
 def test_analyze_unsupported_extension(allow_tmp: Path) -> None:
     bad = allow_tmp / "trades.txt"
     bad.write_text("whatever", encoding="utf-8")
-    result = json.loads(analyze_trade_journal(str(bad)))
+    result = json.loads(analyze_trade_journal(str(bad), roots=FileRoots.from_config(get_env_config().api)))
     assert result["status"] == "error"
     assert "extension" in result["error"].lower()
 
@@ -474,7 +664,7 @@ def _write_full_journal(tmp_path: Path) -> Path:
 
 
 def test_analyze_full_includes_profile_and_behavior(allow_tmp: Path) -> None:
-    result = json.loads(analyze_trade_journal(str(_write_full_journal(allow_tmp))))
+    result = json.loads(analyze_trade_journal(str(_write_full_journal(allow_tmp)), roots=FileRoots.from_config(get_env_config().api)))
     assert result["status"] == "ok"
     assert result["total_records"] == 2
     assert "profile" in result
@@ -482,12 +672,38 @@ def test_analyze_full_includes_profile_and_behavior(allow_tmp: Path) -> None:
     assert result["profile"]["total_pnl"] == 200.0
 
 
+def test_analyze_reports_pnl_for_a_capitalized_aliased_journal(allow_tmp: Path) -> None:
+    """The tool must not report an empty, successful analysis over real fills.
+
+    A journal headed ``Date,Symbol,Side,Qty,Price`` used to be detected as a Futu
+    export, whose parser reads ``Quantity`` by exact spelling, so the run returned
+    ``status: ok`` with the format mislabelled and every economic field at zero.
+    """
+    csv = allow_tmp / "aliased_capitalized.csv"
+    csv.write_text(
+        "Date,Symbol,Side,Qty,Price\n"
+        "2026-01-02 09:35:00,600519.SH,Buy,100,10\n"
+        "2026-01-09 14:00:00,600519.SH,Sell,100,12\n",
+        encoding="utf-8",
+    )
+
+    result = json.loads(analyze_trade_journal(str(csv), roots=FileRoots.from_config(get_env_config().api)))
+
+    assert result["status"] == "ok"
+    assert result["format_detected"] == "generic"
+    assert result["total_records"] == 2
+    assert result["profile"]["total_pnl"] == 200.0
+    assert result["profile"]["total_roundtrips"] == 1
+    assert result["profile"]["win_rate"] == 1.0
+
+
 def test_analyze_strategy_is_pending_placeholder(allow_tmp: Path) -> None:
     result = json.loads(
-        analyze_trade_journal(str(_write_full_journal(allow_tmp)), analysis_type="strategy")
+        analyze_trade_journal(str(_write_full_journal(allow_tmp)), analysis_type="strategy", roots=FileRoots.from_config(get_env_config().api))
     )
     assert result["status"] == "ok"
     assert result["strategy_features"]["status"] == "pending"
+    assert "shadow-account" in result["strategy_features"]["note"]
     # profile/behavior should not be attached for a strategy-only request.
     assert "profile" not in result
     assert "behavior" not in result
@@ -495,7 +711,7 @@ def test_analyze_strategy_is_pending_placeholder(allow_tmp: Path) -> None:
 
 def test_analyze_profile_only(allow_tmp: Path) -> None:
     result = json.loads(
-        analyze_trade_journal(str(_write_full_journal(allow_tmp)), analysis_type="profile")
+        analyze_trade_journal(str(_write_full_journal(allow_tmp)), analysis_type="profile", roots=FileRoots.from_config(get_env_config().api))
     )
     assert result["status"] == "ok"
     assert "profile" in result
@@ -511,7 +727,7 @@ def test_analyze_with_filter(allow_tmp: Path) -> None:
         encoding="utf-8",
     )
     result = json.loads(
-        analyze_trade_journal(str(csv), filter_expr="symbol=AAPL")
+        analyze_trade_journal(str(csv), filter_expr="symbol=AAPL", roots=FileRoots.from_config(get_env_config().api))
     )
     assert result["status"] == "ok"
     assert result["total_records"] == 1
@@ -522,7 +738,7 @@ def test_analyze_with_inverted_date_filter_returns_error_envelope(allow_tmp: Pat
     """An inverted date range must surface as an error envelope, not a raw raise."""
     result = json.loads(
         analyze_trade_journal(
-            str(_write_full_journal(allow_tmp)), filter_expr="2026-03 to 2026-01"
+            str(_write_full_journal(allow_tmp)), filter_expr="2026-03 to 2026-01", roots=FileRoots.from_config(get_env_config().api)
         )
     )
     assert result["status"] == "error"
@@ -644,3 +860,129 @@ def test_parse_tonghuashun_float_code_cell() -> None:
     rec = parse_tonghuashun(df)
     assert len(rec) == 1
     assert rec[0].symbol == "600519.SH"
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("$1,234.56", 1234.56),
+        ("USD 12.5", 12.5),
+        ("€99.00", 99.0),
+        ("¥1,000", 1000.0),
+        ("\u221212.5", -12.5),
+        ("CNY12.5", 12.5),
+    ],
+)
+def test_to_float_strips_currency_and_unicode_minus(raw: str, expected: float) -> None:
+    """US/EU/Asia broker cells with currency glyphs must not become 0.0."""
+    assert _to_float(raw) == expected
+
+
+def test_parse_generic_currency_price_not_zero() -> None:
+    df = pd.DataFrame([{
+        "datetime": "2024-01-02 10:00:00",
+        "symbol": "AAPL",
+        "side": "buy",
+        "quantity": "10",
+        "price": "$150.25",
+        "fee": "$1.00",
+    }])
+    rec = parse_generic(df)
+    assert len(rec) == 1
+    assert rec[0].price == 150.25
+    assert rec[0].fee == 1.0
+    assert rec[0].amount == 1502.5
+
+
+# ── M3d: a dividend's cash may not live in the fill column ────────────────
+
+
+def test_dividend_cash_read_from_a_cash_movement_column(tmp_path: Path) -> None:
+    """A 红利入账 row books its payout even when 成交金额 is not where it sits.
+
+    A dividend row has no quantity and no price, so the usual
+    ``成交金额 or qty * price`` fallback collapses to 0.0. Brokers book the
+    payout under a cash-movement heading instead, and reading only the fill
+    column would record the dividend as 0 silently — the exact
+    "run succeeded, number is zero" shape #1207 item 15 is about.
+    """
+    for cash_column in ("发生金额", "资金发生额", "红利金额", "实发金额"):
+        csv = tmp_path / f"ths_{cash_column}.csv"
+        csv.write_text(
+            "成交时间,证券代码,证券名称,操作,成交数量,成交价格,成交金额,"
+            f"{cash_column},手续费,印花税,过户费\n"
+            "2026-01-02 09:35:00,600519,贵州茅台,买入,100,1700,170000,0,5,0,0.1\n"
+            "2026-01-08 10:00:00,600519,贵州茅台,卖出,100,1800,180000,0,5,180,0.1\n"
+            # the fill column is empty for a payout; the money is in the other one
+            "2026-01-10 09:00:00,600519,贵州茅台,红利入账,0,0,0,500,0,0,0\n",
+            encoding="utf-8",
+        )
+
+        _fmt, records = parse_file(csv)
+        payouts = [r for r in records if r.side == "dividend"]
+        assert len(payouts) == 1, cash_column
+        assert payouts[0].amount == pytest.approx(500.0), (
+            f"{cash_column}: dividend cash silently booked as {payouts[0].amount}"
+        )
+
+
+def test_unreadable_dividend_cash_is_surfaced_not_silently_zero() -> None:
+    """A zero-cash dividend row must be counted, not averaged in as a real 0.
+
+    If a broker names the cash column something none of the parsers know, the
+    payout still cannot be read — but the caller has to be able to SEE that,
+    rather than trust a total that quietly omits the money.
+    """
+    profile = _compute_profile(
+        _df(
+            [
+                _rec("2026-01-01 10:00:00", "A.SH", "buy", 100, 10),
+                _rec("2026-01-05 10:00:00", "A.SH", "sell", 100, 12),
+                _dividend_rec("2026-01-10 09:00:00", "A.SH", 0.0),
+                _dividend_rec("2026-01-11 09:00:00", "A.SH", 500.0),
+            ]
+        )
+    )
+    assert profile["dividend_rows_missing_cash"] == 1
+    assert profile["total_dividends"] == 500.0
+    assert profile["total_pnl"] == 700.0
+
+
+def test_clean_journal_reports_no_missing_dividend_cash() -> None:
+    """The counter must not fire on a journal that parsed correctly."""
+    profile = _compute_profile(
+        _df(
+            [
+                _rec("2026-01-01 10:00:00", "A.SH", "buy", 100, 10),
+                _rec("2026-01-05 10:00:00", "A.SH", "sell", 100, 12),
+                _dividend_rec("2026-01-10 09:00:00", "A.SH", 500.0),
+            ]
+        )
+    )
+    assert profile["dividend_rows_missing_cash"] == 0
+
+
+def test_bse_920_codes_qualify_as_beijing():
+    """BSE listings moved to 920xxx in October 2025 (commit 702006c03)."""
+    from src.tools.block_trades_tool import _resolve_code
+    from src.tools.trade_journal_parsers import _qualify_a_share
+
+    assert _qualify_a_share("920001") == "920001.BJ"
+    assert _qualify_a_share("430047") == "430047.BJ"
+    assert _resolve_code("920001") == "920001"
+
+
+def test_mixed_fee_components_and_dividend_fee_reconcile_to_realized_cash(tmp_path):
+    path = tmp_path / "cash.csv"
+    path.write_text(
+        "datetime,symbol,side,qty,price,amount,commission,platform fee\n"
+        "2025-11-03T10:00:00,AAPL.US,buy,10,50,500,1,2\n"
+        "2025-11-14T09:00:00,AAPL.US,dividend,10,50,7,1,0\n"
+        "2025-11-18T10:00:00,AAPL.US,sell,10,55,550,1,2\n"
+    )
+    from src.tools.trade_journal_parsers import records_to_dataframe
+
+    _, records = parse_file(path)
+    report = _compute_profile(records_to_dataframe(records))
+    assert report["total_dividends"] == 7
+    assert report["total_pnl"] == 50 + 7 - 3 - 1 - 3

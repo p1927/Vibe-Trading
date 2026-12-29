@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.agent.tools import BaseTool, ToolRegistry
+from tests.scripted_llm_helpers import make_registry
 from src.session.news_scenario_profile import (
     filter_registry_for_news_scenario,
     is_news_scenario_session,
@@ -61,7 +62,7 @@ def test_is_news_scenario_session() -> None:
 
 
 def test_filter_registry_for_news_scenario() -> None:
-    reg = ToolRegistry()
+    reg = make_registry()
     reg.register(_LoadSkillTool())
     reg.register(_MandateTool())
     reg.register(_McpPipelineTool())

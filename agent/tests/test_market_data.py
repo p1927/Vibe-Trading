@@ -64,23 +64,12 @@ from src.market_data import (
         ("^SPX", "yahoo"),  # index (S&P 500)
         ("^FTSE", "yahoo"),  # index (FTSE 100)
         ("^VIX", "yahoo"),
-        ("something_weird", "tushare"),  # documented fallback
+        ("7203.T", "yahoo"),
+        ("130A.T", "yahoo"),
     ],
 )
 def test_detect_source(code: str, expected: str) -> None:
     assert detect_source(code) == expected
-
-
-def test_yahoo_loader_accepts_futures_and_forex_suffixes() -> None:
-    """The yahoo direct loader must accept =F/=X, not just equity suffixes (#718)."""
-    from backtest.loaders.yahoo_loader import _is_supported
-
-    assert _is_supported("GC=F") is True
-    assert _is_supported("EURUSD=X") is True
-    assert _is_supported("AAPL.US") is True  # unchanged
-    assert _is_supported("TD.TO") is True
-    assert _is_supported("PNG.V") is True
-    assert _is_supported("600519.SH") is False  # A-share still not yahoo
 
 
 def test_yahoo_loader_accepts_index_symbols() -> None:
@@ -124,10 +113,10 @@ def test_abbreviated_fx_pair_x_classes_as_forex() -> None:
 def test_index_backtest_routes_to_global_equity_not_china_or_crypto() -> None:
     """^SPX must never reach ChinaAEngine/CryptoEngine through the runner."""
     from backtest.engines.global_equity import GlobalEquityEngine
-    from backtest.runner import _MARKET_TO_SOURCE, _create_market_engine, _detect_source
+    from backtest.runner import _create_market_engine, _detect_source
 
     assert _detect_source("^SPX") == "yahoo"
-    engine = _create_market_engine("yahoo", {}, ["^SPX"])
+    engine = _create_market_engine({"source": "yahoo"}, ["^SPX"])
     assert isinstance(engine, GlobalEquityEngine)
 
 
@@ -150,7 +139,7 @@ def test_yahoo_loader_accepts_futures_and_forex_suffixes() -> None:
     assert _is_supported("AAPL.US") is True  # unchanged
     assert _is_supported("TD.TO") is True
     assert _is_supported("PNG.V") is True
-    assert _is_supported("600519.SH") is False  # A-share still not yahoo
+    assert _is_supported("600519.SH") is True  # CNY-checked mainland fallback
 
 
 def test_fetch_market_data_auto_routes_yahoo_suffix_symbols() -> None:
@@ -366,7 +355,7 @@ def test_fetch_auto_hk_walks_hk_chain_not_us_chain() -> None:
 
     A source-name-only chain lookup would match HK's yahoo membership against
     the us_equity chain first, where the attempt budget exhausts on the
-    US-only stooq/sina loaders and never reaches eastmoney/akshare.
+    US-only sina loader and never reaches eastmoney/akshare.
     """
     from backtest.loaders.base import NoAvailableSourceError
 
@@ -386,7 +375,7 @@ def test_fetch_auto_hk_walks_hk_chain_not_us_chain() -> None:
         loader_resolver=resolver,
     )
     assert attempts[:2] == ["tencent", "eastmoney"]
-    assert "stooq" not in attempts and "sina" not in attempts
+    assert "sina" not in attempts
     assert "_unresolved" not in out
     assert "00700.HK" in out
 
@@ -452,7 +441,7 @@ def test_fetch_auto_us_still_walks_us_chain() -> None:
 
     def resolver(src: str):
         attempts.append(src)
-        if src == "stooq":
+        if src == "sina":
             return _StubLoader
         raise NoAvailableSourceError(f"{src} unavailable in test")
 
@@ -463,7 +452,7 @@ def test_fetch_auto_us_still_walks_us_chain() -> None:
         source="auto",
         loader_resolver=resolver,
     )
-    assert attempts[:2] == ["yahoo", "stooq"]
+    assert attempts[:2] == ["yahoo", "sina"]
     assert "_unresolved" not in out
     assert "AAPL.US" in out
 
@@ -640,7 +629,7 @@ def a_share_tushare_first():
     from backtest.loaders import registry
 
     os.environ["MARKET_DATA_ORDER_A_SHARE"] = (
-        "tushare,tencent,mootdx,eastmoney,baostock,akshare,local"
+        "tushare,tencent,eastmoney,baostock,akshare,gildata,local"
     )
     registry.refresh_source_order_overrides()
     try:
@@ -797,12 +786,12 @@ def test_fetch_auto_partial_batch_retries_missing_symbols_down_chain() -> None:
     """One 404 out of five must not strand the rest in _unresolved.
 
     yahoo serves four of five US symbols and omits the fifth; the chain walk
-    must keep going with only the missing symbol so stooq can serve it, and
+    must keep going with only the missing symbol so sina can serve it, and
     provenance must name the source each symbol actually came from.
     """
     idx = pd.to_datetime(["2026-01-01"])
     idx.name = "trade_date"
-    stooq_calls: list[list[str]] = []
+    sina_calls: list[list[str]] = []
 
     class _YahooPartialLoader:
         def fetch(self, codes, start_date, end_date, interval="1D"):
@@ -812,13 +801,13 @@ def test_fetch_auto_partial_batch_retries_missing_symbols_down_chain() -> None:
                 if code != "MSFT.US"
             }
 
-    class _StooqLoader:
+    class _SinaLoader:
         def fetch(self, codes, start_date, end_date, interval="1D"):
-            stooq_calls.append(list(codes))
+            sina_calls.append(list(codes))
             return {code: pd.DataFrame({"close": [2.0]}, index=idx) for code in codes}
 
     def resolver(src: str):
-        return {"yahoo": _YahooPartialLoader, "stooq": _StooqLoader}[src]
+        return {"yahoo": _YahooPartialLoader, "sina": _SinaLoader}[src]
 
     out = fetch_market_data(
         codes=["AAPL.US", "MSFT.US", "NVDA.US", "AMZN.US", "META.US"],
@@ -832,15 +821,15 @@ def test_fetch_auto_partial_batch_retries_missing_symbols_down_chain() -> None:
     prov = out["_provenance"]
     assert "_unresolved" not in out
     assert "MSFT.US" in out
-    assert stooq_calls == [["MSFT.US"]]
-    assert prov["MSFT.US"]["source"] == "stooq"
+    assert sina_calls == [["MSFT.US"]]
+    assert prov["MSFT.US"]["source"] == "sina"
     assert prov["MSFT.US"]["fallback_used"] is True
     assert prov["AAPL.US"]["source"] == "yahoo"
 
 
 def test_fetch_auto_full_batch_never_touches_the_next_source() -> None:
     """When the chain head serves everything, the walk stops as before."""
-    stooq_calls: list[list[str]] = []
+    sina_calls: list[list[str]] = []
 
     class _YahooFullLoader:
         def fetch(self, codes, start_date, end_date, interval="1D"):
@@ -848,15 +837,15 @@ def test_fetch_auto_full_batch_never_touches_the_next_source() -> None:
             idx.name = "trade_date"
             return {code: pd.DataFrame({"close": [1.0]}, index=idx) for code in codes}
 
-    class _StooqLoader:
+    class _SinaLoader:
         def fetch(self, codes, start_date, end_date, interval="1D"):
-            stooq_calls.append(list(codes))
+            sina_calls.append(list(codes))
             idx = pd.to_datetime(["2026-01-01"])
             idx.name = "trade_date"
             return {code: pd.DataFrame({"close": [2.0]}, index=idx) for code in codes}
 
     def resolver(src: str):
-        return {"yahoo": _YahooFullLoader, "stooq": _StooqLoader}[src]
+        return {"yahoo": _YahooFullLoader, "sina": _SinaLoader}[src]
 
     out = fetch_market_data(
         codes=["AAPL.US", "NVDA.US"],
@@ -865,5 +854,29 @@ def test_fetch_auto_full_batch_never_touches_the_next_source() -> None:
         source="auto",
         loader_resolver=resolver,
     )
-    assert stooq_calls == []
+    assert sina_calls == []
     assert "AAPL.US" in out and "NVDA.US" in out
+
+@pytest.mark.parametrize("symbol", ["600519.SH", "00700.HK", "000300.SH"])
+def test_missing_market_quotes_never_cross_the_gildata_boundary(symbol, monkeypatch):
+    from backtest.loaders.base import NoAvailableSourceError
+
+    monkeypatch.setenv("GILDATA_TOKEN", "existing-token")
+    monkeypatch.setenv("VIBE_TRADING_GILDATA_FEATURES", "market_quotes")
+    attempts = []
+
+    def unavailable(name):
+        attempts.append(name)
+        raise NoAvailableSourceError(name)
+
+    def query(source):
+        return fetch_market_data(
+            codes=[symbol], source=source, start_date="2024-01-01",
+            end_date="2024-01-05", loader_resolver=unavailable, max_fallback_attempts=100,
+        )
+
+    assert query("auto")["_unresolved"] == [symbol]
+    assert attempts and "gildata" not in attempts
+    attempts.clear()
+    assert query("gildata")["_unresolved"] == [symbol]
+    assert attempts == ["gildata"]

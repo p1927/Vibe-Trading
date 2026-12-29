@@ -26,7 +26,7 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
     # watch_registry/store.py resolves the hub via `hub_context.get_hub_dir()` at call time
     # (a module-attribute lookup), so patching the defining module reaches every call.
     monkeypatch.setattr(hub_context, "get_hub_dir", lambda: tmp)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 

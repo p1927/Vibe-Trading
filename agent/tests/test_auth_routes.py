@@ -20,7 +20,7 @@ def client() -> TestClient:
 
 
 def test_mint_ticket_requires_auth_header(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_server, "_API_KEY", "secret-key")
+    monkeypatch.setenv("API_AUTH_KEY", "secret-key")
     response = client.post("/auth/sse-ticket")
     assert response.status_code in (401, 403)
 
@@ -28,7 +28,7 @@ def test_mint_ticket_requires_auth_header(client: TestClient, monkeypatch: pytes
 def test_mint_ticket_succeeds_with_valid_auth_header(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(api_server, "_API_KEY", "secret-key")
+    monkeypatch.setenv("API_AUTH_KEY", "secret-key")
     response = client.post(
         "/auth/sse-ticket", headers={"Authorization": "Bearer secret-key"}
     )
@@ -41,7 +41,7 @@ def test_mint_ticket_when_auth_disabled_still_works(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # House pattern: an empty configured key means the loopback bypass applies.
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     response = client.post("/auth/sse-ticket")
     assert response.status_code == 200
     assert "ticket" in response.json()
@@ -50,7 +50,7 @@ def test_mint_ticket_when_auth_disabled_still_works(
 def test_minted_ticket_is_valid_and_single_use(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     ticket = client.post("/auth/sse-ticket").json()["ticket"]
 
     assert _consume_sse_ticket(ticket) is True
@@ -61,7 +61,7 @@ def test_minted_ticket_is_valid_and_single_use(
 def test_each_call_mints_a_distinct_ticket(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     first = client.post("/auth/sse-ticket").json()["ticket"]
     second = client.post("/auth/sse-ticket").json()["ticket"]
     assert first != second

@@ -14,6 +14,7 @@ if trade_repo_root() is not None:  # standalone vibetrading has no Trade stack; 
 
 class SearchIndiaSymbolTool(BaseTool):
     name = "search_india_symbol"
+    catalog_summary = "Resolve an Indian company name or ticker fragment to NSE/BSE symbols."
     description = (
         "Search India (NSE/BSE) symbols by company name or ticker fragment. "
         "Use when the user says a company name (e.g. Reliance, TCS) instead of a ticker. "

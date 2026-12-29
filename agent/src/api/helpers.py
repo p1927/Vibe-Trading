@@ -8,14 +8,23 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.api._compat import host_attr as _host_attr
-from src.core.atomic_write import SECRET_WRITE, atomic_write_text
+from src.config.dotenv import (
+    _atomic_write_secret as _atomic_write_secret,
+    _dotenv_key as _dotenv_key,
+    _ensure_agent_env_file as _ensure_agent_env_file,
+    _format_env_value as _format_env_value,
+    _read_env_values as _read_env_values,
+    _strip_env_value as _strip_env_value,
+    _write_env_values as _write_env_values,
+)
 from src.config.paths import get_runs_dir, get_runtime_root, get_sessions_dir, get_uploads_dir
+from src.providers.selection import is_configured_secret as _is_configured_secret  # noqa: F401 - re-exported to api_server
+from src.session.input_rules import SAFE_ID_RE as _SAFE_PATH_PARAM_RE
 from src.tools.redaction import redact_internal_paths, redact_text
 
 logger = logging.getLogger(__name__)
@@ -99,7 +108,7 @@ class SPAStaticFiles(StaticFiles):
         try:
             return await super().get_response(path, scope)
         except StarletteHTTPException as exc:
-            if exc.status_code != status.HTTP_404_NOT_FOUND:
+            if exc.status_code != 404:
                 raise
             if not _should_spa_static_fallback(path):
                 raise
@@ -132,62 +141,6 @@ async def _spa_html_deep_link_fallback(request: Request, call_next):
 # ============================================================================
 
 
-def _ensure_agent_env_file(path: Path | None = None) -> Path:
-    """Ensure the selected settings dotenv exists with private permissions."""
-    env_path = path or _host_attr("ENV_PATH", ENV_PATH)
-    env_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not env_path.exists():
-        atomic_write_text(env_path, "# Created by Vibe-Trading Web UI settings.\n", **SECRET_WRITE)
-    return env_path
-
-
-def _strip_env_value(value: str) -> str:
-    """Remove basic dotenv quotes and inline comments."""
-    value = value.strip()
-    if value[:1] in {"'", '"'}:
-        q = value[0]
-        i = 1
-        while i < len(value):
-            if value[i] == "\\" and i + 1 < len(value):
-                i += 2
-                continue
-            if value[i] == q:
-                return value[1:i].strip()
-            i += 1
-        return value
-    if " #" in value:
-        value = value.split(" #", 1)[0].rstrip()
-    return value.strip()
-
-
-def _dotenv_key(raw_key: str) -> str:
-    """Return the canonical env key, stripping an optional ``export `` prefix.
-
-    python-dotenv accepts ``export KEY=value``; Settings must too so reads and
-    upserts hit the same key users set when sourcing a shell-style dotenv.
-    """
-    key = raw_key.strip()
-    if key.lower().startswith("export "):
-        key = key[7:].strip()
-    return key
-
-
-def _read_env_values(path: Path) -> Dict[str, str]:
-    """Read active KEY=value entries from a dotenv file."""
-    values: Dict[str, str] = {}
-    if not path.exists():
-        return values
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = _dotenv_key(key)
-        if key:
-            values[key] = _strip_env_value(value)
-    return values
-
-
 def _project_relative_path(path: Path) -> str:
     """Return a project-relative display path without leaking an absolute path."""
     home = Path.home()
@@ -203,58 +156,6 @@ def _project_relative_path(path: Path) -> str:
         return path.resolve().relative_to(AGENT_DIR.parent.resolve()).as_posix()
     except ValueError:
         return path.name
-
-
-def _format_env_value(value: str) -> str:
-    """Format a dotenv value without allowing multiline injection."""
-    if "\n" in value or "\r" in value:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Environment values cannot contain newlines",
-        )
-    value = value.strip()
-    if not value:
-        return ""
-    if any(ch.isspace() for ch in value) or "#" in value:
-        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return value
-
-
-def _write_env_values(path: Path, updates: Dict[str, str]) -> None:
-    """Upsert active dotenv values while preserving comments and ordering."""
-    _ensure_agent_env_file(path)
-    lines = path.read_text(encoding="utf-8").splitlines()
-    # Last active KEY= wins on read; update that line so upserts stick.
-    last_active: Dict[str, int] = {}
-    for index, raw in enumerate(lines):
-        stripped = raw.lstrip()
-        if stripped.startswith("#") or "=" not in stripped:
-            continue
-        key = _dotenv_key(stripped.split("=", 1)[0])
-        if key in updates:
-            last_active[key] = index
-    seen: set[str] = set()
-    for key, index in last_active.items():
-        stripped = lines[index].lstrip()
-        prefix = "export " if stripped.lower().startswith("export ") else ""
-        lines[index] = f"{prefix}{key}={_format_env_value(updates[key])}"
-        seen.add(key)
-    missing = [key for key in updates if key not in seen]
-    if missing:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines.append("# Updated from Web UI")
-        for key in missing:
-            lines.append(f"{key}={_format_env_value(updates[key])}")
-    atomic_write_text(path, "\n".join(lines) + "\n", **SECRET_WRITE)
-
-
-def _is_configured_secret(value: str, placeholders: set[str]) -> bool:
-    """Return True when a secret is set and not a documented placeholder."""
-    normalized = value.strip().strip('"').strip("'")
-    if not normalized:
-        return False
-    return normalized.lower() not in {p.lower() for p in placeholders}
 
 
 def _coerce_float(value: str, default: float) -> float:
@@ -274,9 +175,6 @@ def _coerce_int(value: str, default: int) -> int:
 # ============================================================================
 # Path-parameter validation
 # ============================================================================
-
-_SAFE_PATH_PARAM_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-
 
 def _validate_path_param(value: str, kind: str) -> None:
     """Reject path parameters that could escape the parent directory."""

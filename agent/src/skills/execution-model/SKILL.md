@@ -1,10 +1,19 @@
 ---
 name: execution-model
-description: Trade execution modeling (backtest only) — slippage formulas (linear / square-root impact), VWAP/TWAP execution logic, market-impact cost estimation, and execution-assumption configuration.
+description: "Backtest execution costs: slippage (linear, square-root impact), VWAP and TWAP, market impact and fill assumptions. Use to make a backtest's trading costs realistic."
 category: strategy
+tools: [research_lab]
 ---
 
 # Trade Execution Modeling
+
+For a user's saved backtest and a larger-capital question, run the existing `research_lab(action="cost_sensitivity", request={run_dir,source_card_sha256,scenarios})`. Keep the saved prices and strategy; use scenarios with `name`, `initial_cash`, `fee_multiplier=1` and `extra_slippage_bps=0` to isolate capital. Read the returned capacity diagnostics, unfilled demand and cash rather than substituting the turnover formula below. Get the directory and digest from the selected report or `list_backtest_runs(scope="all")`. The request adds extra slippage in **basis points**; it does not replace the run's configured costs. Preserve unknown volume units or missing depth as limits on the result.
+
+Capital scenarios require an existing native daily `cash_execution` report. If this guard rejects a legacy report, preserve the rejection and choose a supported cash report or explain the input needed for a separate run. Never rename a mainland ETF to an abstract symbol or use a US minute fee schedule to bypass the guard. A generic execution simulation does not establish that the original instrument can trade under its market's rules.
+
+Keep hard capacity limits separate from fractional-share target gaps. If `capacity.status=clear` and requested equals filled, report no observed volume limit. A 30% stock target deliberately leaves about 70% in cash; that cash is not all a rounding remainder. Separate target cash, price drift, fees, settlement and any evidenced rounding residual. Do not invent a first liquidity-limit date from integer-share sizing or infer unlimited capacity from a finite set of scenarios.
+
+A completed Research Lab job already persists the measured report. Link to its returned job and its pinned source through the existing report UI; do not reconstruct a source fingerprint from a prefix, another job ID or remembered text. An optional narrative file must preserve the actual receipt fields and distinguish source volume units that are unknown from the engine's assumed share quantities.
 
 ## Overview
 
@@ -193,7 +202,7 @@ Implicit cost:
 
 | Cost Item | China A-shares | Hong Kong | US | Crypto (OKX) |
 |--------|-----|------|------|-----------|
-| Commission (one way) | 0.025% | 0.05% | 0 (zero commission) | 0.08% (maker) |
+| Commission (one way) | 0.025% | 0.05% | 0 by default | 0.08% (maker) |
 | Stamp duty | 0.05% (sell) | 0.1% (both sides) | 0 | 0 |
 | Bid-ask spread | 0.03-0.1% | 0.05-0.2% | 0.01-0.05% | 0.01-0.05% |
 | Total one-way | ~0.1% | ~0.2% | ~0.03% | ~0.1% |
@@ -211,7 +220,11 @@ Implicit cost:
 **Recommendations**:
 - China A-shares: `commission = 0.001` (conservative, includes all costs)
 - Crypto: `commission = 0.001` (including slippage)
-- Hong Kong / US equities: `commission = 0.001-0.002`
+- US equities: `slippage_us = 0.0005` means 5 bps per side applied to execution
+  prices. Fees default to zero. Use `commission_per_share`, `commission_min`
+  and sell-side `sec_fee_rate` on single-market US runs. Generic nonzero
+  `commission` is rejected.
+- Hong Kong: configure `hk_commission` and `slippage_hk` separately.
 
 ## Backtest Execution Assumptions
 

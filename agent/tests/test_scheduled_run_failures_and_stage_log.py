@@ -106,7 +106,7 @@ def test_a_timed_out_run_leaves_its_stage_trail_on_the_persisted_record(
     ]
     assert saved.last_stage_log[-1]["duration_ms"] >= 0
     # and the API shape carries it
-    assert saved.to_flat_dict()["last_stage_log"] == saved.last_stage_log
+    assert saved.to_dict()["last_stage_log"] == saved.last_stage_log
 
 
 def test_a_run_that_reports_no_stages_leaves_no_stage_log(tmp_path: Path) -> None:
@@ -123,7 +123,7 @@ def test_a_run_that_reports_no_stages_leaves_no_stage_log(tmp_path: Path) -> Non
 
 def test_records_written_before_the_field_existed_still_load(tmp_path: Path) -> None:
     old = _job("old", {}).to_dict()
-    del old["state"]["last_stage_log"]
+    del old["last_stage_log"]
     assert ScheduledResearchJob.from_dict(old).last_stage_log is None
 
 

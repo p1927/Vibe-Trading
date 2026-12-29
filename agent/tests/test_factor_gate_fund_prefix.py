@@ -40,9 +40,28 @@ def test_panel_column_gate_accepts_unknown_fund_field() -> None:
     assert meta.columns_required == ["fund:whatever"]
 
 
+def test_panel_column_gate_accepts_val_prefix() -> None:
+    meta = AlphaMeta(**_meta(columns_required=["close", "val:pb"]))
+
+    assert meta.columns_required == ["close", "val:pb"]
+
+
+def test_panel_column_gate_accepts_unknown_val_field() -> None:
+    # The gate is prefix-based like fund:; the daily_basic whitelist is
+    # enforced at injection time, not at metadata validation.
+    meta = AlphaMeta(**_meta(columns_required=["val:whatever"]))
+
+    assert meta.columns_required == ["val:whatever"]
+
+
 def test_panel_column_gate_rejects_unknown_non_prefixed_column() -> None:
     with pytest.raises(ValueError, match="unknown panel column: garbage"):
         AlphaMeta(**_meta(columns_required=["garbage"]))
+
+
+def test_panel_column_gate_rejects_unknown_prefix() -> None:
+    with pytest.raises(ValueError, match="unknown panel column: est:eps"):
+        AlphaMeta(**_meta(columns_required=["est:eps"]))
 
 
 def test_decay_horizon_accepts_annual_report_scale_window() -> None:
@@ -201,3 +220,29 @@ def test_runner_injects_nan_fundamental_frame_when_loader_fails(
     assert list(panel["fund:roe"].columns) == ["AAPL.US", "MSFT.US"]
     assert panel["fund:roe"].index is index
     assert panel["fund:roe"].isna().all().all()
+
+
+def test_runner_requests_each_fundamental_and_valuation_field_once(monkeypatch):
+    index = pd.bdate_range("2024-01-02", periods=2)
+    prices = {"600519.SH": pd.DataFrame({"close": [100.0, 101.0]}, index=index)}
+    calls = {}
+
+    def inject(panel, *, fund_columns=None, val_columns=None, **kwargs):
+        columns = fund_columns if fund_columns is not None else val_columns
+        calls["fund" if fund_columns is not None else "val"] = columns
+        for column in columns:
+            panel[column] = pd.DataFrame({"600519.SH": [1.0, 2.0]}, index=index)
+        return panel
+
+    monkeypatch.setattr(runner, "_inject_fundamental_panel", inject)
+    monkeypatch.setattr(runner, "_inject_valuation_panel", inject)
+    result = runner._maybe_inject_fundamentals_for_factor_panel(prices, {
+        "selected_factors": [
+            {"columns_required": ["close", "fund:roe", "val:pb", "fund:roe"]},
+            {"columns_required": ["val:pe", "fund:revenue", "val:pb"]},
+        ],
+    })
+
+    assert calls == {"fund": ["fund:roe", "fund:revenue"], "val": ["val:pb", "val:pe"]}
+    assert list(result["600519.SH"].columns) == ["close", "fund:roe", "fund:revenue", "val:pb", "val:pe"]
+    assert "fund:roe" not in prices["600519.SH"]

@@ -1,9 +1,8 @@
 """HTTP routes for viewing, curating, and version-browsing the agent's persistent memory.
 
-See .claude/backlog/items/2026-08-29-memory-management-http-api.md. Depends on the
-agent_id/git-versioning foundation in src/memory/persistent.py and src/memory/versioning.py.
-Every mutating route goes through PersistentMemory's own write path (never writes memory
-files directly), so the FTS search index and git history stay in sync with the API.
+See .claude/backlog/items/2026-08-29-memory-management-http-api.md. Built on
+``src.memory.store.MemoryStore``: every mutating route goes through its write path, so the
+index and git history (``src.memory.versioning``) stay in sync with the API.
 """
 
 from __future__ import annotations
@@ -26,14 +25,10 @@ class MemoryEntrySummary(BaseModel):
     title: str
     description: str
     memory_type: str
+    source: str
     agent_id: Optional[str] = None
     created_at: float
     updated_at: float
-    last_accessed: float
-    quality_score: float
-    access_count: int
-    importance: float
-    compression_level: str
 
 
 class MemoryEntryDetail(MemoryEntrySummary):
@@ -67,69 +62,52 @@ class MemoryDiffResponse(BaseModel):
     diff: str
 
 
-def _to_summary(entry: Any) -> MemoryEntrySummary:
+def _to_summary(note: Any) -> MemoryEntrySummary:
     return MemoryEntrySummary(
-        id=entry.id,
-        title=entry.title,
-        description=entry.description,
-        memory_type=entry.memory_type,
-        agent_id=entry.agent_id,
-        created_at=entry.created_at,
-        updated_at=entry.updated_at,
-        last_accessed=entry.last_accessed,
-        quality_score=entry.quality_score,
-        access_count=entry.access_count,
-        importance=entry.importance,
-        compression_level=entry.compression_level,
+        id=note.path.stem,
+        title=note.name,
+        description=note.description,
+        memory_type=note.kind,
+        source=note.source,
+        agent_id=note.agent_id,
+        created_at=note.created_at.timestamp(),
+        updated_at=note.updated_at.timestamp(),
     )
 
 
-def _to_detail(entry: Any) -> MemoryEntryDetail:
-    return MemoryEntryDetail(**_to_summary(entry).model_dump(), body=entry.body)
+def _to_detail(note: Any) -> MemoryEntryDetail:
+    return MemoryEntryDetail(**_to_summary(note).model_dump(), body=note.body)
 
 
 def _get_memory():
-    from src.memory.persistent import PersistentMemory
+    from src.memory.store import MemoryStore
 
-    return PersistentMemory()
+    return MemoryStore()
 
 
 def _find_or_404(entry_id: str):
-    entry = _get_memory().find_by_id(entry_id)
-    if entry is None:
+    note = _get_memory().find_by_id(entry_id)
+    if note is None:
         raise HTTPException(status_code=404, detail=f"memory entry not found: {entry_id}")
-    return entry
-
-
-_SORT_KEYS = {
-    "updated": (lambda e: e.updated_at, True),
-    "importance": (lambda e: e.importance, False),
-    "last_accessed": (lambda e: e.last_accessed, False),
-}
+    return note
 
 
 @memory_router.get("/entries", response_model=MemoryEntryListResponse)
 def list_memory_entries(
     agent_id: Optional[str] = Query(None, description="Filter to one agent's entries"),
-    memory_type: Optional[str] = Query(None, description="Filter by memory_type"),
-    unscoped_only: bool = Query(False, description="Only entries with no agent_id (legacy)"),
-    sort: str = Query(
-        "updated",
-        description="'updated' (newest first, default), 'importance' or 'last_accessed' "
-        "(lowest/oldest first — surfaces stale entries for human review)",
-    ),
+    memory_type: Optional[str] = Query(None, description="Filter by note kind"),
+    unscoped_only: bool = Query(False, description="Only entries with no agent_id"),
 ) -> MemoryEntryListResponse:
-    """List memory entries, optionally scoped to one agent."""
-    entries = _get_memory().list_entries()
+    """List memory notes, newest first, optionally scoped to one agent."""
+    notes = _get_memory().notes()
     if agent_id:
-        entries = [e for e in entries if e.agent_id == agent_id]
+        notes = [n for n in notes if n.agent_id == agent_id]
     if unscoped_only:
-        entries = [e for e in entries if e.agent_id is None]
+        notes = [n for n in notes if n.agent_id is None]
     if memory_type:
-        entries = [e for e in entries if e.memory_type == memory_type]
-    key, reverse = _SORT_KEYS.get(sort, _SORT_KEYS["updated"])
-    entries = sorted(entries, key=key, reverse=reverse)
-    return MemoryEntryListResponse(entries=[_to_summary(e) for e in entries])
+        notes = [n for n in notes if n.kind == memory_type]
+    notes = sorted(notes, key=lambda n: n.updated_at, reverse=True)
+    return MemoryEntryListResponse(entries=[_to_summary(n) for n in notes])
 
 
 @memory_router.get("/entries/{entry_id}", response_model=MemoryEntryDetail)
@@ -142,15 +120,17 @@ def get_memory_entry(entry_id: str) -> MemoryEntryDetail:
     "/entries/{entry_id}", response_model=MemoryEntryDetail, dependencies=[Depends(require_local_or_auth)]
 )
 def update_memory_entry(entry_id: str, payload: MemoryEntryUpdateRequest) -> MemoryEntryDetail:
-    """Human-edit an entry's body and/or description after review. Commits to git history and
-    re-indexes the FTS entry so search reflects the edit."""
+    """Human-edit a note's body and/or description after review; commits to git history."""
     if payload.body is None and payload.description is None:
         raise HTTPException(status_code=400, detail="body or description required")
     memory = _get_memory()
     entry = _find_or_404(entry_id)
-    ok = memory.update_entry(entry, body=payload.body, description=payload.description)
-    if not ok:
-        raise HTTPException(status_code=500, detail=f"failed to update memory entry: {entry_id}")
+    from src.memory.store import MemoryRefused
+
+    try:
+        memory.edit(entry, body=payload.body, description=payload.description)
+    except MemoryRefused as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _to_detail(_find_or_404(entry_id))
 
 
@@ -160,9 +140,10 @@ def archive_memory_entry(entry_id: str) -> Dict[str, Any]:
     history) after a human has reviewed it and judged it stale or wrong."""
     memory = _get_memory()
     entry = _find_or_404(entry_id)
-    ok = memory.archive_entry(entry)
-    if not ok:
-        raise HTTPException(status_code=500, detail=f"failed to archive memory entry: {entry_id}")
+    try:
+        memory.archive(entry)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"failed to archive memory entry: {entry_id}") from exc
     return {"status": "ok", "id": entry_id, "action": "archived"}
 
 
@@ -171,7 +152,7 @@ def get_memory_entry_history(
     entry_id: str, limit: int = Query(50, ge=1, le=200)
 ) -> MemoryHistoryResponse:
     """Git commit history for one entry, newest first."""
-    from src.memory.persistent import MEMORY_BASE
+    from src.memory.store import MEMORY_BASE
     from src.memory.versioning import VersioningError, log_for_path
 
     entry = _find_or_404(entry_id)
@@ -186,14 +167,10 @@ def get_memory_entry_history(
 
 @memory_router.post("/cache/invalidate", dependencies=[Depends(require_local_or_auth)])
 def invalidate_memory_cache() -> Dict[str, Any]:
-    """Force a full FTS search-index rebuild from the current on-disk state.
-
-    The write path (update/archive above) already keeps the index in sync
-    incrementally; this is an explicit escape hatch for after editing memory
-    files directly on disk outside the API, or just to confirm the index
-    reflects reality after reviewing a batch of entries."""
-    count = _get_memory().rebuild_search_index()
-    return {"status": "ok", "reindexed": count}
+    """Regenerate ``MEMORY.md`` from disk, for after editing memory files by hand."""
+    memory = _get_memory()
+    memory.rebuild_index()
+    return {"status": "ok", "reindexed": len(memory.notes())}
 
 
 @memory_router.get("/entries/{entry_id}/diff", response_model=MemoryDiffResponse)
@@ -203,7 +180,7 @@ def get_memory_entry_diff(
     to_sha: str = Query(..., alias="to"),
 ) -> MemoryDiffResponse:
     """Unified diff of one entry's file between two commits from its history."""
-    from src.memory.persistent import MEMORY_BASE
+    from src.memory.store import MEMORY_BASE
     from src.memory.versioning import VersioningError, diff_between
 
     entry = _find_or_404(entry_id)

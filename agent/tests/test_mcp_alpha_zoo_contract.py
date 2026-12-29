@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+from src.config.paths import get_runtime_root
+
 import asyncio
 import datetime as dt
 import inspect
 import json
+import os
 import re
 from pathlib import Path
-
-import pytest
+from types import SimpleNamespace
 
 import mcp_server
+import pytest
+
 from src.tools.alpha_bench_tool import AlphaBenchTool
 from src.tools.alpha_zoo_tool import AlphaZooTool
 from src.tools import alpha_bench_tool as alpha_bench_module
@@ -25,10 +31,14 @@ _ALPHA_BENCH = getattr(mcp_server.alpha_bench, "fn", None) or getattr(
 class _RecordingRegistry:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict]] = []
+        self.policy = ToolPolicy.from_config(get_env_config())
 
     def execute(self, name: str, args: dict) -> str:
         self.calls.append((name, args))
         return '{"status":"ok"}'
+
+    def check_policy(self, name, arguments):
+        return self.policy(name, arguments)
 
 
 def test_wrapper_signatures_match_registered_contracts() -> None:
@@ -73,8 +83,6 @@ def test_alpha_zoo_forwards_filters(monkeypatch) -> None:
 def test_alpha_bench_forwards_selection(monkeypatch) -> None:
     registry = _RecordingRegistry()
     monkeypatch.setattr(mcp_server, "_get_registry", lambda: registry)
-    from src.config.paths import get_runtime_root
-
     output_dir = get_runtime_root() / "reports" / "alpha-zoo"
 
     _ALPHA_BENCH(
@@ -92,6 +100,7 @@ def test_alpha_bench_forwards_selection(monkeypatch) -> None:
                 "universe": "sp500",
                 "period": "2018-2025",
                 "top": 10,
+                "horizon": 1,
                 "zoo": "alpha101",
                 "output_dir": str(output_dir.resolve()),
             },
@@ -187,6 +196,50 @@ def test_alpha_bench_rejects_unbounded_top(monkeypatch) -> None:
     assert registry.calls == []
 
 
+def test_alpha_bench_forwards_horizon(monkeypatch) -> None:
+    registry = _RecordingRegistry()
+    monkeypatch.setattr(mcp_server, "_get_registry", lambda: registry)
+
+    _ALPHA_BENCH(
+        universe="sp500",
+        period="2018-2025",
+        zoo="fundamental",
+        horizon=21,
+    )
+
+    assert registry.calls == [
+        (
+            "alpha_bench",
+            {
+                "universe": "sp500",
+                "period": "2018-2025",
+                "top": 20,
+                "horizon": 21,
+                "zoo": "fundamental",
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize("bad", [0, -1, 253, 21.5, "21", True])
+def test_alpha_bench_rejects_invalid_horizon(monkeypatch, bad) -> None:
+    registry = _RecordingRegistry()
+    monkeypatch.setattr(mcp_server, "_get_registry", lambda: registry)
+
+    result = json.loads(
+        _ALPHA_BENCH(
+            universe="sp500",
+            period="2018-2025",
+            zoo="alpha101",
+            horizon=bad,
+        )
+    )
+
+    assert result["status"] == "error"
+    assert "between 1 and 252" in result["error"]
+    assert registry.calls == []
+
+
 def test_alpha_bench_rejects_output_outside_allowed_roots(monkeypatch) -> None:
     registry = _RecordingRegistry()
     monkeypatch.setattr(mcp_server, "_get_registry", lambda: registry)
@@ -205,25 +258,13 @@ def test_alpha_bench_rejects_output_outside_allowed_roots(monkeypatch) -> None:
     assert registry.calls == []
 
 
-@pytest.mark.parametrize("bad", ["/tmp/alpha-bench-reports", "~/alpha-bench-escape", "../../escape"])
-def test_alpha_bench_tool_rejects_output_dir_outside_allowed_roots(monkeypatch, tmp_path: Path, bad: str) -> None:
-    """The in-process agent tool (not just the MCP wrapper) refuses a model-chosen output_dir outside
-    the allowed roots, before anything is created there."""
-    monkeypatch.setattr(alpha_bench_module, "_default_output_dir", lambda: tmp_path / "reports")
-    monkeypatch.chdir(tmp_path)
-    result = alpha_bench_module.run_alpha_bench(
-        alpha_id="alpha101_001", universe="sp500", period="2020-2021", output_dir=bad
-    )
-    assert result["status"] == "error"
-    assert "alpha bench report" in result["error"]
-    assert not Path(bad).expanduser().exists()
-    assert not (tmp_path / "reports").exists()
-
-
+@pytest.mark.skipif(
+    os.name == "nt", reason="symlink creation requires privileges unavailable on Windows"
+)
 def test_alpha_bench_does_not_follow_preexisting_report_symlink(monkeypatch, tmp_path: Path) -> None:
     class _BenchRegistry:
         def get(self, alpha_id: str) -> object:
-            return object()
+            return SimpleNamespace(meta=None)
 
     class _FixedDateTime:
         @classmethod
@@ -239,11 +280,10 @@ def test_alpha_bench_does_not_follow_preexisting_report_symlink(monkeypatch, tmp
     report_link.symlink_to(external_target)
 
     monkeypatch.setattr("src.factors.registry.get_default_registry", lambda: _BenchRegistry())
-    monkeypatch.setattr(alpha_bench_module, "_default_output_dir", lambda: tmp_path)
     monkeypatch.setattr(alpha_bench_module, "datetime", _FixedDateTime)
     monkeypatch.setattr(alpha_bench_module.secrets, "token_hex", lambda length: "fixed")
     monkeypatch.setattr(alpha_bench_module, "_load_universe_panel", lambda *args, **kwargs: {})
-    monkeypatch.setattr(alpha_bench_module, "_compute_forward_returns", lambda panel: {})
+    monkeypatch.setattr(alpha_bench_module, "_compute_forward_returns", lambda panel, horizon=1: {})
     monkeypatch.setattr(
         alpha_bench_module,
         "_bench_one_alpha",
@@ -272,21 +312,3 @@ def test_alpha_bench_does_not_follow_preexisting_report_symlink(monkeypatch, tmp
     assert report_link.is_symlink()
     assert predictable_report_link.is_symlink()
     assert not external_target.exists()
-
-
-def test_resolve_report_dir_variants(monkeypatch, tmp_path: Path) -> None:
-    reports = tmp_path / "reports"
-    monkeypatch.setattr(alpha_bench_module, "_default_output_dir", lambda: reports)
-    monkeypatch.chdir(tmp_path)
-    resolve = alpha_bench_module.resolve_report_dir
-    assert resolve(None) == reports.resolve()
-    assert resolve("") == reports.resolve()
-    assert resolve(str(reports / "sub")) == (reports / "sub").resolve()
-    assert resolve("uploads/report-out") == (tmp_path / "uploads" / "report-out").resolve()  # cwd/uploads is a write root
-    link = tmp_path / "reports" / "escape"
-    reports.mkdir()
-    link.symlink_to(tmp_path.parent)  # a symlink inside an allowed root must not launder an outside path
-    with pytest.raises(ValueError):
-        resolve(str(link / "x"))
-    with pytest.raises(ValueError):
-        resolve(str(reports / ".." / "outside"))

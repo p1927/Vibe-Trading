@@ -443,7 +443,8 @@ def test_executor_start_revives_a_cancelled_job_left_by_a_dead_process(tmp_path:
     """A process that died between the cancel and the run's own completion leaves CANCELLED behind: no dispatch
     of the new process can be in flight, so start() puts the job back on its schedule."""
     store = _store(tmp_path)
-    store.upsert(_job(status=JobStatus.CANCELLED, next_run_at=10, last_error="cancelled by user"))
+    store.upsert(_job(status=JobStatus.CANCELLED, next_run_at=10, last_error="cancelled by user",
+                      config={"_cancel_requested": True}))
 
     ScheduledResearchExecutor(store, _ok).recover_stale_running(5000, startup=True)
 

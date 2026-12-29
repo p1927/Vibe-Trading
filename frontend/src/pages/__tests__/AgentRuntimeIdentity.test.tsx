@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { Agent } from "../Agent";
 import { useAgentStore } from "@/stores/agent";
@@ -10,11 +10,12 @@ const apiMock = vi.hoisted(() => ({
   getGoal: vi.fn(),
   getLLMSettings: vi.fn(),
   getRun: vi.fn(),
-  getSessionMessages: vi.fn(),
   getLiveStatus: vi.fn(),
   getTradingConnectors: vi.fn(),
   checkTradingConnector: vi.fn(),
   getSessionProvenance: vi.fn(),
+  getRunPreview: vi.fn(),
+  getSessionThread: vi.fn(),
   sseUrl: vi.fn((sid: string) => `/sessions/${sid}/events`),
 }));
 
@@ -26,7 +27,11 @@ const sseMock = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-  return { ...actual, api: apiMock };
+  const { threadFixture } = await import("./threadFixture");
+  return { ...actual, api: { ...apiMock,
+    getSessionThread: async (sid: string) => threadFixture(await apiMock.getSessionThread(sid)),
+    listPendingInputs: async () => ({ items: [] }),
+  } };
 });
 
 vi.mock("@/hooks/useSSE", () => ({
@@ -113,7 +118,7 @@ describe("Agent runtime identity session transitions", () => {
       env_path: "agent/.env",
       providers: [],
     });
-    apiMock.getSessionMessages.mockImplementation((sid: string) => (
+    apiMock.getSessionThread.mockImplementation((sid: string) => (
       sid === "session-one" ? Promise.resolve([storedReply(sid)]) : Promise.resolve([])
     ));
     apiMock.getLiveStatus.mockResolvedValue({ global_halted: false, brokers: [] });
@@ -150,7 +155,7 @@ describe("Agent runtime identity session transitions", () => {
 
   it("hides the previous identity while the next session load is still pending", async () => {
     const slowLoad = deferred<ReturnType<typeof storedReply>[]>();
-    apiMock.getSessionMessages.mockImplementation((sid: string) => (
+    apiMock.getSessionThread.mockImplementation((sid: string) => (
       sid === "session-one" ? Promise.resolve([storedReply(sid)]) : slowLoad.promise
     ));
     const { router, identity } = await renderLoadedFirstSession();
@@ -168,7 +173,7 @@ describe("Agent runtime identity session transitions", () => {
 
   it("keeps runtime identity clear when the next session load fails", async () => {
     const failedLoad = deferred<ReturnType<typeof storedReply>[]>();
-    apiMock.getSessionMessages.mockImplementation((sid: string) => (
+    apiMock.getSessionThread.mockImplementation((sid: string) => (
       sid === "session-one" ? Promise.resolve([storedReply(sid)]) : failedLoad.promise
     ));
     const { router, identity } = await renderLoadedFirstSession();
@@ -182,6 +187,92 @@ describe("Agent runtime identity session transitions", () => {
       expect(identity).toHaveAttribute("data-provider", "");
       expect(identity).toHaveAttribute("data-model", "");
       expect(identity).toHaveAttribute("data-reasoning", "");
+    });
+  });
+
+  describe("history scroll lifecycle", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      cleanup();
+      vi.useRealTimers();
+    });
+
+    async function mountSession() {
+      const router = createMemoryRouter(
+        [{ path: "/", element: <Agent /> }],
+        { initialEntries: ["/?session=session-one"] },
+      );
+      let view!: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<RouterProvider router={router} />);
+      });
+      return { ...view, router };
+    }
+
+    it("still scrolls after a mounted session finishes loading", async () => {
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      await mountSession();
+      raf.mockClear();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+
+      expect(raf).toHaveBeenCalled();
+    });
+
+    it("cancels the loaded history scroll when the page unmounts", async () => {
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      const view = await mountSession();
+      view.unmount();
+      raf.mockClear();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+
+      expect(raf).not.toHaveBeenCalled();
+    });
+
+    it("cancels the previous session scroll while the next history is pending", async () => {
+      const next = deferred<ReturnType<typeof storedReply>[]>();
+      apiMock.getSessionThread.mockImplementation((sid: string) => (
+        sid === "session-one" ? Promise.resolve([storedReply(sid)]) : next.promise
+      ));
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      const { router } = await mountSession();
+      await act(async () => { await router.navigate("/?session=session-two"); });
+      raf.mockClear();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+
+      expect(raf).not.toHaveBeenCalled();
+    });
+
+    it("ignores a history response that arrives after unmount", async () => {
+      const pending = deferred<ReturnType<typeof storedReply>[]>();
+      apiMock.getSessionThread.mockReturnValue(pending.promise);
+      const view = await mountSession();
+      const messages = useAgentStore.getState().messages;
+      view.unmount();
+
+      await act(async () => {
+        pending.resolve([storedReply("session-one")]);
+        await vi.advanceTimersByTimeAsync(100);
+      });
+
+      expect(useAgentStore.getState().messages).toBe(messages);
+    });
+
+    it("cancels the cached history scroll when the page unmounts", async () => {
+      useAgentStore.getState().cacheSession("session-one", [
+        { id: "cached", type: "answer", content: "cached reply", timestamp: 1 },
+      ]);
+      apiMock.getSessionThread.mockReturnValue(new Promise(() => {}));
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      const view = await mountSession();
+      view.unmount();
+      raf.mockClear();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+
+      expect(raf).not.toHaveBeenCalled();
     });
   });
 });

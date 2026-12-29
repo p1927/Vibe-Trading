@@ -28,12 +28,19 @@ _BANNED_PROVIDERS = frozenset({"openrouter"})
 
 
 def assert_not_openrouter(provider: str | None) -> None:
-    """Raise ``RuntimeError`` if ``provider`` resolves to OpenRouter.
+    """Raise ``RuntimeError`` if ``provider`` resolves to OpenRouter or the Claude Code CLI.
 
     Call this at any point that is about to construct a live LLM client or
     otherwise treat ``provider`` as usable, before that construction happens.
     """
-    normalized = (provider or "").strip().lower()
+    normalized = (provider or "").strip().lower().replace("_", "-")
+    if normalized == "claude-cli":
+        # Trade D394: Claude Code calls may only use MiniMax's Anthropic-compatible API,
+        # never an Anthropic local login / OAuth.
+        raise RuntimeError(
+            "The claude-cli provider is disabled in this repo (Trade rule D394: "
+            "Claude calls only via MiniMax). Set LANGCHAIN_PROVIDER=minimax."
+        )
     if normalized in _BANNED_PROVIDERS:
         raise RuntimeError(
             "OpenRouter is disabled as an LLM provider in this repo (Trade "

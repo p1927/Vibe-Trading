@@ -26,7 +26,7 @@ import src.api.india_options_routes as india_options_routes
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     # A hermetic F&O registry. The eligibility check reads OpenAlgo's master contract, which
     # only a checkout with a loaded OpenAlgo DB has; without it every ticker is
     # `fno_registry_unpopulated` and the selector returns 400 before the logic under test.

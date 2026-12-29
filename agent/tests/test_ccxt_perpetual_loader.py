@@ -10,6 +10,7 @@ import pandas as pd
 
 from backtest.loaders.base import make_loader_cache_key
 from backtest.loaders.ccxt_loader import _parse_ccxt_symbol, _validate_bracket_artifact
+from tests.loader_contract import assert_loader_contract
 
 
 def _hourly_rows(opens: list[float]) -> list[list[float]]:
@@ -235,6 +236,7 @@ def test_perpetual_fetch_has_no_bracket_columns_without_artifact(monkeypatch) ->
         ["BTC-USDT-PERP"], "2024-01-01", "2024-01-01", interval="1H"
     )["BTC-USDT-PERP"]
 
+    assert_loader_contract(frame, context="ccxt perpetual 1H")
     assert "maintenance_brackets" not in frame.columns
     assert "maintenance_bracket_version" not in frame.columns
     assert all("bracket" not in str(call) for call in exchange.calls)
@@ -270,11 +272,13 @@ def test_strict_perpetual_fetch_without_artifact_fails_closed_before_any_call(mo
 
     from backtest.loaders.ccxt_loader import DataLoader
 
-    with pytest.raises(ValueError, match="requires a maintenance-bracket artifact"):
+    with pytest.raises(ValueError, match="requires a maintenance-bracket artifact") as exc_info:
         DataLoader().fetch(
             ["BTC-USDT-PERP"], "2024-01-01", "2024-01-01", interval="1H",
             require_brackets=True,
         )
+    assert "does not fetch authenticated brackets live" in str(exc_info.value)
+    assert "DataLoader.fetch(bracket_artifacts={code: artifact})" in str(exc_info.value)
     assert exchange.calls == []
 
 
@@ -353,3 +357,72 @@ def test_bracket_artifact_rejects_non_monotonic_brackets() -> None:
     ])
     with pytest.raises(ValueError, match="not strictly increasing"):
         _validate_bracket_artifact(artifact, expected_symbol="BTC/USDT:USDT")
+
+
+def test_perpetual_fetch_rounds_funding_settlement_jitter(monkeypatch) -> None:
+    """Binance returns settlement timestamps with millisecond jitter
+    (e.g. ``08:00:00.011``); the loader must round them to the second so
+    they align with bar timestamps instead of raising the
+    missing-settlement error."""
+    start = int(pd.Timestamp("2024-01-01 00:00:00").timestamp() * 1000)
+    exchange = _PerpetualExchange(
+        funding_rows=[{"timestamp": start + 11, "fundingRate": 0.0003}]
+    )
+    monkeypatch.setattr(
+        "backtest.loaders.ccxt_loader.DataLoader._get_exchange",
+        lambda _self, instrument_type="spot": exchange,
+    )
+
+    from backtest.loaders.ccxt_loader import DataLoader
+
+    frame = DataLoader().fetch(
+        ["BTC-USDT-PERP"], "2024-01-01", "2024-01-01", interval="1H"
+    )["BTC-USDT-PERP"]
+
+    assert frame["funding_rate"].tolist() == [0.0003, 0.0]
+    assert frame["funding_settlement_time"].iloc[0] == pd.Timestamp("2024-01-01")
+
+
+def test_perpetual_cache_respects_current_bracket_request(monkeypatch, tmp_path) -> None:
+    from backtest.loaders import base
+    from backtest.loaders.ccxt_loader import DataLoader
+
+    monkeypatch.setattr(base, "loader_cache_enabled", lambda: True)
+    monkeypatch.setattr(base, "loader_cache_root", lambda: tmp_path)
+    exchange = _PerpetualExchange()
+    monkeypatch.setattr(
+        DataLoader, "_get_exchange", lambda self, instrument_type="spot": exchange
+    )
+    loader = DataLoader()
+    args = (["BTC-USDT-PERP"], "2024-01-01", "2024-01-01")
+    artifact = _make_bracket_artifact()
+    first = loader.fetch(
+        *args, interval="1H", bracket_artifacts={"BTC-USDT-PERP": artifact}
+    )
+    assert first["BTC-USDT-PERP"]["maintenance_bracket_version"].iloc[0] == artifact["content_hash"]
+    assert list(tmp_path.rglob("*.parquet")), "fixture must exercise an actual cache hit"
+    # Simulate an entry written by the old loader, with brackets in the cache.
+    base.loader_cache_put(
+        source="ccxt", symbol="BTC-USDT-PERP", timeframe="1H",
+        start_date="2024-01-01", end_date="2024-01-01", fields=None,
+        frame=first["BTC-USDT-PERP"],
+    )
+    calls = len(exchange.calls)
+
+    with pytest.raises(ValueError, match="requires a maintenance-bracket artifact"):
+        loader.fetch(*args, interval="1H", require_brackets=True)
+    with pytest.raises(ValueError, match="content_hash mismatch"):
+        loader.fetch(
+            *args, interval="1H",
+            bracket_artifacts={"BTC-USDT-PERP": {**artifact, "content_hash": "bad"}},
+        )
+    without = loader.fetch(*args, interval="1H")["BTC-USDT-PERP"]
+    assert "maintenance_brackets" not in without.columns
+    changed = _make_bracket_artifact(
+        brackets=[{**_DEFAULT_BRACKET_RECORDS[0], "maintenance_rate": 0.01}]
+    )
+    updated = loader.fetch(
+        *args, interval="1H", bracket_artifacts={"BTC-USDT-PERP": changed}
+    )
+    assert updated["BTC-USDT-PERP"]["maintenance_bracket_version"].iloc[0] == changed["content_hash"]
+    assert len(exchange.calls) == calls

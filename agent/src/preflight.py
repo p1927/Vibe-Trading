@@ -1,14 +1,18 @@
 """Startup preflight checks for data sources and LLM provider.
 
-Runs connectivity checks at startup and prints a status table.
-Non-critical failures are warnings (degraded functionality),
-LLM provider failure is critical (blocks startup).
+Prints a status table at startup. The LLM provider is the only service it
+contacts; a failure there is critical (blocks startup). Data sources are only
+checked for being installed or configured, never contacted: a source is tried
+when a request needs it, and its chain falls back from there. A startup probe
+of OKX was flagged by Chinese security software, because www.okx.com resolves
+through awscn.okpool.top from mainland China (#2178).
 """
 
 from __future__ import annotations
 
-import os
 import re
+from src.product.tool_policy import ToolPolicy
+
 from dataclasses import dataclass
 from importlib.util import find_spec
 from typing import List, Optional
@@ -17,6 +21,7 @@ from rich.console import Console
 from rich.table import Table
 
 from src.config.accessor import get_env_config, reset_env_config
+from src.providers.registry import get_provider_capabilities
 
 
 @dataclass(frozen=True)
@@ -35,7 +40,7 @@ def critical_failures(results: List[CheckResult]) -> List[str]:
 
     Non-empty means the stack cannot function, and every caller that starts work on top of
     preflight -- the API lifespan (`src/api/lifecycle.py`), `run` and the REPL
-    (`cli/_legacy.py`) -- refuses to proceed on it. One rule, stated once, so the banner's
+    (`cli/commands/execution.py`) -- refuses to proceed on it. One rule, stated once, so the banner's
     "Critical check failed" and the decision to stop can never disagree.
     """
     return [r.name for r in results if r.critical and r.status != "ready"]
@@ -68,7 +73,8 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
     ``ping=False`` runs every local configuration check and skips the network round trip; the API
     boot gate uses it and probes reachability after startup (src/preflight_startup.py).
     """
-    from src.providers.llm import _ensure_dotenv, _sync_provider_env, provider_diagnostics
+    from src.providers.settings import _ensure_dotenv, _sync_provider_env
+    from src.providers.diagnostics import provider_diagnostics
 
     _ensure_dotenv()
     # The EnvConfig singleton may have been cached before _ensure_dotenv() loaded the .env file
@@ -109,8 +115,21 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
         )
 
     _sync_provider_env()
-    diagnostics = provider_diagnostics()
-    base_url = os.getenv("OPENAI_BASE_URL", "") or os.getenv("OPENAI_API_BASE", "")  # noqa: env-gate — diagnostic base URL fallback
+    from src.providers.settings import resolve_config
+    try:
+        diagnostics = provider_diagnostics(policy=ToolPolicy.from_config(get_env_config()))
+        base_url = resolve_config().base_url
+    except (RuntimeError, ValueError, KeyError) as exc:
+        # A configuration the runtime refuses (a removed provider, a custom provider with no
+        # active profile) is a failed check, not a crash: the server must still start so the
+        # provider can be changed in Settings.
+        return CheckResult(
+            name=f"LLM ({provider})",
+            status="error",
+            message=str(exc),
+            impact="agent cannot function",
+            critical=True,
+        )
     proxy_label = ",".join(sorted(diagnostics.get("proxy", {}).keys())) or "none"
     diag_hint = (
         f"base={diagnostics['base_url']} "
@@ -119,7 +138,8 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
         f"proxy={proxy_label}"
     )
 
-    if provider.lower() in {"openai-codex", "openai_codex"}:
+    backend = get_provider_capabilities(provider).backend
+    if backend == "openai_codex":
         try:
             from src.providers.openai_codex import get_openai_codex_login_status
 
@@ -148,7 +168,7 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
             impact="",
         )
 
-    if provider.lower() in {"copilot", "github-copilot"}:
+    if backend == "copilot":
         from src.providers.copilot_auth import get_copilot_auth_status
 
         authenticated, status_message = get_copilot_auth_status()
@@ -167,6 +187,25 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
             impact="",
         )
 
+    if backend == "claude_cli":
+        from src.providers.claude_cli import get_claude_cli_auth_status
+
+        logged_in, auth_method = get_claude_cli_auth_status()
+        if not logged_in:
+            return CheckResult(
+                name=f"LLM ({provider})",
+                status="not_configured",
+                message=f"Claude Code CLI: {auth_method}",
+                impact="install Claude Code and run `claude auth login`, or set CLAUDE_CLI_PATH",
+                critical=True,
+            )
+        return CheckResult(
+            name=f"LLM ({provider})",
+            status="ready",
+            message=f"{model} via local claude -p ({auth_method}) | {diag_hint}",
+            impact="",
+        )
+
     if not base_url:
         return CheckResult(
             name=f"LLM ({provider})",
@@ -176,7 +215,7 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
             critical=True,
         )
 
-    from src.providers.capabilities import get_llm_credentials
+    from src.providers.settings import get_llm_credentials
 
     api_key = get_llm_credentials(provider, model).get("api_key", "")
     if _is_placeholder_credential(api_key):
@@ -222,73 +261,6 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
             message=f"{type(exc).__name__}: {exc} | {diag_hint}",
             impact="agent cannot function",
             critical=True,
-        )
-
-
-def _check_okx() -> CheckResult:
-    """Check OKX public API reachability."""
-    try:
-        from trade_integrations.http import get
-
-        resp = get(
-            "https://www.okx.com/api/v5/market/candles",
-            params={"instId": "BTC-USDT", "bar": "1D", "limit": "1"},
-            timeout=10,
-        )
-        data = resp.json()
-        if data.get("code") == "0":
-            return CheckResult(name="OKX API", status="ready", message="reachable", impact="")
-        return CheckResult(
-            name="OKX API",
-            status="error",
-            message=f"API returned code={data.get('code')}: {data.get('msg', '')}",
-            impact="crypto backtest unavailable",
-        )
-    except Exception as exc:
-        return CheckResult(
-            name="OKX API",
-            status="error",
-            message=f"{type(exc).__name__}: {exc}",
-            impact="crypto backtest unavailable",
-        )
-
-
-def _check_yfinance() -> CheckResult:
-    """Check yfinance availability."""
-    try:
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.ml_runtime_env import prepare_yfinance_runtime
-
-        prepare_yfinance_runtime()
-    except Exception:
-        pass
-
-    try:
-        import yfinance  # noqa: F401
-    except ImportError:
-        return CheckResult(
-            name="yfinance",
-            status="skipped",
-            message="package not installed",
-            impact="US/HK equity backtest unavailable",
-        )
-
-    try:
-        import yfinance as yf
-
-        ticker = yf.Ticker("AAPL")
-        info = ticker.fast_info
-        if hasattr(info, "last_price") and info.last_price:
-            return CheckResult(name="yfinance", status="ready", message="reachable", impact="")
-        return CheckResult(name="yfinance", status="ready", message="reachable (no price data)", impact="")
-    except Exception as exc:
-        return CheckResult(
-            name="yfinance",
-            status="error",
-            message=f"{type(exc).__name__}: {exc}",
-            impact="US/HK equity backtest unavailable",
         )
 
 
@@ -398,8 +370,6 @@ def run_preflight(console: Optional[Console] = None) -> List[CheckResult]:
     remaining_checks = [
         _check_llm_provider,
         check_prediction_ml,
-        _check_okx,
-        _check_yfinance,
         _check_tushare,
         _check_akshare,
         _check_ccxt,

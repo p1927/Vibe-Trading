@@ -8,8 +8,13 @@ the tool is auto-discovered into the default registry.
 
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+
+
 import json
 import math
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -90,6 +95,35 @@ def test_market_cap_fields() -> None:
     assert out["deviation_pct"] == pytest.approx(0.0839, abs=1e-3)
 
 
+def test_market_cap_zero_reported_cap_fails_against_nonzero_product() -> None:
+    out = verify_market_cap(510, 9.11e9, 0)
+    assert out["verdict"] == "fail"
+    assert out["deviation_pct"] is None
+
+
+def test_market_cap_zero_reported_cap_matches_zero_product() -> None:
+    out = verify_market_cap(0, 9.11e9, 0)
+    assert out["verdict"] == "pass"
+    assert out["deviation_pct"] == 0.0
+
+
+def test_cross_validate_flags_a_value_against_a_zero_median() -> None:
+    out = cross_validate("revenue", {"a": 0, "b": 0, "c": 5})
+    assert out["all_consistent"] is False
+    by_source = {row["source"]: row for row in out["per_source"]}
+    assert by_source["c"]["consistent"] is False
+    assert by_source["c"]["deviation_pct"] is None
+    assert by_source["a"]["consistent"] is True
+
+
+def test_cross_validate_negative_median_uses_magnitude() -> None:
+    out = cross_validate("net_income", {"a": -100, "b": -50, "c": -75})
+    assert out["all_consistent"] is False
+    by_source = {row["source"]: row for row in out["per_source"]}
+    assert by_source["a"]["deviation_pct"] == pytest.approx(33.3333, abs=1e-3)
+    assert by_source["a"]["consistent"] is False
+
+
 # ── verify_valuation ──────────────────────────────────────────────────────
 
 
@@ -103,6 +137,21 @@ def test_valuation_metrics_exact() -> None:
 
 def test_valuation_skips_zero_and_missing_inputs() -> None:
     assert verify_valuation(price=100, eps=0, bvps=None)["metrics"] == {}
+
+
+def test_yields_are_omitted_when_the_price_is_zero() -> None:
+    # Earnings yield and FCF yield divide by price. A zero price used to raise
+    # decimal.DivisionByZero; dividend yield already omitted itself.
+    metrics = verify_valuation(
+        price=0, eps=2, bvps=10, fcf_per_share=1, dividend=0.5, revenue_per_share=8,
+    )["metrics"]
+    assert "earnings_yield_pct" not in metrics
+    assert "FCF_yield_pct" not in metrics
+    assert "dividend_yield_pct" not in metrics
+    assert metrics["PE"] == 0
+    assert metrics["P_FCF"] == 0
+    assert metrics["PS"] == 0
+    assert metrics["ROE_pct"] == pytest.approx(20)
 
 
 # ── cross_validate ────────────────────────────────────────────────────────
@@ -154,6 +203,17 @@ def test_benford_all_same_leading_digit_fails() -> None:
     out = benford_check([1000 + i for i in range(100)])  # every value starts with 1
     assert out["reliable"] is True
     assert out["is_conforming"] is False
+
+
+def test_benford_exact_round_values_keep_their_true_leading_digit() -> None:
+    # 5000, 50000, ... all start with 5. A log10/floor round-trip can drift a
+    # hair under the integer boundary (5.0 -> 4.999999999999999), which used
+    # to truncate these into digit 4 instead of 5.
+    values = [5 * 10**n for n in range(3, 63)]
+    out = benford_check(values)
+    counts = {row["digit"]: row["observed"] for row in out["distribution"]}
+    assert counts[5] == pytest.approx(1.0)
+    assert counts.get(4, 0.0) == pytest.approx(0.0)
 
 
 # ── exact_calc ────────────────────────────────────────────────────────────
@@ -219,7 +279,7 @@ def test_tool_metadata() -> None:
 
 
 def test_tool_is_auto_discovered() -> None:
-    registry = build_registry()
+    registry = build_registry(policy=ToolPolicy.from_config(get_env_config()))
     assert "financial_rigor" in registry.tool_names
 
 
@@ -298,3 +358,49 @@ def test_execute_explicit_zero_years_and_tolerance_are_honoured() -> None:
     assert env["scenarios"][0]["future_eps"] == 10  # zero years of growth
     env = _run(command="cross_validate", field="r", source_values={"a": 100, "b": 101}, tolerance_pct=0)
     assert env["tolerance_pct"] == 0.0 and env["all_consistent"] is False
+def test_execute_cross_validate_honors_explicit_zero_tolerance() -> None:
+    # tolerance_pct=0 asks for exact agreement; it must not fall back to 2.0.
+    env = _run(command="cross_validate", field="revenue", source_values={"a": 100, "b": 101, "c": 100}, tolerance_pct=0)
+    assert env["tolerance_pct"] == 0.0
+    assert env["all_consistent"] is False
+    by_source = {row["source"]: row["consistent"] for row in env["per_source"]}
+    assert by_source == {"a": True, "b": False, "c": True}
+
+
+def test_execute_cross_validate_omitted_tolerance_defaults_to_two_percent() -> None:
+    for extra in ({}, {"tolerance_pct": None}):
+        env = _run(command="cross_validate", field="revenue", source_values={"a": 100, "b": 101, "c": 100}, **extra)
+        assert env["tolerance_pct"] == 2.0
+        assert env["all_consistent"] is True
+
+
+def test_execute_three_scenario_honors_explicit_zero_years() -> None:
+    # years=0 values the current EPS at the target PE; it must not become 3.
+    env = _run(command="three_scenario", price=100, eps=5, shares=1, growth=[0.1, 0.1, 0.1], pe=[20, 15, 10], years=0)
+    assert env["years"] == 0
+    base = next(s for s in env["scenarios"] if s["scenario"] == "base")
+    assert base["future_eps"] == 5.0
+    assert base["target_price"] == 75.0
+
+
+@pytest.mark.parametrize("value, digit", [
+    (4999.9999999, 4), (1999.9999999, 1),
+    (math.nextafter(5000.0, 0.0), 4), (math.nextafter(5000.0, math.inf), 5),
+    (math.nextafter(1.0, 0.0), 9), (math.nextafter(1.0, math.inf), 1),
+    (-5000, 5), (-0.0049999999999, 4), (5e-324, 5),
+    ("4.999999999999999999999999999999999999999", 4),
+    (Decimal("-9.999999999999999999999999999999999999999"), 9),
+    ("5e-1000", 5), (10**400 * 7, 7),
+])
+def test_benford_preserves_leading_digit_without_rounding(value, digit):
+    result = benford_check([value] * 50)
+    assert result["sample_size"] == 50
+    counts = {row["digit"]: row["observed"] for row in result["distribution"]}
+    assert counts[digit] == 1.0
+    assert sum(counts.values()) == 1.0
+
+
+def test_benford_ignores_zero_and_nonfinite_values():
+    result = benford_check([0, -0.0, float("nan"), float("inf"), -float("inf")] + [5] * 50)
+    assert result["sample_size"] == 50
+    assert result["distribution"][4]["observed"] == 1.0

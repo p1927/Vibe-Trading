@@ -6,6 +6,9 @@ Can be called before coding (to inform strategy design) or after backtest (to an
 
 from __future__ import annotations
 
+from src.tools.tool_errors import status_error
+from src.tools.path_utils import FileRoots
+
 import json
 import math
 from typing import Any, Dict
@@ -13,7 +16,7 @@ from typing import Any, Dict
 import numpy as np
 import pandas as pd
 
-from src.agent.tools import BaseTool
+from src.agent.tools import BaseTool, FileBoundTool
 from src.tools.path_utils import safe_run_dir
 
 
@@ -43,6 +46,7 @@ def find_peaks_valleys(close: pd.Series, window: int = 5) -> dict:
 
     values = close.values.astype(float)
     peaks, valleys = [], []
+    last_peak = last_valley = -1
 
     for i in range(window, n - window):
         seg = values[i - window : i + window + 1]
@@ -51,10 +55,17 @@ def find_peaks_valleys(close: pd.Series, window: int = 5) -> dict:
         seg = seg[~np.isnan(seg)]
         if len(seg) == 0:
             continue
+        # A flat top or bottom ties across adjacent bars; report it once, at
+        # its first bar, so one plateau is not read as two separate extrema.
+        tied_prev = values[i] == values[i - 1]
         if values[i] == np.max(seg):
-            peaks.append(i)
+            if not (tied_prev and last_peak == i - 1):
+                peaks.append(i)
+            last_peak = i
         if values[i] == np.min(seg):
-            valleys.append(i)
+            if not (tied_prev and last_valley == i - 1):
+                valleys.append(i)
+            last_valley = i
 
     return {"peaks": peaks, "valleys": valleys}
 
@@ -187,7 +198,7 @@ def head_and_shoulders(close: pd.Series, window: int = 10) -> pd.Series:
         if hv <= lv or hv <= rv:
             continue
         avg = (lv + rv) / 2
-        if avg == 0 or abs(lv - rv) / avg > 0.05:
+        if avg == 0 or abs(lv - rv) / abs(avg) > 0.05:
             continue
         result.iloc[peaks[i + 1]] = 1
 
@@ -324,7 +335,7 @@ _PATTERN_FUNCS = {
 # Tool implementation
 # ---------------------------------------------------------------------------
 
-def run_pattern(run_dir: str, patterns: str = "all", window: int = 10) -> str:
+def run_pattern(run_dir: str, patterns: str = "all", window: int = 10, *, roots: FileRoots) -> str:
     """Run chart pattern detection on OHLCV data in run_dir.
 
     Args:
@@ -336,32 +347,26 @@ def run_pattern(run_dir: str, patterns: str = "all", window: int = 10) -> str:
         JSON-formatted detection results.
     """
     try:
-        run_path = safe_run_dir(run_dir)
+        run_path = safe_run_dir(run_dir, roots=roots)
     except ValueError as exc:
-        return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
+        return status_error(str(exc))
 
     arts = run_path / "artifacts"
     ohlcv_files = list(arts.glob("ohlcv_*.csv"))
     if not ohlcv_files:
-        return json.dumps({"status": "error", "error": "No OHLCV data found; run backtest first"}, ensure_ascii=False)
+        return status_error("No OHLCV data found; run backtest first")
 
     if patterns == "all":
         selected = list(_PATTERN_FUNCS.keys())
     else:
         selected = [p.strip() for p in patterns.split(",") if p.strip() in _PATTERN_FUNCS]
         if not selected:
-            return json.dumps({"status": "error", "error": f"Invalid pattern name(s). Available: {', '.join(_PATTERN_FUNCS.keys())}"}, ensure_ascii=False)
+            return status_error(f"Invalid pattern name(s). Available: {', '.join(_PATTERN_FUNCS.keys())}")
 
     if window < 1:
-        return json.dumps(
-            {"status": "error", "error": f"window must be >= 1, got {window}"},
-            ensure_ascii=False,
-        )
+        return status_error(f"window must be >= 1, got {window}")
     if "trend_slope" in selected and window < 2:
-        return json.dumps(
-            {"status": "error", "error": f"window must be >= 2 for trend_slope, got {window}"},
-            ensure_ascii=False,
-        )
+        return status_error(f"window must be >= 2 for trend_slope, got {window}")
 
     results: Dict[str, Any] = {}
     for f in ohlcv_files:
@@ -383,17 +388,15 @@ def run_pattern(run_dir: str, patterns: str = "all", window: int = 10) -> str:
             allow_nan=False,
         )
     except ValueError as exc:
-        return json.dumps(
-            {"status": "error", "error": f"non-serializable numeric result: {exc}"},
-            ensure_ascii=False,
-        )
+        return status_error(f"non-serializable numeric result: {exc}")
 
 
-class PatternTool(BaseTool):
+class PatternTool(FileBoundTool, BaseTool):
     """Chart pattern recognition tool."""
 
     name = "pattern"
     description = "Run chart pattern detection on backtest data (head-and-shoulders, double top/bottom, candlestick, support/resistance, etc.). Call after backtest."
+    catalog_summary = "Detect chart patterns (head-and-shoulders, double top/bottom, candlesticks, support/resistance) in a backtest run."
     parameters = {
         "type": "object",
         "properties": {
@@ -406,9 +409,35 @@ class PatternTool(BaseTool):
     repeatable = True
 
     def execute(self, **kwargs) -> str:
-        """Run pattern detection."""
-        return run_pattern(
-            run_dir=kwargs["run_dir"],
-            patterns=kwargs.get("patterns", "all"),
-            window=kwargs.get("window", 10),
-        )
+        """Run pattern detection.
+
+        Model-supplied arguments are normalised first: an explicit JSON ``null``
+        means "use the default", ``patterns`` may be a list, and ``window`` must
+        be an integer (a numeric string is accepted). Anything else is reported
+        as a JSON error instead of raising out of the tool.
+        """
+        run_dir = kwargs.get("run_dir")
+        if not isinstance(run_dir, str) or not run_dir.strip():
+            return status_error("run_dir is required")
+
+        patterns = kwargs.get("patterns")
+        if patterns is None or patterns == "":
+            patterns = "all"
+        elif isinstance(patterns, (list, tuple)):
+            patterns = ",".join(str(p) for p in patterns)
+        elif not isinstance(patterns, str):
+            return status_error("patterns must be a string or a list of names")
+
+        window_raw = kwargs.get("window")
+        if window_raw is None or window_raw == "":
+            window = 10
+        else:
+            try:
+                if isinstance(window_raw, bool) or isinstance(window_raw, (list, dict)):
+                    raise ValueError
+                if isinstance(window_raw, float) and not window_raw.is_integer():
+                    raise ValueError
+                window = int(window_raw)
+            except (TypeError, ValueError, OverflowError):
+                return status_error(f"window must be an integer, got {window_raw!r}")
+        return run_pattern(run_dir=run_dir, patterns=patterns, window=window, roots=self.roots)

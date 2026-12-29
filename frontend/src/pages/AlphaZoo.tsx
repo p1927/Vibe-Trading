@@ -1,3 +1,7 @@
+import { Ledger } from "@/components/portfolio/ReviewLedger";
+import { WorkspaceBook } from "@/components/projects/ResearchBook";
+import { deskPage } from "@/components/desk/ui";
+import { AlphaStrategyBuilder } from "./AlphaStrategyBuilder";
 import i18n from '@/i18n';
 /**
  * Alpha Zoo — browse / detail / bench views.
@@ -7,11 +11,8 @@ import i18n from '@/i18n';
  *   /alpha-zoo/bench           → bench runner
  *   /alpha-zoo/:alphaId        → alpha detail
  *
- * The bench view uses a raw EventSource rather than the shared `useSSE` hook
- * because that hook hard-codes the agent's known event types (text_delta,
- * tool_call, …) and would silently drop the alpha bench events
- * (`progress`, `result`, `done`, `error`). The swarm page uses the same
- * raw-EventSource pattern (frontend/src/pages/Agent.tsx).
+ * Bench and compare views use a shared recoverable job hook for snapshots
+ * and their progress/result/done/error EventSource events.
  */
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -28,7 +29,6 @@ import {
   XCircle,
   Library,
 } from "lucide-react";
-import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
   api,
@@ -38,110 +38,29 @@ import {
   type AlphaBenchTopRow,
   type AlphaCompareResult,
 } from "@/lib/api";
-import { initEChart } from "@/lib/echarts";
-import { getChartTheme } from "@/lib/chart-theme";
-import { useThemeDark } from "@/lib/theme-store";
 import { fmtFinite } from "@/lib/finite";
-import { useAlphaJobStream, type AlphaJobProgress } from "@/hooks/useAlphaJobStream";
+import { useChartLifecycle } from "@/hooks/useChartLifecycle";
+import { getChartTheme } from "@/lib/chart-theme";
+import { useAnalysisState } from "@/hooks/useAnalysisState";
+import { useAlphaJob } from "@/hooks/useAlphaJob";
+import type { AlphaReadiness } from "@/lib/api";
 
 /* ---------- Constants ---------- */
 
-interface ZooCard {
-  id: string;
-  title: string;
-  description: string;
-  approxCount: number;
-  accent: string;
-}
-
 // IMPORTANT: The Kakushadze 101 zoo must use the author's name as the label.
 // The legacy / trademark name is forbidden by a CI grep gate — do not add it.
-const ZOO_CARDS: ZooCard[] = [
-  {
-    id: "qlib158",
-    title: "Qlib 158",
-    description:
-      "Microsoft Qlib's full 158-feature library covering momentum, volatility, volume and rolling statistical signals.",
-    approxCount: 154,
-    accent: "from-sky-500/20 to-sky-500/5",
-  },
-  {
-    id: "alpha101",
-    title: "Kakushadze 101 Formulaic Alphas",
-    description:
-      "The 101 formulaic alphas from Kakushadze (2015); short-horizon cross-sectional signals.",
-    approxCount: 101,
-    accent: "from-emerald-500/20 to-emerald-500/5",
-  },
-  {
-    id: "gtja191",
-    title: "GTJA 191",
-    description:
-      "Guotai Junan Securities' 191 alphas; technical and microstructure signals tuned to China A-share markets.",
-    approxCount: 191,
-    accent: "from-amber-500/20 to-amber-500/5",
-  },
-  {
-    id: "academic",
-    title: "Academic Anomalies",
-    description:
-      "Curated long-horizon anomalies from the academic literature (value, momentum, quality, low-vol, etc.).",
-    approxCount: 10,
-    accent: "from-violet-500/20 to-violet-500/5",
-  },
-  {
-    id: "fundamental",
-    title: "PIT-Safe Fundamentals",
-    description:
-      "Quality and value factors computed from PIT-safe SEC company facts — earnings yield, ROE, gross profitability, asset growth (filed-date anchored).",
-    approxCount: 4,
-    accent: "from-rose-500/20 to-rose-500/5",
-  },
-];
-
-// Benchmarkable data universes (bench + compare): each one needs a panel loader
-// on the backend, so there is no Korea entry — the KRX factor capability is a
-// metadata universe, not a benchmark universe.
-const UNIVERSE_OPTIONS = [
-  { value: "csi300", label: "CSI 300 (China A)" },
-  { value: "sp500", label: "S&P 500 (US)" },
-  { value: "btc-usdt", label: "BTC-USDT (Crypto)" },
-  { value: "nifty50", label: "NIFTY 50 (India)" },
-  { value: "niftyauto", label: "NIFTY AUTO (India)" },
-  { value: "niftybank", label: "NIFTY BANK (India)" },
-  { value: "niftyfinancialservices", label: "NIFTY FINANCIAL SERVICES (India)" },
-  { value: "niftyfmcg", label: "NIFTY FMCG (India)" },
-  { value: "niftyit", label: "NIFTY IT (India)" },
-  { value: "niftymedia", label: "NIFTY MEDIA (India)" },
-  { value: "niftymetal", label: "NIFTY METAL (India)" },
-  { value: "niftypharma", label: "NIFTY PHARMA (India)" },
-  { value: "niftypsubank", label: "NIFTY PSU BANK (India)" },
-  { value: "niftyprivatebank", label: "NIFTY PRIVATE BANK (India)" },
-  { value: "niftyrealty", label: "NIFTY REALTY (India)" },
-  { value: "niftyhealthcare", label: "NIFTY HEALTHCARE (India)" },
-  { value: "niftyconsumerdurables", label: "NIFTY CONSUMER DURABLES (India)" },
-  { value: "niftyoilgas", label: "NIFTY OIL & GAS (India)" },
-];
-
-// Metadata universe -> the benchmark universe whose panel represents it. Markets
-// without a panel (equity_kr, futures) are intentionally absent.
-const BENCH_UNIVERSE_FOR_METADATA: Record<string, string> = {
-  equity_cn: "csi300",
-  equity_us: "sp500",
-  crypto: "btc-usdt",
-  equity_in: "nifty50",
-};
+const ZOO_CARDS = ["qlib158", "alpha101", "gtja191", "academic", "fundamental"] as const;
 
 // Factor-metadata universes for the browse filter; GET /alpha/list filters on
 // these directly (they are the values shown in each alpha's "universe" column).
 const FILTER_UNIVERSE_OPTIONS = [
-  { value: "equity_us", label: "US Equities" },
-  { value: "equity_cn", label: "China A-Shares" },
-  { value: "equity_hk", label: "HK Equities" },
-  { value: "equity_in", label: "India Equities" },
-  { value: "equity_kr", label: "Korea Equities" },
-  { value: "crypto", label: "Crypto" },
-  { value: "futures", label: "Futures" },
+  { value: "equity_us" },
+  { value: "equity_cn" },
+  { value: "equity_hk" },
+  { value: "equity_in" },
+  { value: "equity_kr" },
+  { value: "crypto" },
+  { value: "futures" },
 ];
 
 const PAGE_SIZE = 50;
@@ -179,22 +98,23 @@ export function AlphaZoo() {
 function BrowseView() {
   const [alphas, setAlphas] = useState<AlphaSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [zooFilter, setZooFilter] = useState<string>("");
-  const [themeFilter, setThemeFilter] = useState<string>("");
-  const [universeFilter, setUniverseFilter] = useState<string>("");
-  const [search, setSearch] = useState("");
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [total, setTotal] = useState<number>(0);
-  // Alphas ticked for a head-to-head compare; handed to CompareView via the URL.
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [draft, setDraft] = useAnalysisState("alpha-browse", { zooFilter: "", themeFilter: "", universeFilter: "", search: "", visibleCount: PAGE_SIZE, selected: [] as string[] });
+  const { zooFilter, themeFilter, universeFilter, search, visibleCount } = draft;
+  const selected = new Set(draft.selected);
+  const setZooFilter = (zooFilter: string) => setDraft((d) => ({ ...d, zooFilter, visibleCount: PAGE_SIZE }));
+  const setThemeFilter = (themeFilter: string) => setDraft((d) => ({ ...d, themeFilter, visibleCount: PAGE_SIZE }));
+  const setUniverseFilter = (universeFilter: string) => setDraft((d) => ({ ...d, universeFilter, visibleCount: PAGE_SIZE }));
+  const setSearch = (search: string) => setDraft((d) => ({ ...d, search, visibleCount: PAGE_SIZE }));
+  const setVisibleCount = (update: number | ((n: number) => number)) => setDraft((d) => ({ ...d, visibleCount: typeof update === "function" ? update(d.visibleCount) : update }));
+  const [failed, setFailed] = useState(false);
+  const [total, setTotal] = useState(0);
+  const toggleSelected = (id: string) => setDraft((d) => ({ ...d, selected: d.selected.includes(id) ? d.selected.filter((v) => v !== id) : [...d.selected, id] }));
 
-  const toggleSelected = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const selectedAlpha = selected.size === 1 ? alphas.find((a) => selected.has(a.id)) : undefined;
+  // Retain the existing US/CN preference for factors that support several markets.
+  const selectedBenchUniverse = selectedAlpha?.universe.includes("equity_us") ? "sp500"
+    : selectedAlpha?.universe.includes("equity_cn") ? "csi300"
+    : selectedAlpha?.universe.includes("equity_in") ? "nifty100" : "csi300";
 
   const compareHref =
     selected.size >= 2
@@ -202,35 +122,26 @@ function BrowseView() {
       : "/alpha-zoo/compare";
 
   useEffect(() => {
+    if (failed) return;
     let alive = true;
     setLoading(true);
     api
       .listAlphas({
-        zoo: zooFilter || undefined,
-        theme: themeFilter || undefined,
-        universe: universeFilter || undefined,
         limit: 1000,
       })
       .then((res) => {
         if (!alive) return;
         setAlphas(res.alphas);
         setTotal(res.total);
-        setVisibleCount(PAGE_SIZE);
       })
-      .catch((err: unknown) => {
-        if (!alive) return;
-        const msg = err instanceof Error ? err.message : i18n.t("alphaZoo.failedToLoadAlphas" as any);
-        toast.error(msg);
-        setAlphas([]);
-        setTotal(0);
-      })
+      .catch(() => { if (alive) setFailed(true); })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, [zooFilter, themeFilter, universeFilter]);
+  }, [failed]);
 
   const themeOptions = useMemo(() => {
     const set = new Set<string>();
@@ -238,27 +149,25 @@ function BrowseView() {
     return Array.from(set).sort();
   }, [alphas]);
 
-  const filtered = useMemo(() => {
+  const candidates = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return alphas;
-    return alphas.filter(
-      (a) =>
-        a.id.toLowerCase().includes(q) ||
-        (a.nickname || "").toLowerCase().includes(q),
-    );
-  }, [alphas, search]);
+    return alphas.filter((a) => (!themeFilter || a.theme?.includes(themeFilter))
+      && (!universeFilter || a.universe?.includes(universeFilter))
+      && (!q || a.id.toLowerCase().includes(q) || (a.nickname || "").toLowerCase().includes(q)));
+  }, [alphas, search, themeFilter, universeFilter]);
+  const filtered = zooFilter ? candidates.filter(a => a.zoo === zooFilter) : candidates;
 
   const visible = filtered.slice(0, visibleCount);
 
   return (
-    <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-8">
+    <div className={deskPage}>
       {/* Hero */}
       <div className="space-y-2">
         <div className="flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-wide">
           <Layers className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.title")}
         </div>
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-          {loading
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {loading || failed
             ? i18n.t("alphaZoo.prebuiltAlphaLoading")
             : i18n.t("alphaZoo.prebuiltAlpha", { count: total })}
         </h1>
@@ -268,30 +177,30 @@ function BrowseView() {
       </div>
 
       {/* Zoo cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {ZOO_CARDS.map((z) => {
-          const active = zooFilter === z.id;
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        {ZOO_CARDS.map((zoo) => {
+          const active = zooFilter === zoo;
           return (
             <button
-              key={z.id}
+              key={zoo}
+              aria-pressed={active}
               type="button"
-              onClick={() => setZooFilter(active ? "" : z.id)}
+              onClick={() => setZooFilter(active ? "" : zoo)}
               className={cn(
-                "text-left border rounded-xl p-4 space-y-2 transition bg-gradient-to-br",
-                z.accent,
-                "hover:border-primary/50",
-                active && "border-primary ring-1 ring-primary/30",
+                "text-left rounded-xl border border-border/60 bg-card p-4 space-y-2 shadow-sm transition",
+                "bg-none hover:bg-muted/60",
+                active && "border-primary/40 bg-primary/10 text-primary",
               )}
             >
               <div className="flex items-center justify-between">
                 <Library className="h-5 w-5 text-primary" aria-hidden="true" />
                 <span className="text-xs font-mono text-muted-foreground">
-                  {z.approxCount}
+                  {loading || failed ? "—" : candidates.filter(a => a.zoo === zoo).length}
                 </span>
               </div>
-              <h3 className="font-semibold text-sm leading-tight">{i18n.t("alphaZoo.zooCardTitle." + z.id as any, { defaultValue: z.title })}</h3>
+              <h3 className="font-semibold text-sm leading-tight">{i18n.t(`alphaZoo.zooCardTitle.${zoo}`)}</h3>
               <p className="text-xs text-muted-foreground line-clamp-3">
-                {i18n.t("alphaZoo.zooCardDesc." + z.id as any, { defaultValue: z.description })}
+                {i18n.t(`alphaZoo.zooCardDesc.${zoo}`)}
               </p>
             </button>
           );
@@ -299,7 +208,7 @@ function BrowseView() {
       </div>
 
       {/* Filter bar */}
-      <div className="flex flex-col md:flex-row md:items-end gap-3 border rounded-xl p-4 bg-card">
+      <div className="flex flex-col md:flex-row md:items-end gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm">
         <div className="flex-1 min-w-0">
           <label htmlFor="alpha-search" className="text-xs text-muted-foreground block mb-1">
             {i18n.t("alphaZoo.search")}
@@ -312,12 +221,9 @@ function BrowseView() {
             <input
               id="alpha-search"
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setVisibleCount(PAGE_SIZE);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder={i18n.t("alphaZoo.searchPlaceholder")}
-              className="w-full pl-9 pr-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
           </div>
         </div>
@@ -327,12 +233,12 @@ function BrowseView() {
             id="alpha-zoo-filter"
             value={zooFilter}
             onChange={(e) => setZooFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
           >
             <option value="">{i18n.t("alphaZoo.allZoos")}</option>
-            {ZOO_CARDS.map((z) => (
-              <option key={z.id} value={z.id}>
-                {i18n.t("alphaZoo.zooCardTitle." + z.id as any, { defaultValue: z.title })}
+            {ZOO_CARDS.map((zoo) => (
+              <option key={zoo} value={zoo}>
+                {i18n.t(`alphaZoo.zooCardTitle.${zoo}`)}
               </option>
             ))}
           </select>
@@ -345,7 +251,7 @@ function BrowseView() {
             id="alpha-theme-filter"
             value={themeFilter}
             onChange={(e) => setThemeFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
           >
             <option value="">{i18n.t("alphaZoo.allThemes")}</option>
             {themeOptions.map((tname) => (
@@ -363,62 +269,69 @@ function BrowseView() {
             id="alpha-universe-filter"
             value={universeFilter}
             onChange={(e) => setUniverseFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
           >
             <option value="">{i18n.t("alphaZoo.allUniverses")}</option>
             {FILTER_UNIVERSE_OPTIONS.map((u) => (
               <option key={u.value} value={u.value}>
-                {i18n.t("alphaZoo.universeOption." + u.value as any, { defaultValue: u.label })}
+                {i18n.t("alphaZoo.universeOption." + u.value as any)}
               </option>
             ))}
           </select>
         </div>
         <Link
           to={compareHref}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium hover:bg-muted hover:text-foreground transition"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-border/60 text-sm font-medium hover:bg-muted/60 hover:text-foreground transition"
           title={i18n.t("alphaZoo.compareTooltip")}
         >
           <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.compare")}
           {selected.size >= 2 ? ` (${selected.size})` : ""}
         </Link>
         <Link
-          to="/alpha-zoo/bench"
+          to={selected.size === 1 ? `/alpha-zoo/bench?alpha_id=${encodeURIComponent([...selected][0])}&zoo=${encodeURIComponent(selectedAlpha?.zoo ?? "alpha101")}&universe=${selectedBenchUniverse}` : selected.size > 1 ? compareHref : "/alpha-zoo/bench"}
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition"
         >
-          <Play className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.runBenchmark")}
+          <Play className="h-3.5 w-3.5" aria-hidden="true" /> {selected.size ? i18n.t("analysis.evaluateSelected", { count: selected.size }) : i18n.t("alphaZoo.runBenchmark")}
         </Link>
       </div>
 
+      {selected.size > 0 && <AlphaStrategyBuilder ids={draft.selected} />}
+      <p className="text-sm text-muted-foreground">{i18n.t("analysis.factorSelectionHint")}</p>
       {/* Table */}
       {/* TODO(v0.2): switch to react-window if alpha count exceeds 5000 */}
-      <div className="border rounded-xl overflow-hidden">
+      <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" aria-label={i18n.t("alphaZoo.alphaCatalogue")}>
             <caption className="sr-only">{i18n.t("alphaZoo.alphaCatalogue")}</caption>
             <thead>
-              <tr className="border-b bg-muted/40">
+              <tr className="border-b bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground [&_th]:font-medium">
                 <th className="w-10 px-3 py-2.5">
                   <span className="sr-only">{i18n.t("alphaZoo.selectForCompare")}</span>
                 </th>
-                <th className="text-left px-4 py-2.5 text-muted-foreground">
+                <th className="text-left px-4 py-2.5">
                   {i18n.t("alphaZoo.id")}
                 </th>
-                <th className="text-left px-4 py-2.5 text-muted-foreground">
+                <th className="text-left px-4 py-2.5">
                   {i18n.t("alphaZoo.zoo")}
                 </th>
-                <th className="text-left px-4 py-2.5 text-muted-foreground">
+                <th className="text-left px-4 py-2.5">
                   {i18n.t("alphaZoo.theme")}
                 </th>
-                <th className="text-left px-4 py-2.5 text-muted-foreground hidden md:table-cell">
+                <th className="text-left px-4 py-2.5 hidden md:table-cell">
                   {i18n.t("alphaZoo.universe")}
                 </th>
-                <th className="text-right px-4 py-2.5 text-muted-foreground" title={i18n.t("alphaZoo.predictiveHalfLifeTitle")}>
+                <th className="text-right px-4 py-2.5" title={i18n.t("alphaZoo.predictiveHalfLifeTitle")}>
                   {i18n.t("alphaZoo.decayDays")}
                 </th>
               </tr>
             </thead>
             <tbody>
-              {loading ? (
+              {failed ? (
+                <tr><td colSpan={6} className="px-4 py-8 text-center">
+                  <span role="alert">{i18n.t("alphaZoo.failedToLoadAlphas")}</span>{" "}
+                  <button type="button" className="underline" onClick={() => setFailed(false)}>{i18n.t("runtime.retry")}</button>
+                </td></tr>
+              ) : loading ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden="true" />
@@ -429,6 +342,11 @@ function BrowseView() {
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     {i18n.t("alphaZoo.noAlphasMatch")}
+                    {(zooFilter || themeFilter || universeFilter || search) && (
+                      <button type="button" className="ms-2 underline" onClick={() => setDraft(d => ({
+                        ...d, search: "", themeFilter: "", universeFilter: "", zooFilter: "", visibleCount: PAGE_SIZE,
+                      }))}>{i18n.t("reports.clearFilters")}</button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -436,8 +354,8 @@ function BrowseView() {
                   <tr
                     key={`${a.zoo}:${a.id}`}
                     className={cn(
-                      "border-b last:border-0 hover:bg-muted/20",
-                      selected.has(a.id) && "bg-primary/5",
+                      "border-b last:border-0 hover:bg-muted/40",
+                      selected.has(a.id) && "bg-primary/10",
                     )}
                   >
                     <td className="px-3 py-2">
@@ -486,7 +404,7 @@ function BrowseView() {
             <button
               type="button"
               onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-              className="px-3 py-1 rounded-md border hover:bg-muted hover:text-foreground transition"
+              className="px-3 py-1 rounded-md border border-border/60 hover:bg-muted/60 hover:text-foreground transition"
             >
               {i18n.t("alphaZoo.loadMore")}
             </button>
@@ -508,6 +426,7 @@ function DetailView({ alphaId }: DetailProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const readiness = useReadiness();
 
   useEffect(() => {
     let alive = true;
@@ -545,7 +464,7 @@ function DetailView({ alphaId }: DetailProps) {
         <Link to="/alpha-zoo" className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.backToAlphaZoo")}
         </Link>
-        <div className="border rounded-xl p-6 bg-card">
+        <div className="rounded-xl border border-border/60 bg-card p-5 shadow-sm">
           <h2 className="font-semibold text-sm mb-1 flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" /> {i18n.t("alphaZoo.couldNotLoad")}
           </h2>
@@ -560,18 +479,17 @@ function DetailView({ alphaId }: DetailProps) {
   const formulaLatex = (meta["formula_latex"] as string | undefined) || "";
   const nickname = (meta["nickname"] as string | undefined) || "";
   // An alpha's metadata universes (equity_us, equity_kr, ...) are not bench
-  // universes; only the three names with panel loaders are. Translate, and drop
-  // the prefill when the alpha's markets have no benchmark panel (Korea, India)
-  // rather than handing BenchView a value its selector cannot hold.
-  const benchUniverse = (((meta["universe"] as string[] | undefined) || [])
-    .map((u) => BENCH_UNIVERSE_FOR_METADATA[u])
-    .find(Boolean)) || "";
+  // universes: readiness names the market each benchmark represents. Drop the
+  // prefill when no benchmark covers the alpha's markets (e.g. Korea), or
+  // until readiness arrives, rather than handing BenchView a value its
+  // selector cannot hold.
+  const benchUniverse = benchUniverseForMarkets(readiness, (meta["universe"] as string[] | undefined) || []);
 
   // Keep period in sync with the BenchView form default so the prefilled
   // form values match what users see if they click "Run bench" from here.
   const benchHref = benchUniverse
-    ? `/alpha-zoo/bench?zoo=${encodeURIComponent(a.zoo)}&universe=${encodeURIComponent(benchUniverse)}&period=2020-2025`
-    : `/alpha-zoo/bench?zoo=${encodeURIComponent(a.zoo)}&period=2020-2025`;
+    ? `/alpha-zoo/bench?zoo=${encodeURIComponent(a.zoo)}&universe=${encodeURIComponent(benchUniverse)}&period=2020-2025&alpha_id=${encodeURIComponent(a.id)}`
+    : `/alpha-zoo/bench?zoo=${encodeURIComponent(a.zoo)}&period=2020-2025&alpha_id=${encodeURIComponent(a.id)}`;
 
   return (
     <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6">
@@ -587,14 +505,14 @@ function DetailView({ alphaId }: DetailProps) {
           onClick={() => navigate(benchHref)}
           className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition"
         >
-          <Play className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.runBenchmark")}
+          <Play className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("analysis.evaluateFactor")}
         </button>
       </div>
 
       {/* Title */}
       <div className="space-y-1">
         <div className="flex items-center gap-2 flex-wrap">
-          <h1 className="font-mono text-xl md:text-2xl font-bold tracking-tight">
+          <h1 className="font-mono text-2xl font-semibold tracking-tight">
             {a.id}
           </h1>
           <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
@@ -608,16 +526,16 @@ function DetailView({ alphaId }: DetailProps) {
 
       {/* Formula */}
       <section className="space-y-2">
-        <h2 className="text-sm font-medium text-muted-foreground">{i18n.t("alphaZoo.formula")}</h2>
-        <pre className="border rounded-xl bg-muted/30 p-4 overflow-x-auto text-xs leading-relaxed">
+        <h2 className="text-sm font-semibold text-muted-foreground">{i18n.t("alphaZoo.formula")}</h2>
+        <pre className="overflow-x-auto rounded-xl border border-border/60 bg-muted/40 p-4 text-xs leading-relaxed shadow-sm">
           <code>{formulaLatex || i18n.t("alphaZoo.noFormula")}</code>
         </pre>
       </section>
 
       {/* Metadata */}
       <section className="space-y-2">
-        <h2 className="text-sm font-medium text-muted-foreground">{i18n.t("alphaZoo.metadata")}</h2>
-        <div className="border rounded-xl overflow-hidden">
+        <h2 className="text-sm font-semibold text-muted-foreground">{i18n.t("alphaZoo.metadata")}</h2>
+        <div className="overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm">
           <table className="w-full text-sm">
             <tbody>
               <MetaRow
@@ -653,12 +571,12 @@ function DetailView({ alphaId }: DetailProps) {
 
       {/* Source code */}
       <section className="space-y-2">
-        <h2 className="text-sm font-medium text-muted-foreground">{i18n.t("alphaZoo.sourceCode")}</h2>
-        <details className="border rounded-xl bg-card group">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium hover:bg-muted/40 select-none">
+        <h2 className="text-sm font-semibold text-muted-foreground">{i18n.t("alphaZoo.sourceCode")}</h2>
+        <details className="group rounded-xl border border-border/60 bg-card shadow-sm">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold hover:bg-muted/40 select-none">
             {i18n.t("alphaZoo.viewSource", { lines: (detail.source_code || "").split("\n").length })}
           </summary>
-          <pre className="border-t bg-muted/30 p-4 overflow-x-auto text-xs leading-relaxed">
+          <pre className="border-t border-border/60 bg-muted/40 p-4 overflow-x-auto text-xs leading-relaxed">
             <code>{detail.source_code || i18n.t("alphaZoo.noSource")}</code>
           </pre>
         </details>
@@ -669,7 +587,7 @@ function DetailView({ alphaId }: DetailProps) {
 
 function MetaRow({ label, value, last }: { label: string; value: string; last?: boolean }) {
   return (
-    <tr className={cn(!last && "border-b", "hover:bg-muted/20")}>
+    <tr className={cn(!last && "border-b", "hover:bg-muted/40")}>
       <td className="px-4 py-2 text-xs text-muted-foreground w-1/3">{label}</td>
       <td className="px-4 py-2 text-xs font-mono break-all">{value}</td>
     </tr>
@@ -679,7 +597,16 @@ function MetaRow({ label, value, last }: { label: string; value: string; last?: 
 /* ---------- Bench view ---------- */
 
 
+
+interface BenchProgress {
+  n_done: number;
+  n_total: number;
+  current_alpha_id?: string;
+  stage?: "loading_data" | "preparing_returns" | "computing";
+}
+
 function BenchView() {
+  const [locates, setLocates] = useState("");
   // Read prefill from query string (set by Detail "Run bench" button).
   const { search: locSearch } = useLocation();
   const initial = useMemo(() => {
@@ -688,46 +615,42 @@ function BenchView() {
       zoo: q.get("zoo") || "alpha101",
       universe: q.get("universe") || "csi300",
       period: q.get("period") || "2020-2025",
-      top: Number(q.get("top") || "20"),
+      top: Math.min(5, Math.max(1, Number(q.get("top") || "5"))),
+      alphaId: q.get("alpha_id") || "",
+      simulateCosts: false, capital: "", borrow: "",
     };
   }, [locSearch]);
 
-  const [zoo, setZoo] = useState(initial.zoo);
-  const [universe, setUniverse] = useState(initial.universe);
-  const [period, setPeriod] = useState(initial.period);
-  const [top, setTop] = useState<number>(initial.top);
-
-  const { jobId, progress, result, busy, start } = useAlphaJobStream<AlphaBenchResult>({
-    unreadable: "The benchmark finished but its result could not be read.",
-    streamError: i18n.t("alphaZoo.benchStreamError" as any),
-  });
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const startBench = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    setFormError(null);
-    const safeTop = Number.isFinite(top) && top > 0 ? top : 20;
-    try {
-      await start(
-        () => api.createAlphaBench({ zoo, universe, period, top: safeTop }),
-        (id) => api.alphaBenchStreamUrl(id),
-      );
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : i18n.t("alphaZoo.failedToStartBench" as any);
-      // BTC-USDT is single-asset — surface inline rather than as a toast,
-      // because the form is the action context and the message includes a
-      // concrete suggestion for the user's next step.
-      if (msg.toLowerCase().includes("single-asset")) {
-        setFormError(i18n.t("alphaZoo.singleAssetHint" as any, { message: msg }));
-      } else {
-        toast.error(msg);
+  const [draft, setDraft] = useAnalysisState(`alpha-bench:${initial.zoo}:${initial.alphaId}`, { ...initial });
+  const { zoo, universe, period, top, alphaId } = draft;
+  const setZoo = (zoo: string) => setDraft((d) => ({ ...d, zoo }));
+  const setUniverse = (universe: string) => setDraft((d) => ({ ...d, universe }));
+  const setPeriod = (period: string) => setDraft((d) => ({ ...d, period }));
+  const setTop = (top: number) => setDraft((d) => ({ ...d, top }));
+  const job = useAlphaJob<AlphaBenchResult>("bench", `${initial.zoo}:${initial.alphaId}`);
+  const { status, jobId, progress, result, formError, busy } = job;
+  const readiness = useReadiness();
+  const startBench = async (event: FormEvent) => {
+    event.preventDefault();
+    const blocked = universeSubmitError(readiness, universe);
+    if (blocked) { job.setFormError(blocked); return; }
+    let dates;
+    if (draft.simulateCosts && locates.trim()) {
+      try {
+        dates = JSON.parse(locates);
+        if (!Array.isArray(dates) || !dates.length) throw Error();
+      } catch {
+        job.setFormError(i18n.t("casebook.inputGap")); return;
       }
     }
+    const costs = draft.simulateCosts
+      ? { capital: Number(draft.capital), borrow_rate: Number(draft.borrow) / 100, ...(dates && {locates: dates}) }
+      : undefined;
+    await job.submit({ zoo, universe, period, ...(costs && { costs }), top: Number.isFinite(top) && top > 0 ? Math.min(5, top) : 5, ...(alphaId ? { alpha_id: alphaId } : {}) });
   };
 
   return (
-    <div className="p-4 md:p-8 max-w-5xl mx-auto space-y-6">
+    <div className={deskPage}>
       <Link
         to="/alpha-zoo"
         className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
@@ -739,18 +662,18 @@ function BenchView() {
         <div className="flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-wide">
           <Play className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.benchRunner")}
         </div>
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-          {i18n.t("alphaZoo.scoreZoo")}
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {alphaId ? i18n.t("analysis.evaluateFactor") : i18n.t("alphaZoo.scoreZoo")}
         </h1>
         <p className="text-sm text-muted-foreground max-w-2xl">
-          {i18n.t("alphaZoo.scoreDesc")}
+          {alphaId ? i18n.t("analysis.selectedFactor", { id: alphaId }) : i18n.t("alphaZoo.scoreDesc")}
         </p>
       </div>
 
       {/* Form */}
       <form
         onSubmit={startBench}
-        className="border rounded-xl p-4 bg-card grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+        className="grid grid-cols-1 items-end gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5"
       >
         <div>
           <label htmlFor="bench-zoo" className="text-xs text-muted-foreground block mb-1">{i18n.t("alphaZoo.zoo")}</label>
@@ -758,12 +681,12 @@ function BenchView() {
             id="bench-zoo"
             value={zoo}
             onChange={(e) => setZoo(e.target.value)}
-            disabled={busy}
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            disabled={busy || Boolean(alphaId)}
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
           >
-            {ZOO_CARDS.map((z) => (
-              <option key={z.id} value={z.id}>
-                {i18n.t("alphaZoo.zooCardTitle." + z.id as any, { defaultValue: z.title })}
+            {ZOO_CARDS.map((zoo) => (
+              <option key={zoo} value={zoo}>
+                {i18n.t(`alphaZoo.zooCardTitle.${zoo}`)}
               </option>
             ))}
           </select>
@@ -775,13 +698,9 @@ function BenchView() {
             value={universe}
             onChange={(e) => setUniverse(e.target.value)}
             disabled={busy}
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
           >
-            {UNIVERSE_OPTIONS.map((u) => (
-              <option key={u.value} value={u.value}>
-                {i18n.t("alphaZoo.universeOption." + u.value as any, { defaultValue: u.label })}
-              </option>
-            ))}
+            <UniverseOptions readiness={readiness} selected={universe} />
           </select>
         </div>
         <div>
@@ -792,16 +711,16 @@ function BenchView() {
             onChange={(e) => setPeriod(e.target.value)}
             disabled={busy}
             placeholder="2020-2025"
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
           />
         </div>
         <div>
-          <label htmlFor="bench-top" className="text-xs text-muted-foreground block mb-1">{i18n.t("alphaZoo.top")}</label>
+          <label htmlFor="bench-top" className="text-xs text-muted-foreground block mb-1">{i18n.t("analysis.resultLimit")}</label>
           <input
             id="bench-top"
             type="number"
             min={1}
-            max={500}
+            max={5}
             value={Number.isFinite(top) ? top : ""}
             onChange={(e) =>
               // Empty input → fall back to default; submit also clamps
@@ -809,7 +728,7 @@ function BenchView() {
               setTop(e.target.value === "" ? 20 : Number(e.target.value))
             }
             disabled={busy}
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -829,6 +748,30 @@ function BenchView() {
             )}
           </button>
         </div>
+        <fieldset disabled={busy} className="col-span-full flex flex-wrap items-center gap-4 border-t border-border/60 pt-3 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={draft.simulateCosts ?? false}
+              onChange={(e) => setDraft({ ...draft, simulateCosts: e.target.checked })} />
+            {i18n.t("alphaZoo.simulateCosts")}
+          </label>
+          {draft.simulateCosts && (
+            <>
+              <label className="flex flex-wrap items-center gap-2">{i18n.t("alphaZoo.costCapital")}
+                <input type="number" required min="0.01" step="any" value={draft.capital ?? ""}
+                  className="w-36 rounded-lg border border-border bg-background px-2 py-1"
+                  onChange={(e) => setDraft({ ...draft, capital: e.target.value })} />
+              </label>
+              <label className="flex flex-wrap items-center gap-2">{i18n.t("alphaZoo.costBorrow")}
+                <input type="number" required min="0" step="any" value={draft.borrow ?? ""}
+                  className="w-24 rounded-lg border border-border bg-background px-2 py-1"
+                  onChange={(e) => setDraft({ ...draft, borrow: e.target.value })} />
+              </label>
+              <label className="flex flex-wrap items-center gap-2">{i18n.t("portfolioReview.borrow")}
+                <input type="file" accept=".json" onChange={async e=>{const file=e.target.files?.[0];setLocates(file?await file.text():"")}} />
+              </label>
+            </>
+          )}
+        </fieldset>
         {formError && (
           <p
             className="sm:col-span-2 lg:col-span-5 text-xs text-red-600 dark:text-red-400"
@@ -839,10 +782,16 @@ function BenchView() {
         )}
       </form>
 
+      {zoo === "fundamental" && <p className="text-sm text-muted-foreground">{i18n.t("analysis.fundamentalsRequirement")}</p>}
+      <ReadinessPanel readiness={readiness} universe={universe} count={alphaId ? 1 : readiness.data?.zoo_counts[zoo]} />
+      {status === "disconnected" && <button type="button" onClick={job.reconnect} className="text-primary underline">{i18n.t("analysis.resumeJob")}</button>}
       {/* Progress */}
-      {busy && <ProgressPanel jobId={jobId} progress={progress} />}
+      {(status === "submitting" || status === "streaming" || status === "disconnected") && (
+        <ProgressPanel jobId={jobId} progress={progress} />
+      )}
 
       {/* Result */}
+      {result && job.request && <p className="text-sm text-muted-foreground">{i18n.t("alphaZoo.universe")}: {i18n.t("alphaZoo.universeOption." + job.request.universe, { defaultValue: job.request.universe })} · {i18n.t("alphaZoo.period")}: {job.request.period}</p>}
       {result && <ResultPanel result={result} />}
     </div>
   );
@@ -853,13 +802,13 @@ function ProgressPanel({
   progress,
 }: {
   jobId: string | null;
-  progress: AlphaJobProgress | null;
+  progress: BenchProgress | null;
 }) {
   const pct = progress && progress.n_total > 0
     ? Math.min(100, Math.round((progress.n_done / progress.n_total) * 100))
     : 0;
   return (
-    <div className="border rounded-xl p-4 bg-card space-y-3">
+    <div className="space-y-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -879,6 +828,8 @@ function ProgressPanel({
           style={{ width: `${pct}%` }}
         />
       </div>
+      <p className="text-sm text-muted-foreground">{i18n.t(`analysis.stage_${progress?.stage ?? (progress?.n_done ? "computing" : "loading_data")}`)}</p>
+      <p className="text-xs text-muted-foreground">{i18n.t("analysis.backgroundJob")}</p>
       {progress?.current_alpha_id && (
         <p className="text-xs text-muted-foreground font-mono truncate">
           {i18n.t("alphaZoo.computing", { id: progress.current_alpha_id })}
@@ -889,19 +840,17 @@ function ProgressPanel({
 }
 
 function ResultPanel({ result }: { result: AlphaBenchResult }) {
-  const dark = useThemeDark();
+  const replay = result.meta?.cost_replay;
   const chartRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!chartRef.current) return;
+  useChartLifecycle(chartRef, () => {
     const theme = getChartTheme();
-    const chart = initEChart(chartRef.current);
     const themes = Object.keys(result.by_theme || {}).sort();
     const aliveSeries = themes.map((k) => result.by_theme[k].alive);
     const reversedSeries = themes.map((k) => result.by_theme[k].reversed);
     const deadSeries = themes.map((k) => result.by_theme[k].dead);
 
-    chart.setOption({
+    return {
       backgroundColor: "transparent",
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
       legend: {
@@ -927,46 +876,49 @@ function ResultPanel({ result }: { result: AlphaBenchResult }) {
         { name: i18n.t("alphaZoo.reversed"), type: "bar", stack: "n", data: reversedSeries, itemStyle: { color: theme.warningColor } },
         { name: i18n.t("alphaZoo.dead"), type: "bar", stack: "n", data: deadSeries, itemStyle: { color: theme.downColor } },
       ],
-    });
-
-    let resizeFrame: number | null = null;
-    const ro = new ResizeObserver(() => {
-      if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
-      resizeFrame = requestAnimationFrame(() => {
-        resizeFrame = null;
-        chart.resize();
-      });
-    });
-    ro.observe(chartRef.current);
-    return () => {
-      ro.disconnect();
-      if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
-      chart.dispose();
     };
-  }, [result, dark]);
+  }, [result]);
 
   const totals = [
     { label: i18n.t("alphaZoo.alive"), value: result.alive, icon: CheckCircle2, tone: "text-green-600 dark:text-green-400" },
-    { label: i18n.t("alphaZoo.reversed"), value: result.reversed, icon: AlertTriangle, tone: "text-amber-600 dark:text-amber-400" },
+    { label: i18n.t("alphaZoo.reversed"), value: result.reversed, icon: AlertTriangle, tone: "text-warning" },
     { label: i18n.t("alphaZoo.dead"), value: result.dead, icon: XCircle, tone: "text-red-600 dark:text-red-400" },
     { label: i18n.t("alphaZoo.skipped"), value: result.skipped ?? 0, icon: Loader2, tone: "text-muted-foreground" },
   ];
 
   return (
     <div className="space-y-4">
+      <FactorDataNotice meta={result.meta} />
+      {result.n_alphas_tested === 0 && <p role="alert" className="text-warning">{i18n.t("analysis.noEvaluableFactors")}</p>}
       {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {totals.map(({ label, value, icon: Icon, tone }) => (
-          <div key={label} className="border rounded-xl p-4 bg-card flex items-center gap-3">
+          <div key={label} className="flex items-center gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm">
             <Icon className={cn("h-5 w-5 shrink-0", tone)} aria-hidden="true" />
             <div>
               <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="text-xl font-bold tabular-nums">{value}</p>
+              <p className="font-mono text-xl font-semibold tabular-nums">{value}</p>
             </div>
           </div>
         ))}
       </div>
 
+      {replay && (
+        <section className="rounded-xl border border-border/60 bg-card p-4 text-sm">
+          <h3 className="font-medium">{i18n.t("alphaZoo.costReplay")} · {replay.alpha_id}</h3>
+          <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+            {[
+              [i18n.t("alphaZoo.costGross"), (100 * replay.gross_return).toFixed(2) + "%"],
+              [i18n.t("alphaZoo.costNet"), (100 * replay.net_return).toFixed(2) + "%"],
+              [i18n.t("alphaZoo.costCapped"), replay.capped_orders],
+            ].map(([label, value]) => (
+              <div key={label}><dt className="text-muted-foreground">{label}</dt>
+                <dd className="font-mono tabular-nums">{value}</dd></div>
+            ))}
+          </dl>
+          {replay.locates && <Ledger rows={replay.locates} columns="day symbol requested available recalled quantity rate fee reason"/>}
+        </section>
+      )}
       {/* Top tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <TopTable title={i18n.t("alphaZoo.topByIr")} rows={result.top5_by_ir || []} />
@@ -975,8 +927,8 @@ function ResultPanel({ result }: { result: AlphaBenchResult }) {
 
       {/* By-theme breakdown */}
       {result.by_theme && Object.keys(result.by_theme).length > 0 && (
-        <div className="border rounded-xl p-4 bg-card">
-          <h3 className="text-sm font-medium text-muted-foreground mb-2">
+        <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
+          <h3 className="text-sm font-semibold text-muted-foreground mb-2">
             {i18n.t("alphaZoo.byTheme")}
           </h3>
           <div ref={chartRef} style={{ height: 240 }} />
@@ -988,48 +940,50 @@ function ResultPanel({ result }: { result: AlphaBenchResult }) {
 
 function TopTable({ title, rows }: { title: string; rows: AlphaBenchTopRow[] }) {
   return (
-    <div className="border rounded-xl overflow-hidden bg-card">
-      <div className="px-4 py-2.5 border-b bg-muted/40">
-        <h3 className="text-sm font-medium">{title}</h3>
+    <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+      <div className="px-4 py-2.5 border-b border-border/60 bg-muted/40">
+        <h3 className="text-sm font-semibold text-muted-foreground">{title}</h3>
       </div>
       {rows.length === 0 ? (
         <div className="px-4 py-6 text-xs text-muted-foreground text-center">
           {i18n.t("alphaZoo.noRows")}
         </div>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b">
-              <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium">{i18n.t("alphaZoo.id")}</th>
-              <th className="text-right px-4 py-2 text-xs text-muted-foreground font-medium">{i18n.t("alphaZoo.meanIc")}</th>
-              <th className="text-right px-4 py-2 text-xs text-muted-foreground font-medium">{i18n.t("alphaZoo.ir")}</th>
-              <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium">{i18n.t("alphaZoo.theme")}</th>
-              <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium">{i18n.t("alphaZoo.category")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className="border-b last:border-0 hover:bg-muted/20">
-                <td className="px-4 py-2">
-                  <Link
-                    to={`/alpha-zoo/${encodeURIComponent(r.id)}`}
-                    className="text-primary hover:underline font-mono text-xs"
-                  >
-                    {r.id}
-                  </Link>
-                </td>
-                <td className="px-4 py-2 text-right font-mono tabular-nums text-xs">{fmtFinite(r.ic_mean)}</td>
-                <td className="px-4 py-2 text-right font-mono tabular-nums text-xs">{fmtFinite(r.ir)}</td>
-                <td className="px-4 py-2 text-xs text-muted-foreground">
-                  {(r.theme || []).map((t) => i18n.t("alphaZoo.themes." + t, { defaultValue: t })).join(", ") || "—"}
-                </td>
-                <td className="px-4 py-2 text-xs">
-                  <CategoryBadge category={r.category} />
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground [&_th]:font-medium">
+                <th className="text-left px-4 py-2 font-medium">{i18n.t("alphaZoo.id")}</th>
+                <th className="text-right px-4 py-2 font-medium">{i18n.t("alphaZoo.meanIc")}</th>
+                <th className="text-right px-4 py-2 font-medium">{i18n.t("alphaZoo.ir")}</th>
+                <th className="text-left px-4 py-2 font-medium">{i18n.t("alphaZoo.theme")}</th>
+                <th className="text-left px-4 py-2 font-medium">{i18n.t("alphaZoo.category")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="border-b last:border-0 hover:bg-muted/40">
+                  <td className="px-4 py-2">
+                    <Link
+                      to={`/alpha-zoo/${encodeURIComponent(r.id)}`}
+                      className="text-primary hover:underline font-mono text-xs"
+                    >
+                      {r.id}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-2 text-right font-mono tabular-nums text-xs">{fmtFinite(r.ic_mean)}</td>
+                  <td className="px-4 py-2 text-right font-mono tabular-nums text-xs">{fmtFinite(r.ir)}</td>
+                  <td className="px-4 py-2 text-xs text-muted-foreground">
+                    {(r.theme || []).map((t) => i18n.t("alphaZoo.themes." + t, { defaultValue: t })).join(", ") || "—"}
+                  </td>
+                  <td className="px-4 py-2 text-xs">
+                    <CategoryBadge category={r.category} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
@@ -1045,7 +999,7 @@ function CategoryBadge({ category }: { category: AlphaBenchTopRow["category"] })
     category === "alive"
       ? "bg-green-500/10 text-green-700 dark:text-green-300"
       : category === "reversed"
-        ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+        ? "bg-warning/10 text-warning"
         : "bg-red-500/10 text-red-700 dark:text-red-300";
   const label =
     category === "alive"
@@ -1063,10 +1017,10 @@ function CategoryBadge({ category }: { category: AlphaBenchTopRow["category"] })
 /* ---------- Compare view ---------- */
 
 const SORT_OPTIONS = [
-  { value: "ir", label: "IR (information ratio)" },
-  { value: "ic_mean", label: "IC mean" },
-  { value: "ic_positive_ratio", label: "IC > 0 ratio" },
-  { value: "ic_count", label: "Sample count" },
+  { value: "ir" },
+  { value: "ic_mean" },
+  { value: "ic_positive_ratio" },
+  { value: "ic_count" },
 ];
 
 /** Split a free-text id list on commas / whitespace; dedupe, preserve order. */
@@ -1086,8 +1040,7 @@ function parseAlphaIds(text: string): string[] {
 /**
  * Head-to-head comparison of a hand-picked set of alphas.
  *
- * Mirrors {@link BenchView}'s raw-EventSource lifecycle (the shared `useSSE`
- * hook drops these event types). Ids are prefilled from `?ids=a,b,c` — set by
+ * Uses the same recoverable job lifecycle as {@link BenchView}. Ids are prefilled from `?ids=a,b,c` — set by
  * the BrowseView multi-select — and remain editable as free text.
  */
 function CompareView() {
@@ -1097,39 +1050,26 @@ function CompareView() {
     return parseAlphaIds(q.get("ids") || "").join(", ");
   }, [locSearch]);
 
-  const [idsText, setIdsText] = useState(initialIds);
-  const [universe, setUniverse] = useState("csi300");
-  const [period, setPeriod] = useState("2020-2025");
-  const [sort, setSort] = useState("ir");
-
-  const { jobId, progress, result, busy, start } = useAlphaJobStream<AlphaCompareResult>({
-    unreadable: "The comparison finished but its result could not be read.",
-    streamError: i18n.t("alphaZoo.compareStreamError" as any),
-  });
-  const [formError, setFormError] = useState<string | null>(null);
-
+  const [draft, setDraft] = useAnalysisState(`alpha-compare:${initialIds}`, { idsText: initialIds, universe: "csi300", period: "2020-2025", sort: "ir" });
+  const { idsText, universe, period, sort } = draft;
+  const setIdsText = (idsText: string) => setDraft((d) => ({ ...d, idsText }));
+  const setUniverse = (universe: string) => setDraft((d) => ({ ...d, universe }));
+  const setPeriod = (period: string) => setDraft((d) => ({ ...d, period }));
+  const setSort = (sort: string) => setDraft((d) => ({ ...d, sort }));
+  const job = useAlphaJob<AlphaCompareResult>("compare", initialIds || "default");
+  const { status, jobId, progress, result, formError, busy } = job;
+  const readiness = useReadiness();
   const ids = useMemo(() => parseAlphaIds(idsText), [idsText]);
-
-  const startCompare = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    if (ids.length < 2) {
-      setFormError(i18n.t("alphaZoo.enterAtLeast2"));
-      return;
-    }
-    setFormError(null);
-    try {
-      await start(
-        () => api.createAlphaCompare({ alpha_ids: ids, universe, period, sort }),
-        (id) => api.alphaCompareStreamUrl(id),
-      );
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : i18n.t("alphaZoo.failedToStartComparison" as any));
-    }
+  const startCompare = async (event: FormEvent) => {
+    event.preventDefault();
+    if (ids.length < 2) { job.setFormError(i18n.t("alphaZoo.enterAtLeast2")); return; }
+    const blocked = universeSubmitError(readiness, universe);
+    if (blocked) { job.setFormError(blocked); return; }
+    await job.submit({ alpha_ids: ids, universe, period, sort });
   };
 
   return (
-    <div className="p-4 md:p-8 max-w-5xl mx-auto space-y-6">
+    <div className={deskPage}>
       <Link
         to="/alpha-zoo"
         className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
@@ -1141,7 +1081,7 @@ function CompareView() {
         <div className="flex items-center gap-2 text-xs text-muted-foreground uppercase tracking-wide">
           <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.headToHeadCompare")}
         </div>
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
+        <h1 className="text-2xl font-semibold tracking-tight">
           {i18n.t("alphaZoo.compareAlphas")}
         </h1>
         <p className="text-sm text-muted-foreground max-w-2xl">
@@ -1149,7 +1089,8 @@ function CompareView() {
         </p>
       </div>
 
-      <form onSubmit={startCompare} className="border rounded-xl p-4 bg-card space-y-3">
+      {universe === "sp500" && <WorkspaceBook entries={[]} factors={ids} />}
+      <form onSubmit={startCompare} className="space-y-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm">
         <div>
           <label htmlFor="compare-ids" className="text-xs text-muted-foreground block mb-1">
             {i18n.t("alphaZoo.alphaIds")}{ids.length > 0 ? ` (${ids.length} ${i18n.t("alphaZoo.selected")})` : ""}
@@ -1161,7 +1102,7 @@ function CompareView() {
             disabled={busy}
             rows={2}
             placeholder="alpha101_1, alpha101_2, gtja191_5"
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+            className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
           />
           <p className="text-[11px] text-muted-foreground mt-1">
             {i18n.t("alphaZoo.alphaIdsHint")}
@@ -1176,13 +1117,9 @@ function CompareView() {
               value={universe}
               onChange={(e) => setUniverse(e.target.value)}
               disabled={busy}
-              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
             >
-              {UNIVERSE_OPTIONS.map((u) => (
-                <option key={u.value} value={u.value}>
-                  {i18n.t("alphaZoo.universeOption." + u.value as any, { defaultValue: u.label })}
-                </option>
-              ))}
+              <UniverseOptions readiness={readiness} selected={universe} />
             </select>
           </div>
           <div>
@@ -1193,7 +1130,7 @@ function CompareView() {
               onChange={(e) => setPeriod(e.target.value)}
               disabled={busy}
               placeholder="2020-2025"
-              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
             />
           </div>
           <div>
@@ -1203,11 +1140,11 @@ function CompareView() {
               value={sort}
               onChange={(e) => setSort(e.target.value)}
               disabled={busy}
-              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              className="w-full px-3 py-2 rounded-lg border border-border/60 bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
             >
               {SORT_OPTIONS.map((s) => (
                 <option key={s.value} value={s.value}>
-                  {i18n.t("alphaZoo.sortOption." + (s.value === "ic_mean" ? "icMean" : s.value === "ic_positive_ratio" ? "icPositiveRatio" : s.value === "ic_count" ? "icCount" : s.value) as any, { defaultValue: s.label })}
+                  {i18n.t("alphaZoo.sortOption." + (s.value === "ic_mean" ? "icMean" : s.value === "ic_positive_ratio" ? "icPositiveRatio" : s.value === "ic_count" ? "icCount" : s.value) as any)}
                 </option>
               ))}
             </select>
@@ -1242,7 +1179,11 @@ function CompareView() {
         )}
       </form>
 
-      {busy && <ProgressPanel jobId={jobId} progress={progress} />}
+      <ReadinessPanel readiness={readiness} universe={universe} count={ids.length} />
+      {status === "disconnected" && <button type="button" onClick={job.reconnect} className="text-primary underline">{i18n.t("analysis.resumeJob")}</button>}
+      {(status === "submitting" || status === "streaming" || status === "disconnected") && (
+        <ProgressPanel jobId={jobId} progress={progress} />
+      )}
 
       {result && <CompareResultPanel result={result} />}
     </div>
@@ -1253,8 +1194,9 @@ function CompareResultPanel({ result }: { result: AlphaCompareResult }) {
   const deltaKey = `delta_${result.sort}_vs_best`;
   return (
     <div className="space-y-4">
+      <FactorDataNotice meta={result.meta} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+        <span className="inline-flex items-center gap-1.5 font-medium text-success">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> {i18n.t("alphaZoo.winner")}:{" "}
           <span className="font-mono">{result.winner}</span>
         </span>
@@ -1267,17 +1209,17 @@ function CompareResultPanel({ result }: { result: AlphaCompareResult }) {
           })}
         </span>
         {result.n_skipped > 0 && (
-          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+          <span className="inline-flex items-center gap-1 text-warning">
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {i18n.t("alphaZoo.skippedCount", { count: result.n_skipped })}
           </span>
         )}
       </div>
 
-      <div className="border rounded-xl overflow-hidden">
+      <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" aria-label={i18n.t("alphaZoo.alphaComparisonRanking")}>
             <thead>
-              <tr className="border-b bg-muted/40 text-muted-foreground text-xs">
+              <tr className="border-b bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground [&_th]:font-medium">
                 <th className="text-right px-3 py-2">#</th>
                 <th className="text-left px-3 py-2">{i18n.t("alphaZoo.alpha")}</th>
                 <th className="text-right px-3 py-2 hidden sm:table-cell">{i18n.t("alphaZoo.zoo")}</th>
@@ -1294,8 +1236,8 @@ function CompareResultPanel({ result }: { result: AlphaCompareResult }) {
                 <tr
                   key={`${r.zoo}:${r.id}`}
                   className={cn(
-                    "border-b last:border-0 hover:bg-muted/20",
-                    r.rank === 1 && "bg-emerald-500/5",
+                    "border-b last:border-0 hover:bg-muted/40",
+                    r.rank === 1 && "bg-success/5",
                   )}
                 >
                   <td className="px-3 py-2 text-right font-mono tabular-nums">{r.rank}</td>
@@ -1314,7 +1256,7 @@ function CompareResultPanel({ result }: { result: AlphaCompareResult }) {
                   <td className="px-3 py-2 text-right font-mono tabular-nums hidden md:table-cell">{fmtFinite(r.ic_positive_ratio, 3)}</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums hidden lg:table-cell">{r.ic_count}</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
-                    {r.rank === 1 ? "—" : fmtFinite(r[deltaKey], 4)}
+                    {r.rank === 1 ? "—" : fmtFinite(Number(r[deltaKey]), 4)}
                   </td>
                 </tr>
               ))}
@@ -1331,4 +1273,90 @@ function CompareResultPanel({ result }: { result: AlphaCompareResult }) {
       )}
     </div>
   );
+}
+
+function useReadiness() {
+  const [data, setData] = useState<AlphaReadiness | null>(null);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api.getAlphaReadiness().then((data) => { if (active) { setData(data); setError(""); } }).catch((error) => { if (active) setError(error instanceof Error ? error.message : i18n.t("analysis.failed")); });
+    return () => { active = false; };
+  }, [retry]);
+  return { data, error, retry: () => setRetry((n) => n + 1) };
+}
+
+type Readiness = ReturnType<typeof useReadiness>;
+
+// Bench and compare offer exactly the universes GET /alpha/readiness lists, in
+// its order; the backend registry is the only list. A selection the response
+// does not list (an old deep link or saved draft) stays visible but disabled.
+// Before the response arrives only the current selection is shown.
+function benchUniverseOptions(readiness: Readiness, selected: string): string[] {
+  if (!readiness.data) return [selected];
+  const offered = Object.keys(readiness.data.universes);
+  return offered.includes(selected) ? offered : [selected, ...offered];
+}
+
+// Why `universe` cannot be submitted, or null when it can. The option list and
+// both submit handlers share this one predicate, so a disabled option can never
+// be submitted. When readiness failed to load, the server's own validation decides.
+function universeSubmitError(readiness: Readiness, universe: string): string | null {
+  if (!readiness.data) return readiness.error ? null : i18n.t("analysis.checkingData");
+  const info = readiness.data.universes[universe];
+  if (!info) return i18n.t("alphaZoo.universeNotOffered", { universe });
+  return info.reason === "single_asset" ? singleAssetMessage(universe) : null;
+}
+
+// The benchmark whose panel represents the first of an alpha's markets that has
+// one, or "" when none does or readiness has not arrived.
+function benchUniverseForMarkets(readiness: Readiness, markets: string[]): string {
+  const rows = Object.entries(readiness.data?.universes ?? {});
+  for (const market of markets) {
+    const match = rows.find(([, row]) => row.metadata_tag === market);
+    if (match) return match[0];
+  }
+  return "";
+}
+
+function universeLabel(universe: string): string {
+  return i18n.t("alphaZoo.universeOption." + universe, { defaultValue: universe });
+}
+
+function singleAssetMessage(universe: string): string {
+  return i18n.t("analysis.ready_single_asset", { universe: universeLabel(universe) });
+}
+
+function UniverseOptions({ readiness, selected }: { readiness: Readiness; selected: string }) {
+  return <>
+    {benchUniverseOptions(readiness, selected).map((value) => (
+      <option key={value} value={value} disabled={readiness.data !== null && universeSubmitError(readiness, value) !== null}>
+        {universeLabel(value)}
+      </option>
+    ))}
+  </>;
+}
+
+function ReadinessPanel({ readiness, universe, count }: { readiness: Readiness; universe: string; count?: number }) {
+  const info = readiness.data?.universes[universe];
+  const message = info
+    ? info.reason === "single_asset" ? singleAssetMessage(universe) : i18n.t(`analysis.ready_${info.reason}`)
+    : readiness.data ? i18n.t("alphaZoo.universeNotOffered", { universe }) : readiness.error || i18n.t("analysis.checkingData");
+  return <div className="space-y-2 rounded-xl border bg-card p-4 text-sm" role="status">
+    <p>{i18n.t("analysis.evaluationScope", { count: count ?? "–" })}</p>
+    <p className={info?.ready ? "text-muted-foreground" : "text-warning"}>{message}</p>
+    {readiness.error && <button onClick={readiness.retry} className="text-primary underline">{i18n.t("connection.retry")}</button>}
+    {info && !info.ready && info.reason !== "single_asset" && <Link to="/settings" className="inline-block text-primary underline">{i18n.t("layout.settings")}</Link>}
+  </div>;
+}
+
+function FactorDataNotice({ meta }: { meta?: import("@/lib/api").AlphaDataMeta }) {
+  if (!meta) return null;
+  return <div className="space-y-1 rounded-lg border bg-card p-3 text-sm">
+    {meta.fetched_instruments !== undefined && <p>{i18n.t("analysis.factorCoverage", { count: meta.fetched_instruments, total: meta.requested_instruments ?? "–" })}</p>}
+    {meta.missing_instruments?.length ? <p className="text-warning">{i18n.t("analysis.missingAssets", { assets: meta.missing_instruments.join(", ") })}</p> : null}
+    {meta.survivorship_bias && <p className="text-warning">{i18n.t("analysis.survivorshipBias")}</p>}
+    {meta.degraded && <p className="text-warning">{i18n.t("analysis.degradedUniverse")}</p>}
+  </div>;
 }

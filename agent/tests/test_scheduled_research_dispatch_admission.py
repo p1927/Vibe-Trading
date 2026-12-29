@@ -192,9 +192,10 @@ def test_short_job_waiting_behind_two_running_long_jobs_goes_before_a_waiting_lo
 # ---------------------------------------------------------------------------------------
 
 
-def test_waiters_are_admitted_shortest_expected_runtime_first(tmp_path: Path) -> None:
+def test_waiters_are_admitted_shortest_expected_runtime_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Global cap 1, no type cap: order is by expected runtime, not by due time. A job with
     no history falls back to its `dispatch_timeout_ms` budget."""
+    monkeypatch.setenv("VIBE_TRADING_RESEARCH_CONCURRENCY", "10")  # the paid-run cap is not under test
     store = _store(tmp_path)
 
     def plain(job_id: str, next_run_at: int, config: dict) -> ScheduledResearchJob:

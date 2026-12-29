@@ -1,7 +1,8 @@
 ---
 name: web-reader
-description: Read web pages, articles, and document links by converting URLs into Markdown text. Use the `read_url` tool directly, without bash. Sends the full URL to the third-party Jina Reader (r.jina.ai).
+description: "Read a web page or document URL as Markdown with read_url (sent to r.jina.ai). Use when the user gives a link."
 category: tool
+tools: [read_url]
 ---
 # Web Reading
 
@@ -34,7 +35,9 @@ Returns JSON:
 
 ## Notes
 
-- Content longer than 8000 characters will be truncated, with the total length noted at the end
+- Content longer than 8000 characters is paged. Continue with the same URL, the returned `snapshot`, and `offset=next_offset`; stop when `next_offset` is null. This keeps CFO guidance and later Q&A reachable without refetching a different page version. Read the passages needed for the user's question and keep missing sections explicit.
+- `captured_at` identifies the retained capture, while `retrieved_at` is the host's current read receipt. Neither is the publisher's release time. A heading with an event date alone does not establish when the transcript was first published.
+- `source_result.sha256` references the full original retained by this authorized run for quote verification. It differs from the page `snapshot` and from an uploaded file's SHA; do not interchange them. For a saved call-guidance or call-stream original proof use that current-run source_result reference.
 - Dynamically rendered SPA pages may return only skeleton HTML
 - Chinese content is supported normally
 
@@ -46,7 +49,11 @@ Returns JSON:
   private/internal addresses — they would leave this host.
 - **Caching/staleness:** results may be a cached snapshot, not live data.
   When stale, the JSON includes `"cached": true`; pass `no_cache=true` to
-  force a fresh fetch (slower — use only when freshness matters).
+  force a fresh fetch (slower). Use `no_cache=true` only when a prior result
+  explicitly reported `"cached": true` or the task genuinely requires newer
+  data. Do **not** use it merely because context compaction removed a prior
+  payload or because that payload was restored by replay; in that case consume
+  the restored evidence and continue the analysis.
 - **Bash fallback caveat:** if a site blocks the reader (e.g. HTTP 451) a
   manual `bash + requests` fetch is possible, but it **bypasses this
   tool's URL safety guard and the Jina layer** — use sparingly and never

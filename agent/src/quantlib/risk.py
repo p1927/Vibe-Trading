@@ -39,6 +39,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import math
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
@@ -55,6 +56,7 @@ __all__ = [
     "pain_index",
     "monte_carlo_gbm",
     "analyze_mc_results",
+    "monte_carlo_summary",
     "fit_gpd_tail",
 ]
 
@@ -132,15 +134,14 @@ def _tail_index(n: int, confidence: float) -> int:
     Returns:
         The index ``ceil((1 - confidence) * n) - 1`` clamped into ``[0, n - 1]``.
 
-        This is the textbook lower quantile. The floor form ``floor((1-c)*n)``
-        agrees with it at every confidence level anyone uses -- 0.90, 0.95,
-        0.99 and friends are not exact binary fractions, so ``(1-c)*n`` is never
-        exactly an integer and the two expressions coincide. They diverge only
-        at levels like 0.5, 0.6 and 0.75, where the floor form picks the next
-        observation up and understates the loss. Being right by construction
-        rather than by floating-point accident costs nothing here.
+        Interpret the confidence's decimal spelling before subtracting. Binary
+        cancellation can otherwise move an exact rank above its integer (for
+        example ``(1 - 0.95) * 100 > 5``) and select an extra observation. No
+        rounding tolerance is applied, so nearby distinct probabilities keep
+        their own ranks.
     """
-    return int(min(max(math.ceil((1.0 - confidence) * n) - 1, 0), n - 1))
+    rank = (Decimal(1) - Decimal(str(confidence))) * n
+    return int(min(max(math.ceil(rank) - 1, 0), n - 1))
 
 
 def historical_var(
@@ -251,19 +252,8 @@ def historical_cvar(
     return float(-tail.mean() * np.sqrt(horizon))
 
 
-def drawdown_series(equity: pd.Series | np.ndarray | Sequence[float]) -> pd.Series:
-    """Compute continuous percentage drawdown from running peak as a positive loss fraction.
-
-    Args:
-        equity: Net-value / equity series, strictly positive.
-
-    Returns:
-        A pandas Series of drawdown fractions in ``[0.0, 1.0)`` where 0.0 means
-        at peak and 0.25 means 25% below the running peak.
-
-    Raises:
-        ValueError: If ``equity`` is not 1-D, has no finite observations, or contains values <= 0.
-    """
+def _clean_equity(equity: pd.Series | np.ndarray | Sequence[float]) -> pd.Series:
+    """Keep finite positive equity observations and their original index."""
     if not isinstance(equity, pd.Series):
         array = np.asarray(equity, dtype=float)
         if array.ndim > 1:
@@ -279,7 +269,24 @@ def drawdown_series(equity: pd.Series | np.ndarray | Sequence[float]) -> pd.Seri
     values = series.to_numpy()
     if (values <= 0.0).any():
         raise ValueError("equity must be strictly positive to express drawdown as a fraction")
+    return series
 
+
+def drawdown_series(equity: pd.Series | np.ndarray | Sequence[float]) -> pd.Series:
+    """Compute continuous percentage drawdown from running peak as a positive loss fraction.
+
+    Args:
+        equity: Net-value / equity series, strictly positive.
+
+    Returns:
+        A pandas Series of drawdown fractions in ``[0.0, 1.0)`` where 0.0 means
+        at peak and 0.25 means 25% below the running peak.
+
+    Raises:
+        ValueError: If ``equity`` is not 1-D, has no finite observations, or contains values <= 0.
+    """
+    series = _clean_equity(equity)
+    values = series.to_numpy()
     running_peak = np.maximum.accumulate(values)
     dd = -(values / running_peak - 1.0)  # non-negative loss fraction
     return pd.Series(dd, index=series.index, name="drawdown")
@@ -345,22 +352,8 @@ def drawdown_distribution_analysis(
     Raises:
         ValueError: If ``equity`` is not 1-D, has no finite observations, or contains values <= 0.
     """
-    if not isinstance(equity, pd.Series):
-        array = np.asarray(equity, dtype=float)
-        if array.ndim > 1:
-            raise ValueError(f"equity must be 1-D, got shape {array.shape}")
-        series = pd.Series(array)
-    else:
-        series = equity.copy()
-
-    series = series.astype(float)
-    series = series[np.isfinite(series.to_numpy())]
-    if series.empty:
-        raise ValueError("equity contains no finite observation")
+    series = _clean_equity(equity)
     values = series.to_numpy()
-    if (values <= 0.0).any():
-        raise ValueError("equity must be strictly positive to express drawdown as a fraction")
-
     n = len(values)
     running_peak = np.maximum.accumulate(values)
     dd = -(values / running_peak - 1.0)
@@ -452,7 +445,8 @@ def max_drawdown_analysis(equity: pd.Series | np.ndarray | Sequence[float]) -> d
             max_drawdown (float): Worst decline as a **positive** fraction, so
                 0.25 means the curve fell 25% below its running peak. 0.0 when
                 the curve never declines.
-            peak_date: Index label of the running peak preceding the trough.
+            peak_date: Index label of the most recent running peak preceding
+                the trough; revisiting that peak resets the underwater period.
             trough_date: Index label of the deepest point.
             recovery_date: Index label of the first observation at or above the
                 peak value, searched from the trough onward; None if the series
@@ -471,27 +465,14 @@ def max_drawdown_analysis(equity: pd.Series | np.ndarray | Sequence[float]) -> d
             observation, or any value is not strictly positive (a drawdown ratio
             is undefined at or below zero).
     """
-    if not isinstance(equity, pd.Series):
-        array = np.asarray(equity, dtype=float)
-        if array.ndim > 1:
-            # Flattening an (n, k) matrix concatenates unrelated curves into one
-            # nonsense path and reports a drawdown for it. _clean_returns
-            # already refuses this shape; refuse it here too.
-            raise ValueError(f"equity must be 1-D, got shape {array.shape}")
-        equity = pd.Series(array)
-    series = equity
-    series = series.astype(float)
-    series = series[np.isfinite(series.to_numpy())]
-    if series.empty:
-        raise ValueError("equity contains no finite observation")
+    series = _clean_equity(equity)
     values = series.to_numpy()
-    if (values <= 0.0).any():
-        raise ValueError("equity must be strictly positive to express drawdown as a fraction")
 
     running_peak = np.maximum.accumulate(values)
     drawdown = values / running_peak - 1.0  # <= 0 everywhere
     trough_pos = int(np.argmin(drawdown))
-    peak_pos = int(np.argmax(values[: trough_pos + 1]))
+    # A revisit closes the previous drawdown: start at the latest peak.
+    peak_pos = int(np.flatnonzero(values[: trough_pos + 1] == running_peak[trough_pos])[-1])
 
     # A flat/rising curve has drawdown 0 at the trough, so the trough itself
     # already satisfies "back at the peak" and recovery is instantaneous.
@@ -508,13 +489,23 @@ def max_drawdown_analysis(equity: pd.Series | np.ndarray | Sequence[float]) -> d
         "recovered": recovery_pos is not None,
         "peak_to_trough_periods": trough_pos - peak_pos,
         "trough_to_recovery_periods": None if recovery_pos is None else recovery_pos - trough_pos,
-        "underwater_days": int((index[trough_pos] - index[peak_pos]).days) if is_dated else None,
+        "underwater_days": _civil_days(index[trough_pos], index[peak_pos]) if is_dated else None,
         "recovery_days": (
-            int((index[recovery_pos] - index[trough_pos]).days)
+            _civil_days(index[recovery_pos], index[trough_pos])
             if is_dated and recovery_pos is not None
             else None
         ),
     }
+
+
+def _civil_days(later, earlier) -> int:
+    """Whole calendar days from ``earlier`` to ``later``.
+
+    ``Timedelta.days`` counts 24-hour blocks. Across a spring-forward, midnight
+    to the next midnight is 23 hours and that count is 0, so a drawdown that
+    lasted the whole civil day was reported as underwater for none.
+    """
+    return (pd.Timestamp(later).date() - pd.Timestamp(earlier).date()).days
 
 
 def monte_carlo_gbm(
@@ -618,6 +609,51 @@ def analyze_mc_results(paths: np.ndarray, confidence: float = 0.95) -> dict:
     }
 
 
+def monte_carlo_summary(
+    s0: float,
+    mu: float,
+    sigma: float,
+    n_steps: int = TRADING_DAYS_PER_YEAR,
+    n_paths: int = 10_000,
+    *,
+    seed: int,
+    steps_per_year: int = TRADING_DAYS_PER_YEAR,
+    confidence: float = 0.95,
+) -> dict:
+    """Simulate GBM and return risk statistics without transferring the path matrix.
+
+    Args:
+        s0: Initial price, strictly positive.
+        mu: Assumed annual arithmetic-return drift, not an observed forecast.
+        sigma: Annualized volatility.
+        n_steps: Number of simulated time steps.
+        n_paths: Number of paths; use at least 10,000 for tail estimates.
+        seed: Required random seed for reproducibility.
+        steps_per_year: Annualization basis of the simulation steps.
+        confidence: Confidence level for terminal-return VaR and CVaR.
+
+    Returns:
+        Model assumptions, simulation dimensions and terminal-return statistics.
+        Returns and loss magnitudes follow analyze_mc_results' sign convention.
+
+    Raises:
+        ValueError: If simulation parameters or confidence are invalid.
+    """
+    _validate_confidence(confidence)
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an explicit integer for reproducibility")
+    paths = monte_carlo_gbm(
+        s0, mu, sigma, n_steps, n_paths, seed=seed, steps_per_year=steps_per_year,
+    )
+    return {
+        "method": "geometric_brownian_motion",
+        "s0": s0, "mu": mu, "sigma": sigma,
+        "n_steps": n_steps, "n_paths": n_paths, "seed": seed,
+        "steps_per_year": steps_per_year, "confidence": confidence,
+        "statistics": analyze_mc_results(paths, confidence),
+    }
+
+
 def fit_gpd_tail(
     returns: pd.Series | np.ndarray | Sequence[float],
     threshold_pct: float = 5.0,
@@ -652,7 +688,12 @@ def fit_gpd_tail(
                 ``|1 + xi| / sqrt(n_exceedances)``. Only valid for ``xi > -0.5``;
                 below that the GPD likelihood is non-regular and the figure is
                 indicative at best.
-            scale_sigma (float): GPD scale, in units of loss magnitude.
+            scale_sigma (float): GPD scale in return fractions; not mean excess.
+            sample_mean_excess (float): Mean of the observed threshold exceedances.
+            fitted_mean_excess (float): Fitted GPD mean, sigma / (1 - xi) for
+                xi < 1; infinity otherwise. Distinct from both scale and sample mean.
+            n_observations (int): Number of finite input returns.
+            units (dict): Explicit units for threshold, scale and excess means.
             tail_type (str): ``"fat"`` when ``shape_xi`` clears
                 ``GPD_SHAPE_SIGNIFICANCE_SIGMAS * shape_stderr``, ``"bounded"``
                 when it clears it on the negative side, otherwise
@@ -698,5 +739,14 @@ def fit_gpd_tail(
         "shape_xi": float(shape),
         "shape_stderr": shape_stderr,
         "scale_sigma": float(scale),
+        "sample_mean_excess": float(exceedances.mean()),
+        "fitted_mean_excess": float(scale / (1.0 - shape)) if shape < 1.0 else math.inf,
+        "n_observations": int(values.size),
+        "units": {
+            "threshold": "signed_return_fraction",
+            "scale_sigma": "excess_loss_fraction (GPD scale, not mean)",
+            "sample_mean_excess": "excess_loss_fraction (sample mean)",
+            "fitted_mean_excess": "excess_loss_fraction (fitted distribution mean)",
+        },
         "tail_type": tail_type,
     }

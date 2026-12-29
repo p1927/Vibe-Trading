@@ -24,16 +24,20 @@ or a transient HTTP error is reported inside the envelope.
 
 from __future__ import annotations
 
-import json
+
 import logging
+from datetime import date, timedelta
 from typing import Any
 
-from backtest.loaders import sec_frames
-from backtest.loaders import yahoo_client
-from backtest.loaders.eastmoney_client import get_json, resolve_secid
+from backtest.loaders import sec_frames, yahoo_client
+from backtest.loaders.eastmoney_client import datacenter_rejection, get_json, resolve_secid
 from backtest.loaders.sec_edgar_client import cik_for, get_company_facts
+from src.tools.tool_errors import tool_error as _error
 from src.agent.tools import BaseTool
+from src.data_gateway.reads import public_data_read
 from src.tools._result_paging import fit_records
+from src.utils.numeric import optional_float as _to_number
+from src.utils.json_values import dump_market_result
 
 logger = logging.getLogger(__name__)
 
@@ -110,18 +114,6 @@ _VALID_PERIODS = ("annual", "quarter")
 # Defensive caps so a payload can never blow up the LLM context.
 _MAX_PERIODS = 40
 _MAX_FIELDS_PER_PERIOD = 200
-
-
-def _error(message: str) -> str:
-    """Build the failure envelope as a JSON string.
-
-    Args:
-        message: Human-readable error description.
-
-    Returns:
-        A ``{"ok": false, "error": ...}`` JSON string.
-    """
-    return json.dumps({"ok": False, "error": message}, ensure_ascii=False)
 
 
 def _truncate_period(record: dict[str, Any]) -> dict[str, Any]:
@@ -298,6 +290,10 @@ def _fetch_eastmoney_statement(
         logger.warning("eastmoney statement fetch failed for %s: %s", code, exc)
         return {"error": str(exc)}
 
+    rejection = datacenter_rejection(payload)
+    if rejection is not None:
+        # A stale report or column reads as a rejection, not as no filings (#1502).
+        return {"error": f"eastmoney rejected the request: {rejection}"}
     periods = _filter_by_period(_parse_eastmoney_periods(payload), period)
     return {"periods": _cap_periods(periods)}
 
@@ -392,24 +388,78 @@ def _fetch_yahoo_statement(
     return {"periods": _cap_periods(periods)}
 
 
-def _to_number(value: Any) -> float | None:
-    """Coerce a numeric provider cell to float, preserving missing values."""
-    if value in (None, "", "-"):
+# CVM statement codes per requested statement, consolidated first. CVM files
+# carry no ratio/indicator block, so "indicators" always comes from Yahoo.
+_CVM_STATEMENTS: dict[str, tuple[str, ...]] = {
+    "balance": ("BPA", "BPP"),
+    "income": ("DRE",),
+    "cashflow": ("DFC_MI", "DFC_MD"),
+}
+
+
+def _fetch_cvm_statement(code: str, *, statement: str, period: str) -> dict[str, Any] | None:
+    """Read a B3 company's filed statement from the local CVM store.
+
+    The store is filled by ``python -m src.br_data sync`` (DFP annual, ITR
+    quarterly). Consolidated statements are preferred; parent-only (``_ind``)
+    ones are used when a company files no consolidated set.
+
+    Args:
+        code: B3 symbol, e.g. ``"PETR4.SA"``.
+        statement: ``balance``, ``income`` or ``cashflow``.
+        period: ``"annual"`` (DFP) or ``"quarter"`` (ITR).
+
+    Returns:
+        ``{"periods": [...]}`` newest first, each period a flat
+        ``{"period_end", "period_start", "<account> <description>": value}``
+        record in BRL, or ``None`` when the store, the ticker or the rows are
+        missing, so the caller can fall back to Yahoo.
+    """
+    statements = _CVM_STATEMENTS.get(statement)
+    if not statements:
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        from src.br_data.store import connect
+
+        ticker = code.rpartition(".")[0].strip().upper()
+        doc = "DFP" if period == "annual" else "ITR"
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT cnpj FROM cvm_company_tickers WHERE ticker = ?", (ticker,)
+            ).fetchone()
+            if row is None:
+                return None
+            rows: list[Any] = []
+            for suffix in ("", "_ind"):
+                names = [name + suffix for name in statements]
+                marks = ",".join("?" for _ in names)
+                rows = conn.execute(
+                    "SELECT period_end, period_start, account, description, value "
+                    f"FROM cvm_statements WHERE cnpj = ? AND doc = ? AND statement IN ({marks}) "
+                    "ORDER BY period_end DESC, period_start, account",
+                    (row["cnpj"], doc, *names),
+                ).fetchall()
+                if rows:
+                    break
+    except Exception as exc:  # noqa: BLE001 - missing store or schema: fall back to Yahoo
+        logger.info("cvm statement unavailable for %s: %s", code, exc)
         return None
-
-
-def _pick_sec_unit(units: dict[str, Any]) -> tuple[str, list[Any]]:
-    """Pick the SEC XBRL unit bucket with the most reported rows."""
-    best_key = ""
-    best_rows: list[Any] = []
-    for key, rows in units.items():
-        if isinstance(rows, list) and len(rows) >= len(best_rows):
-            best_key, best_rows = str(key), rows
-    return best_key, best_rows
+    if not rows:
+        return None
+    periods: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in rows:
+        key = (r["period_end"], r["period_start"])
+        record = periods.setdefault(
+            key, {"period_end": r["period_end"], "period_start": r["period_start"] or None}
+        )
+        record[f"{r['account']} {r['description'] or ''}".strip()] = r["value"]
+    ordered = sorted(
+        periods.values(),
+        key=lambda rec: (rec["period_end"], rec["period_start"] or ""),
+        reverse=True,
+    )
+    return {"periods": _cap_periods(ordered), "point_in_time": False,
+            "basis": "latest stored CVM revisions"}
 
 
 def _sec_instant_matches(row: dict[str, Any], period: str) -> bool:
@@ -487,6 +537,24 @@ def _record_sec_fact(
         record["_units"][concept_name] = unit_key
 
 
+def _is_additive_unit(unit: Any) -> bool:
+    """Whether a fact in ``unit`` sums across quarters to the full year.
+
+    Currency flows do. A weighted-average share count (``shares``) is an
+    average over its own period, and a per-share figure (``USD/shares``) is a
+    ratio; quarterly EPS need not sum to the annual EPS. Subtracting three
+    quarters from the year is meaningless for both, so they are not derived.
+
+    Args:
+        unit: SEC XBRL unit bucket; currency flows use three-letter codes.
+
+    Returns:
+        Whether the unit has the currency-code shape, excluding dimensionless,
+        share-count, per-share and unknown compound units.
+    """
+    return sec_frames.is_currency_unit(unit)
+
+
 def _synthesize_fiscal_q4(
     frames: dict[tuple[Any, Any], dict[str, Any]],
     annual_frames: dict[tuple[Any, Any], dict[str, Any]],
@@ -498,7 +566,8 @@ def _synthesize_fiscal_q4(
     derived as ``FY - (Q1 + Q2 + Q3)``, the same way
     :mod:`backtest.loaders.fundamentals_loader` derives it for the PIT panel,
     and marked ``DERIVED`` so a computed figure is never mistaken for a filed
-    one.
+    one. The quarter starts the day after Q3 ends, and ``LAST_FILED`` is the
+    newest filing among the operand values actually used.
 
     Args:
         frames: True-quarter period records; synthesized rows are added here.
@@ -525,13 +594,27 @@ def _synthesize_fiscal_q4(
         values = {
             concept: annual[concept] - sum(quarter[concept] for quarter in inside)
             for concept, unit in annual["_units"].items()
-            if all(concept in quarter for quarter in inside) and _is_additive_unit(unit)
+            if _is_additive_unit(unit) and all(
+                concept in quarter and quarter["_units"].get(concept) == unit
+                for quarter in inside
+            )
         }
         if not values:
             continue
-        q4_start = max(quarter["REPORT_DATE"] for quarter in inside)
+        # Q4 starts the day after Q3 ends; starting on Q3's last day would
+        # count that day in both quarters.
+        q3_end = max(quarter["REPORT_DATE"] for quarter in inside)
+        q4_start = (date.fromisoformat(str(q3_end)[:10]) + timedelta(days=1)).isoformat()
         filed = max(
             [annual["FILED"] or ""] + [quarter["FILED"] or "" for quarter in inside]
+        )
+        # The value is computed from each operand's selected (latest) vintage,
+        # so the row is dated by the newest of those, not by their originating
+        # filings.
+        last_filed = max(
+            record["_filed"].get(concept, "")
+            for concept in values
+            for record in [annual, *inside]
         )
         record = {
             "REPORT_DATE": end,
@@ -543,24 +626,13 @@ def _synthesize_fiscal_q4(
             "FORM": annual["FORM"],
             "ACCESSION": annual["ACCESSION"],
             "FILED": filed or None,
-            "LAST_FILED": filed or None,
+            "LAST_FILED": max(filed, last_filed) or None,
             "DERIVED": "FY - (Q1 + Q2 + Q3)",
             "_units": {concept: annual["_units"][concept] for concept in values},
             "_filed": {},
         }
         record.update(values)
         frames[(q4_start, end)] = record
-
-
-def _is_additive_unit(unit: Any) -> bool:
-    """True when quarterly figures in ``unit`` add up to the annual one (a currency amount).
-
-    Per-share figures (``USD/shares``) and share counts (``shares``) do not: FY EPS is not
-    the sum of quarterly EPS (the share base moves), and a share count is a level, so
-    ``FY - (Q1 + Q2 + Q3)`` would fabricate a Q4 figure.
-    """
-    u = str(unit or "").strip().lower()
-    return bool(u) and "/" not in u and u not in {"shares", "pure"}
 
 
 def _merge_sec_instants(
@@ -570,7 +642,9 @@ def _merge_sec_instants(
 
     ``indicators`` mixes balance-sheet concepts (instant) with income-statement
     concepts (duration); without merging, one reporting period would come back
-    as two half-populated rows.
+    as two half-populated rows. A concept that is copied in brings its own
+    filing date into the row's ``LAST_FILED``, so the row never shows a
+    revised balance under an older date.
 
     Args:
         frames: All period records for the requested cadence.
@@ -595,8 +669,13 @@ def _merge_sec_instants(
         if instant is None:
             continue
         for concept, unit_key in instant["_units"].items():
-            record.setdefault(concept, instant[concept])
-            record["_units"].setdefault(concept, unit_key)
+            if concept in record:
+                continue
+            record[concept] = instant[concept]
+            record["_units"][concept] = unit_key
+            filed = instant["_filed"].get(concept, "")
+            if filed > (record["LAST_FILED"] or ""):
+                record["LAST_FILED"] = filed
     covered = {record["REPORT_DATE"] for record in durations}
     return durations + [
         record for end, record in instants.items() if end not in covered
@@ -644,7 +723,7 @@ def _fetch_sec_statement(code: str, *, statement: str, period: str) -> dict[str,
         units = concept.get("units") if isinstance(concept, dict) else None
         if not isinstance(units, dict):
             continue
-        unit_key, rows = _pick_sec_unit(units)
+        unit_key, rows = sec_frames.pick_unit(units)
         for row in rows:
             if not isinstance(row, dict):
                 continue
@@ -700,6 +779,9 @@ def _classify_market(code: str) -> str | None:
     if suffix == "L":
         # London Stock Exchange (#1206).
         return "uk"
+    if suffix == "SA":
+        # B3 (Brazil).
+        return "br"
     return None
 
 
@@ -707,16 +789,19 @@ class FinancialStatementsTool(BaseTool):
     """Fetch a stock's three financial statements or key per-period indicators."""
 
     name = "get_financial_statements"
+    background_safe = True
     description = (
-        "Fetch a single stock's financial statements: balance sheet, income "
-        "statement, cash-flow statement, or key per-period indicators (margins, "
-        "ROE, EPS, etc.). Markets: A-share (.SH/.SZ/.BJ), US (.US), "
-        "Hong Kong (.HK) and UK LSE (.L). US uses SEC EDGAR companyfacts; "
-        "A-share and HK use Eastmoney; UK uses Yahoo quoteSummary (annual "
-        "history). Reports come back newest-first as flat per-period rows. Use "
-        'this to read fundamentals before building a valuation or screen. Example: '
-        '{"code": "600519.SH", "statement": "income", "period": "annual"}.'
+        "Fetch a single stock's balance sheet, income statement, cash-flow statement "
+        "or key per-period indicators (margins, ROE, EPS, etc.), newest first as flat "
+        "per-period rows. Markets: A-share (.SH/.SZ/.BJ), US (.US), Hong Kong (.HK), "
+        "UK LSE (.L) and Brazil B3 (.SA). US uses SEC EDGAR companyfacts; A-share and "
+        "HK use Eastmoney; UK uses Yahoo quoteSummary (annual history); Brazil uses "
+        "the official CVM DFP/ITR filings from the local br-data store (values in "
+        "BRL), falling back to Yahoo. Use this to read fundamentals before building a "
+        'valuation or screen. Example: {"code": "600519.SH", "statement": "income", '
+        '"period": "annual"}.'
     )
+    catalog_summary = "Fetch a stock's balance sheet, income statement, cash flow or key indicators for A-share, US, HK, UK or Brazil."
     parameters = {
         "type": "object",
         "properties": {
@@ -724,7 +809,7 @@ class FinancialStatementsTool(BaseTool):
                 "type": "string",
                 "description": (
                     "Single symbol with a market suffix, e.g. '600519.SH', "
-                    "'000001.SZ', 'AAPL.US', '00700.HK', or 'VOD.L'."
+                    "'000001.SZ', 'AAPL.US', '00700.HK', 'VOD.L', or 'PETR4.SA'."
                 ),
             },
             "statement": {
@@ -759,6 +844,7 @@ class FinancialStatementsTool(BaseTool):
         "required": ["code"],
     }
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Validate inputs, dispatch by market, and return a JSON envelope.
 
@@ -791,7 +877,7 @@ class FinancialStatementsTool(BaseTool):
         market = _classify_market(code)
         if market is None:
             return _error(
-                "code must carry a supported suffix: .SH/.SZ/.BJ, .US, .HK, or .L"
+                "code must carry a supported suffix: .SH/.SZ/.BJ, .US, .HK, .L, or .SA"
             )
 
         if market == "us":
@@ -800,6 +886,15 @@ class FinancialStatementsTool(BaseTool):
         elif market == "uk":
             result = _fetch_yahoo_statement(code, statement=statement, period=period)
             source = "yahoo"
+        elif market == "br":
+            # Official CVM filings (local store) first; Yahoo when not synced
+            # yet and for the indicator block CVM does not publish.
+            cvm = _fetch_cvm_statement(code, statement=statement, period=period)
+            if cvm is not None:
+                result, source = cvm, "cvm"
+            else:
+                result = _fetch_yahoo_statement(code, statement=statement, period=period)
+                source = "yahoo"
         else:
             result = _fetch_eastmoney_statement(
                 code, statement=statement, period=period
@@ -810,7 +905,7 @@ class FinancialStatementsTool(BaseTool):
         # iff its result carries an ``error``. Surface that as a top-level
         # ``ok: false`` so a nested failure is never masked by ``ok: true``.
         if "error" in result:
-            return json.dumps(
+            return dump_market_result(
                 {
                     "ok": False,
                     "market": market,
@@ -820,7 +915,6 @@ class FinancialStatementsTool(BaseTool):
                     "data": {code: result},
                     "error": result["error"],
                 },
-                ensure_ascii=False,
             )
 
         try:

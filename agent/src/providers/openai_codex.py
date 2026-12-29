@@ -1,28 +1,28 @@
-"""OpenAI Codex OAuth provider.
-
-This provider follows the reference OpenAI Codex OAuth path: a ChatGPT account is
-authenticated by oauth-cli-kit, then requests are sent to the ChatGPT Codex
-Responses endpoint. It is intentionally separate from the standard OpenAI API
-key path because ChatGPT OAuth tokens are not OpenAI API keys.
-"""
+"""OpenAI Codex OAuth provider."""
 
 from __future__ import annotations
+
+from src.tools.path_utils import FileRoots
 
 import asyncio
 import base64
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional
 from urllib.parse import urlparse
 
 from src.config.accessor import get_env_config
 from src.config.paths import get_runtime_root
+from src.providers.response import usage_metadata
+from src.providers.session_context import current_llm_session_id
 
 try:  # pragma: no cover - platform-specific imports are exercised via mocks.
     import fcntl
@@ -57,13 +57,9 @@ _TOKEN_REFRESH_THREAD_LOCK = threading.Lock()
 class CodexStreamError(RuntimeError):
     """Raised when the OpenAI Codex stream responds with an HTTP error.
 
-    Subclasses ``RuntimeError`` to preserve the historical contract (callers
-    historically caught ``RuntimeError`` here) but carries an explicit
-    ``status_code`` so the upstream ``ProviderStreamError`` classification
-    can distinguish transient (5xx/408/429) failures from deterministic
-    4xx that should not be retried. Without this, every Codex failure
-    looked ``status_code=None`` → ``retryable=True`` and codex 400/401/403
-    responses wasted a retry budget.
+    Args:
+        status_code: HTTP status code exposed to the caller's retry policy.
+        detail: Error detail included in the message up to 500 characters.
     """
 
     def __init__(self, status_code: int, detail: Any) -> None:
@@ -73,7 +69,11 @@ class CodexStreamError(RuntimeError):
 
 
 class CodexAuthenticationError(CodexStreamError):
-    """Raised when a rejected Codex session requires explicit login."""
+    """Raised when a rejected Codex session requires explicit login.
+
+    Args:
+        detail: Authentication failure detail. The login command is appended if absent.
+    """
 
     def __init__(self, detail: str) -> None:
         message = detail.rstrip(". ")
@@ -92,13 +92,7 @@ class _CodexRefreshError(RuntimeError):
 
 
 def _build_codex_token_storage(path: Path | None = None) -> Any:
-    """Build the Vibe-owned Codex token store.
-
-    The path deliberately does not use oauth-cli-kit's default storage, because
-    that backend imports and copies ``~/.codex/auth.json``. A copied rotating
-    refresh token gives two processes ownership of one OAuth session and causes
-    the ``token_invalidated`` / ``refresh_token_reused`` failure in issue #975.
-    """
+    """Build the Vibe-owned Codex token store."""
     try:
         from oauth_cli_kit.storage import FileTokenStorage
     except ImportError as exc:
@@ -108,8 +102,14 @@ def _build_codex_token_storage(path: Path | None = None) -> Any:
 
     class VibeCodexTokenStorage(FileTokenStorage):
         def get_token_path(self) -> Path:
+            """Locate the token file owned by this storage instance.
+
+            Returns:
+                The token path selected when the storage was created.
+            """
             return token_path
 
+    # Importing the Codex CLI cache would give two clients the same rotating refresh token (#975).
     return VibeCodexTokenStorage(
         token_filename=_CODEX_TOKEN_FILENAME,
         app_name="vibe-trading",
@@ -131,11 +131,7 @@ def _lock_token_file(handle: Any) -> None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         return
     if msvcrt is not None:  # pragma: no cover - exercised with a platform mock.
-        handle.seek(0, os.SEEK_END)
-        if handle.tell() == 0:
-            handle.write(b"\0")
-            handle.flush()
-            os.fsync(handle.fileno())
+        # Lock byte 0 beyond EOF without writing a sentinel byte (see ledger.py).
         handle.seek(0)
         msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
         return
@@ -155,7 +151,8 @@ def _unlock_token_file(handle: Any) -> None:
 @contextmanager
 def _codex_refresh_lock(storage: Any) -> Iterator[None]:
     """Serialize refresh-token rotation across threads and processes."""
-    lock_path = storage.get_token_path().with_name(f"{storage.get_token_path().name}.lock")
+    token_path = storage.get_token_path()
+    lock_path = token_path.with_suffix(token_path.suffix + ".lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with _TOKEN_REFRESH_THREAD_LOCK:
         with lock_path.open("a+b") as handle:
@@ -208,18 +205,6 @@ def _load_codex_oauth_provider() -> Any:
 
 
 @dataclass
-class CodexToolCall:
-    """Internal tool-call representation compatible with ChatLLM parsing."""
-
-    id: str
-    name: str
-    arguments: dict[str, Any]
-
-    def as_langchain_tool_call(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "args": self.arguments}
-
-
-@dataclass
 class CodexAIMessage:
     """Small LangChain-like message object used by ChatLLM."""
 
@@ -227,7 +212,7 @@ class CodexAIMessage:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     additional_kwargs: dict[str, Any] = field(default_factory=dict)
     response_metadata: dict[str, Any] = field(default_factory=lambda: {"finish_reason": "stop"})
-    usage_metadata: dict[str, int] | None = None
+    usage_metadata: dict[str, Any] | None = None
 
     def __add__(self, other: "CodexAIMessage") -> "CodexAIMessage":
         finish_reason = other.response_metadata.get(
@@ -239,10 +224,17 @@ class CodexAIMessage:
         reasoning = self.additional_kwargs.get("reasoning_content", "") + other.additional_kwargs.get(
             "reasoning_content", ""
         )
+        additional_kwargs: dict[str, Any] = {"reasoning_content": reasoning} if reasoning else {}
+        provider_items = [
+            *self.additional_kwargs.get("provider_items", []),
+            *other.additional_kwargs.get("provider_items", []),
+        ]
+        if provider_items:
+            additional_kwargs["provider_items"] = provider_items
         return CodexAIMessage(
             content=(self.content or "") + (other.content or ""),
             tool_calls=[*self.tool_calls, *other.tool_calls],
-            additional_kwargs={"reasoning_content": reasoning} if reasoning else {},
+            additional_kwargs=additional_kwargs,
             response_metadata=response_metadata,
             usage_metadata=other.usage_metadata or self.usage_metadata,
         )
@@ -252,7 +244,18 @@ def login_openai_codex(
     print_fn: Callable[[str], None] | None = None,
     prompt_fn: Callable[[str], str] | None = None,
 ) -> Any:
-    """Force interactive ChatGPT/Codex OAuth login into Vibe-owned storage."""
+    """Force interactive ChatGPT/Codex OAuth login into Vibe-owned storage.
+
+    Args:
+        print_fn: Optional writer for login instructions and progress. Defaults to print.
+        prompt_fn: Optional input callback for interactive prompts. Defaults to input.
+
+    Returns:
+        The OAuth token returned by the login flow and saved to the Vibe token store.
+
+    Raises:
+        RuntimeError: If oauth-cli-kit is unavailable.
+    """
     try:
         from oauth_cli_kit import login_oauth_interactive
     except ImportError as exc:
@@ -268,7 +271,11 @@ def login_openai_codex(
 
 
 def get_openai_codex_login_status() -> Any | None:
-    """Return a usable Vibe-owned OAuth token, if available."""
+    """Return a usable Vibe-owned OAuth token, if available.
+
+    Returns:
+        The Vibe OAuth token with an access credential, or None if loading or refresh failed.
+    """
     try:
         token = _get_codex_token()
     except Exception:
@@ -279,24 +286,11 @@ def get_openai_codex_login_status() -> Any | None:
 
 
 def _refresh_codex_token(token: Any, storage: Any) -> Any:
-    """Refresh through oauth-cli-kit without accepting its stale fallback.
-
-    Args:
-        token: Current token carrying the rotating refresh credential.
-        storage: Vibe-owned destination store.
-
-    Returns:
-        The refreshed token.
-
-    Raises:
-        _CodexRefreshError: If oauth-cli-kit cannot obtain a replacement token.
-    """
+    """Refresh through oauth-cli-kit without accepting its stale fallback."""
     try:
         from oauth_cli_kit import get_token
 
-        # The very large TTL forces oauth-cli-kit to call the token endpoint.
-        # We compare the result with ``token`` below because oauth-cli-kit may
-        # otherwise return the old, locally-unexpired token after refresh fails.
+        # Force refresh and reject the cached token if the SDK returns it after failure.
         refreshed = get_token(
             provider=_load_codex_oauth_provider(),
             storage=storage,
@@ -327,24 +321,7 @@ def _get_codex_token(
     force_refresh: bool = False,
     rejected_access: str | None = None,
 ) -> Any:
-    """Return a usable Vibe-owned token, refreshing once when required.
-
-    Args:
-        force_refresh: Refresh even when the local expiry clock is still fresh.
-        rejected_access: Access token rejected by the backend. If another
-            process already replaced it while this process waited for the lock,
-            the newer token is used without a second refresh rotation.
-
-    Returns:
-        A usable OAuth token.
-
-    Raises:
-        RuntimeError: If no Vibe-owned credentials exist.
-        CodexAuthenticationError: If the OAuth session was invalidated and an
-            explicit login is required.
-        CodexStreamError: If an expired token cannot be refreshed because of a
-            transient OAuth endpoint failure.
-    """
+    """Return a usable Vibe-owned token, refreshing once when required."""
     storage = _build_codex_token_storage()
     token = storage.load()
     if not (token and token.access and token.refresh and token.account_id):
@@ -389,9 +366,14 @@ def _get_codex_token(
 def validate_codex_base_url(url: str) -> str:
     """Validate the only supported ChatGPT Codex OAuth endpoint.
 
-    ChatGPT OAuth tokens must not be sent to arbitrary OpenAI-compatible base
-    URLs. The standard OpenAI API remains API-key authenticated; this provider
-    is limited to the ChatGPT Codex backend endpoint used by Codex OAuth.
+    Args:
+        url: Candidate URL. An empty string selects the default endpoint.
+
+    Returns:
+        The validated URL with surrounding whitespace and trailing slashes removed.
+
+    Raises:
+        ValueError: If the URL does not use HTTPS and the supported Codex host and path.
     """
     value = (url or DEFAULT_CODEX_URL).strip().rstrip("/")
     parsed = urlparse(value)
@@ -418,9 +400,10 @@ def _strip_model_prefix(model: str) -> str:
     return model
 
 
-def _prompt_cache_key(messages: list[dict[str, Any]]) -> str:
-    raw = json.dumps(messages, ensure_ascii=True, sort_keys=True)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+def _prompt_cache_key(instructions: str) -> str:
+    """Cache-routing key shared by every request of one conversation."""
+    basis = current_llm_session_id() or instructions
+    return hashlib.sha256(basis.encode("utf-8")).hexdigest()
 
 
 def _convert_user_message(content: Any) -> dict[str, Any]:
@@ -442,6 +425,40 @@ def _convert_user_message(content: Any) -> dict[str, Any]:
     return {"role": "user", "content": [{"type": "input_text", "text": ""}]}
 
 
+def _convert_tool_output(content: Any, *, roots: FileRoots) -> Any:
+    """Convert durable image references to Responses image input parts."""
+    if not isinstance(content, list):
+        return content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+    output: list[dict[str, Any]] = []
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") in {"text", "input_text"}:
+            output.append({"type": "input_text", "text": part.get("text", "")})
+        elif part.get("type") == "image_url":
+            url = (part.get("image_url") or {}).get("url")
+            try:
+                from src.tools.path_utils import safe_document_path, safe_path
+
+                if not isinstance(url, str) or not url or "://" in url or url.startswith("data:"):
+                    raise ValueError("tool images must reference local artifacts")
+                try:
+                    path = safe_document_path(url, roots=roots)
+                except ValueError:
+                    session_id = current_llm_session_id()
+                    if not session_id:
+                        raise
+                    session_root = safe_path(session_id, roots.runtime_root / "sessions")
+                    workspace = safe_path("workspace", session_root)
+                    path = safe_path(url, workspace)
+                mime = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+                encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+                output.append({"type": "input_image", "image_url": f"data:{mime};base64,{encoded}", "detail": "auto"})
+            except (OSError, ValueError, RuntimeError):
+                output.append({"type": "input_text", "text": "[image artifact unavailable: missing or outside allowed roots]"})
+    return output or ""
+
+
 def _split_tool_call_id(tool_call_id: Any) -> tuple[str, str | None]:
     if isinstance(tool_call_id, str) and tool_call_id:
         if "|" in tool_call_id:
@@ -451,17 +468,42 @@ def _split_tool_call_id(tool_call_id: Any) -> tuple[str, str | None]:
     return "call_0", None
 
 
-def _convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+def _convert_messages(
+    messages: list[dict[str, Any]],
+    *,
+    roots: FileRoots,
+    replay_reasoning: bool = True,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Convert loop messages into Responses ``instructions`` + ``input`` items."""
     system_prompt = ""
+    instructions_taken = False
     input_items: list[dict[str, Any]] = []
     for idx, msg in enumerate(messages):
         role = msg.get("role")
         content = msg.get("content")
         if role == "system":
-            system_prompt = content if isinstance(content, str) else ""
+            text = content if isinstance(content, str) else ""
+            if not instructions_taken:
+                system_prompt = text
+                instructions_taken = True
+            elif text:
+                # Map mid-run instructions to developer messages so the original system prompt persists.
+                input_items.append(
+                    {
+                        "type": "message",
+                        "role": "developer",
+                        "content": [{"type": "input_text", "text": text}],
+                    }
+                )
         elif role == "user":
             input_items.append(_convert_user_message(content))
         elif role == "assistant":
+            if replay_reasoning:
+                input_items.extend(
+                    dict(item)
+                    for item in msg.get("provider_items") or []
+                    if isinstance(item, dict) and item.get("type") == "reasoning"
+                )
             if isinstance(content, str) and content:
                 input_items.append(
                     {
@@ -475,18 +517,19 @@ def _convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[st
             for tool_call in msg.get("tool_calls", []) or []:
                 fn = tool_call.get("function") or {}
                 call_id, item_id = _split_tool_call_id(tool_call.get("id"))
-                input_items.append(
-                    {
-                        "type": "function_call",
-                        "id": item_id or f"fc_{idx}",
-                        "call_id": call_id or f"call_{idx}",
-                        "name": fn.get("name"),
-                        "arguments": fn.get("arguments") or "{}",
-                    }
-                )
+                function_call = {
+                    "type": "function_call",
+                    "call_id": call_id or f"call_{idx}",
+                    "name": fn.get("name"),
+                    "arguments": fn.get("arguments") or "{}",
+                }
+                # Preserve backend-issued IDs because fabricated IDs collide in parallel batches.
+                if item_id:
+                    function_call["id"] = item_id
+                input_items.append(function_call)
         elif role == "tool":
             call_id, _ = _split_tool_call_id(msg.get("tool_call_id"))
-            output = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+            output = _convert_tool_output(content, roots=roots)
             input_items.append({"type": "function_call_output", "call_id": call_id, "output": output})
     return system_prompt, input_items
 
@@ -505,6 +548,8 @@ def _convert_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
                 "name": name,
                 "description": fn.get("description") or "",
                 "parameters": params if isinstance(params, dict) else {},
+                # Disable strict mode so optional schema fields can be omitted.
+                "strict": False,
             }
         )
     return converted
@@ -528,49 +573,63 @@ def _map_finish_reason(status: str | None) -> str:
         "incomplete": "length",
         "failed": "error",
         "cancelled": "error",
-        "content_filter": "content_filter",
     }.get(status or "completed", "stop")
 
 
 def _events_from_lines(lines: Iterable[str]) -> Iterable[dict[str, Any]]:
-    buffer: list[str] = []
-
-    def flush() -> dict[str, Any] | None:
-        data_lines = [line[5:].strip() for line in buffer if line.startswith("data:")]
-        buffer.clear()
-        if not data_lines:
-            return None
-        data = "\n".join(data_lines).strip()
-        if not data or data == "[DONE]":
-            return None
-        try:
-            return json.loads(data)
-        except json.JSONDecodeError:
-            return None
-
-    for line in lines:
-        if line == "":
-            if buffer:
-                event = flush()
+    data_lines: list[str] = []
+    for line in chain(lines, ("",)):
+        if line.startswith("data:"):
+            data_lines.append(line[5:].strip())
+        elif not line and data_lines:
+            data = "\n".join(data_lines).strip()
+            data_lines.clear()
+            if data and data != "[DONE]":
+                try:
+                    event = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
                 if event is not None:
                     yield event
-            continue
-        buffer.append(line)
-    if buffer:
-        event = flush()
-        if event is not None:
-            yield event
+
+
+#: Models whose backend refused a replayed reasoning item (process lifetime).
+_REASONING_REPLAY_REJECTED: set[str] = set()
+_REASONING_REJECTION_RE = re.compile(r"reasoning|encrypted_content|rs_[A-Za-z0-9]", re.IGNORECASE)
+
+
+def _has_reasoning_items(body: dict[str, Any]) -> bool:
+    return any(item.get("type") == "reasoning" for item in body.get("input") or [])
+
+
+def _response_usage(usage: Any) -> dict[str, Any] | None:
+    if not isinstance(usage, dict):
+        return None
+    keys = ("input_tokens", "output_tokens", "total_tokens")
+    values = (usage.get(key) for key in keys)
+    if any(not isinstance(value, int) or isinstance(value, bool) for value in values):
+        return None
+    cached = (usage.get("input_tokens_details") or {}).get("cached_tokens")
+    reasoning = (usage.get("output_tokens_details") or {}).get("reasoning_tokens")
+    return usage_metadata(
+        usage["input_tokens"],
+        usage["output_tokens"],
+        total=usage["total_tokens"],
+        input_details={"cache_read": cached} if isinstance(cached, int) else None,
+        output_details={"reasoning": reasoning} if isinstance(reasoning, int) else None,
+    )
 
 
 def _message_chunks_from_events(events: Iterable[dict[str, Any]]) -> Iterable[CodexAIMessage]:
     tool_buffers: dict[str, dict[str, Any]] = {}
+    terminal = False
     for event in events:
         event_type = event.get("type")
         if event_type == "response.output_item.added":
             item = event.get("item") or {}
             if item.get("type") == "function_call" and item.get("call_id"):
                 tool_buffers[item["call_id"]] = {
-                    "id": item.get("id") or "fc_0",
+                    "id": item.get("id"),
                     "name": item.get("name") or "",
                     "arguments": item.get("arguments") or "",
                 }
@@ -578,58 +637,82 @@ def _message_chunks_from_events(events: Iterable[dict[str, Any]]) -> Iterable[Co
             delta = event.get("delta") or ""
             if delta:
                 yield CodexAIMessage(content=delta)
-        elif event_type == "response.function_call_arguments.delta":
-            call_id = event.get("call_id")
-            if call_id in tool_buffers:
-                tool_buffers[call_id]["arguments"] += event.get("delta") or ""
-        elif event_type == "response.function_call_arguments.done":
-            call_id = event.get("call_id")
-            if call_id in tool_buffers:
-                tool_buffers[call_id]["arguments"] = event.get("arguments") or ""
+        elif event_type in {"response.function_call_arguments.delta", "response.function_call_arguments.done"}:
+            buffer = tool_buffers.get(event.get("call_id"))
+            if buffer is not None:
+                if event_type.endswith(".delta"):
+                    buffer["arguments"] += event.get("delta") or ""
+                else:
+                    buffer["arguments"] = event.get("arguments") or ""
         elif event_type == "response.output_item.done":
             item = event.get("item") or {}
-            if item.get("type") == "function_call" and item.get("call_id"):
+            if item.get("type") == "reasoning" and item.get("encrypted_content"):
+                # Kept verbatim (minus plaintext content) for the next request.
+                kept = {
+                    "type": "reasoning",
+                    "summary": item.get("summary") or [],
+                    "encrypted_content": item["encrypted_content"],
+                }
+                if item.get("id"):
+                    kept["id"] = item["id"]
+                yield CodexAIMessage(additional_kwargs={"provider_items": [kept]})
+            elif item.get("type") == "function_call" and item.get("call_id"):
                 call_id = item["call_id"]
                 buf = tool_buffers.get(call_id) or {}
                 args_raw = buf.get("arguments") or item.get("arguments") or "{}"
-                tool = CodexToolCall(
-                    id=f"{call_id}|{buf.get('id') or item.get('id') or 'fc_0'}",
-                    name=buf.get("name") or item.get("name") or "",
-                    arguments=_decode_tool_args(args_raw),
-                )
-                yield CodexAIMessage(tool_calls=[tool.as_langchain_tool_call()])
-        elif event_type == "response.completed":
+                item_id = buf.get("id") or item.get("id")
+                yield CodexAIMessage(tool_calls=[{
+                    "id": f"{call_id}|{item_id}" if item_id else call_id,
+                    "name": buf.get("name") or item.get("name") or "",
+                    "args": _decode_tool_args(args_raw),
+                }])
+        elif event_type in {"response.completed", "response.incomplete"}:
+            terminal = True
             response = event.get("response") or {}
-            status = response.get("status")
-            response_metadata = {"finish_reason": _map_finish_reason(status)}
+            status = "incomplete" if event_type == "response.incomplete" else response.get("status")
+            response_metadata: dict[str, Any] = {"finish_reason": _map_finish_reason(status)}
+            if status == "incomplete":
+                response_metadata["status"] = "incomplete"
+                details = response.get("incomplete_details")
+                if isinstance(details, dict):
+                    response_metadata["incomplete_details"] = details
             model = response.get("model")
             if isinstance(model, str) and model.strip():
                 response_metadata["model_name"] = model.strip()
-            usage = response.get("usage")
-            usage_metadata = None
-            if isinstance(usage, dict):
-                values = {
-                    key: usage.get(key)
-                    for key in ("input_tokens", "output_tokens", "total_tokens")
-                }
-                if all(isinstance(value, int) and not isinstance(value, bool) for value in values.values()):
-                    usage_metadata = values
             yield CodexAIMessage(
                 response_metadata=response_metadata,
-                usage_metadata=usage_metadata,
+                usage_metadata=_response_usage(response.get("usage")),
             )
         elif event_type in {"error", "response.failed"}:
             detail = event.get("error") or event.get("message") or event
             raise RuntimeError(f"OpenAI Codex response failed: {str(detail)[:500]}")
+    if not terminal:
+        # A clean close before the terminal event is a cut stream, not a finished answer (#2469).
+        raise ConnectionError("OpenAI Codex stream ended without a terminal event")
 
 
 class OpenAICodexLLM:
-    """Minimal LangChain-compatible adapter for Vibe-Trading's ChatLLM."""
+    """Adapt the ChatGPT Codex OAuth backend to the chat client.
+
+    Args:
+        model: Codex model name, optionally provider-prefixed.
+        roots: File roots used to resolve local tool image references.
+        temperature: Temperature retained in adapter configuration for compatibility.
+        timeout: Default HTTP client timeout in seconds.
+        tools: Optional function tool definitions to send to Codex.
+        reasoning_effort: Optional reasoning effort included in requests.
+        codex_url: Optional Codex endpoint override, validated at construction.
+
+    Raises:
+        RuntimeError: If httpx is unavailable.
+        ValueError: If the Codex endpoint is unsupported.
+    """
 
     def __init__(
         self,
         *,
         model: str,
+        roots: FileRoots,
         temperature: float = 0.0,
         timeout: int = 120,
         tools: list[dict[str, Any]] | None = None,
@@ -639,6 +722,7 @@ class OpenAICodexLLM:
         if httpx is None:
             raise RuntimeError("OpenAI Codex OAuth requires httpx. Install dependencies first.")
         self.model = model
+        self.roots = roots
         self.temperature = temperature
         self.timeout = timeout
         self.tools = tools or []
@@ -646,8 +730,17 @@ class OpenAICodexLLM:
         self.codex_url = validate_codex_base_url(codex_url or get_env_config().llm.openai_codex_base_url)
 
     def bind_tools(self, tools: list[dict[str, Any]]) -> "OpenAICodexLLM":
+        """Bind function tools to a copy of the Codex adapter.
+
+        Args:
+            tools: Tool definitions to include in subsequent requests.
+
+        Returns:
+            A new adapter with those tools and the same connection and model settings.
+        """
         return OpenAICodexLLM(
             model=self.model,
+            roots=self.roots,
             temperature=self.temperature,
             timeout=self.timeout,
             tools=tools,
@@ -655,8 +748,16 @@ class OpenAICodexLLM:
             codex_url=self.codex_url,
         )
 
-    def _body(self, messages: list[dict[str, Any]], *, stream: bool) -> dict[str, Any]:
-        system_prompt, input_items = _convert_messages(messages)
+    def _body(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        stream: bool,
+        replay_reasoning: bool = True,
+    ) -> dict[str, Any]:
+        system_prompt, input_items = _convert_messages(
+            messages, roots=self.roots, replay_reasoning=replay_reasoning
+        )
         body: dict[str, Any] = {
             "model": _strip_model_prefix(self.model),
             "store": False,
@@ -665,14 +766,14 @@ class OpenAICodexLLM:
             "input": input_items,
             "text": {"verbosity": "medium"},
             "include": ["reasoning.encrypted_content"],
-            "prompt_cache_key": _prompt_cache_key(messages),
+            "prompt_cache_key": _prompt_cache_key(system_prompt),
             "tool_choice": "auto",
             "parallel_tool_calls": True,
         }
         tools = _convert_tools(self.tools)
         if tools:
             body["tools"] = tools
-        if self.reasoning_effort and self.reasoning_effort.lower() != "none":
+        if self.reasoning_effort:
             body["reasoning"] = {"effort": self.reasoning_effort.lower()}
         return body
 
@@ -691,11 +792,29 @@ class OpenAICodexLLM:
     def stream(
         self, messages: list[dict[str, Any]], config: Optional[dict[str, Any]] = None
     ) -> Iterable[CodexAIMessage]:
+        """Stream a Codex response, refreshing authentication when required.
+
+        Args:
+            messages: Conversation messages to convert to Codex Responses input items.
+            config: Optional run config containing an HTTP client timeout override in seconds.
+
+        Yields:
+            Codex message chunks carrying response text, tool calls, or response metadata.
+
+        Raises:
+            CodexAuthenticationError: If the local login is missing or must be renewed.
+            CodexStreamError: If the backend returns an HTTP error after any applicable retry or
+                token recovery fails.
+            RuntimeError: If the backend reports a failed response in the stream.
+            ConnectionError: If the stream closes before a terminal response event.
+        """
         timeout = (config or {}).get("timeout") or self.timeout
-        body = self._body(messages, stream=True)
+        replay = _strip_model_prefix(self.model) not in _REASONING_REPLAY_REJECTED
+        body = self._body(messages, stream=True, replay_reasoning=replay)
         headers = self._headers()
+        refreshed = False
         with httpx.Client(timeout=timeout, follow_redirects=True, trust_env=True) as client:
-            for attempt in range(2):
+            while True:
                 with client.stream(
                     "POST",
                     self.codex_url,
@@ -708,7 +827,8 @@ class OpenAICodexLLM:
                     raw = response.read().decode("utf-8", "ignore")
                     status_code = response.status_code
 
-                if status_code == 401 and attempt == 0:
+                if status_code == 401 and not refreshed:
+                    refreshed = True
                     authorization = headers.get("Authorization", "")
                     rejected_access = authorization[7:] if authorization.startswith("Bearer ") else None
                     headers = self._headers(
@@ -717,15 +837,44 @@ class OpenAICodexLLM:
                     )
                     continue
 
-                # Preserve the typed status so deterministic 4xx failures are
-                # not retried again by the provider-level retry wrapper.
+                if (
+                    status_code == 400
+                    and replay
+                    and _has_reasoning_items(body)
+                    and _REASONING_REJECTION_RE.search(raw)
+                ):
+                    # Retry once without encrypted reasoning when the backend rejects replay.
+                    _REASONING_REPLAY_REJECTED.add(_strip_model_prefix(self.model))
+                    replay = False
+                    body = self._body(messages, stream=True, replay_reasoning=False)
+                    continue
+
+                # Keep status so the outer retry policy can reject deterministic 4xx failures.
                 raise CodexStreamError(status_code, raw)
 
     def invoke(self, messages: list[dict[str, Any]], config: Optional[dict[str, Any]] = None) -> CodexAIMessage:
+        """Collect a Codex response into one message.
+
+        Args:
+            messages: Conversation messages to send to Codex.
+            config: Optional run config passed through to stream.
+
+        Returns:
+            The aggregated response, or an empty message if the stream yields no chunks.
+        """
         accumulated: CodexAIMessage | None = None
         for chunk in self.stream(messages, config=config):
             accumulated = chunk if accumulated is None else accumulated + chunk
         return accumulated or CodexAIMessage()
 
     async def ainvoke(self, messages: list[dict[str, Any]], config: Optional[dict[str, Any]] = None) -> CodexAIMessage:
+        """Collect a Codex response in a worker thread.
+
+        Args:
+            messages: Conversation messages to send to Codex.
+            config: Optional run config passed through to invoke.
+
+        Returns:
+            The response message returned by invoke.
+        """
         return await asyncio.to_thread(self.invoke, messages, config)

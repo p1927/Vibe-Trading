@@ -23,7 +23,7 @@ from src.live import audit as live_audit
 from src.live import halt as live_halt
 from src.live import sdk_order_gate as gate
 from src.trading import profiles, service
-from tests.test_sdk_order_gate import _mandate
+from tests.test_sdk_order_gate import _exact_order, _mandate, load_pending_action
 
 pytestmark = pytest.mark.unit
 
@@ -53,13 +53,25 @@ class _Connector:
     def get_positions(self, config):
         if self.on_read:
             self.on_read()
-        return {"status": "ok", "positions": []}
+        return {"status": "ok", "is_paper": False, "positions": []}
 
     def get_account_snapshot(self, config):
-        return {"status": "ok", "account": {}}
+        return {"status": "ok", "is_paper": False, "account": {
+            "account_number": "acct-1", "status": "ACTIVE", "currency": "USD",
+            "trading_blocked": False, "account_blocked": False, "trade_suspended_by_user": False}}
+
+    def get_open_orders(self, config):
+        return {"status": "ok", "is_paper": False, "account": "acct-1", "open_orders": []}
 
     def get_quote(self, symbol, *, config=None):
         return {"status": "ok", "symbol": symbol, "quote": {"last": 100.0}}
+
+    def place_order(self, config, **kwargs):
+        self.calls.append(("place_order", config))
+        receipt = _exact_order(load_pending_action("alpaca"), broker_order_id="OID-E2E") if (
+            "client_order_id" in kwargs) else {}
+        return {"status": "ok", "order_id": "OID-E2E", "client_order_id": kwargs.get("client_order_id"),
+                "order_evidence": receipt.get("order")}
 
     def get_order_by_client_order_id(self, config, *, client_order_id):
         return {"status": "error", "error": "not found"}

@@ -12,6 +12,7 @@ from src.tools.technical_indicator_tool import (
     _compute_macd,
     _compute_rsi,
     _compute_sma,
+    _compute_volume_stats,
 )
 
 
@@ -65,6 +66,17 @@ class TestRSI:
         close = pd.Series([100.0, 101.0], dtype=float)
         assert _compute_rsi(close, 14) is None
 
+    def test_rsi_missing_prices_and_empty(self):
+        assert _compute_rsi(pd.Series(dtype=float), period=14) is None
+        trailing_nan = pd.Series([100.0, 101.0, 102.0, 103.0, 104.0, float("nan")])
+        assert _compute_rsi(trailing_nan, period=4) is None
+        insufficient_after_gap = pd.Series([100.0, float("nan"), 101.0, 102.0, 103.0])
+        assert _compute_rsi(insufficient_after_gap, period=4) is None
+        interior_gap_with_enough_deltas = pd.Series(
+            [100.0, 101.0, float("nan"), 102.0, 103.0, 104.0, 105.0]
+        )
+        assert _compute_rsi(interior_gap_with_enough_deltas, period=4) == pytest.approx(100.0)
+
     def test_rsi_is_trades_one_formula(self):
         """Trade D326: the tool's RSI is Trade's `technical_features.compute_rsi`, the formula behind
         the stored NIFTY RSI; this 21-bar series separates it from the pandas `adjust=True` copy the
@@ -77,25 +89,20 @@ class TestRSI:
         assert _compute_rsi(close) == pytest.approx(29.2960, abs=1e-3)
 
 
-class TestNiftyStoredTechnicals:
-    def test_nifty_daily_reads_the_stored_values_not_its_own_bars(self, monkeypatch):
-        """Trade D318: NIFTY's daily technicals are the registry's stored values; no bar fetch."""
-        stored = {"date": "2026-09-23", "close": 25169.5, "factors": {"nifty_rsi_14": 41.2}}
-        monkeypatch.setattr(
-            "src.tools.technical_indicator_tool.stored_nifty_technicals",
-            lambda symbol: stored if symbol == "NIFTY" else None,
-        )
+class TestVolume:
+    def test_volume_stats_normal(self):
+        volume = pd.Series([float(1000 + i) for i in range(20)])
+        result = _compute_volume_stats(volume)
+        assert result["latest"] == 1019.0
+        assert result["sma_20"] == pytest.approx(1009.5)
+        assert result["ratio_20"] == pytest.approx(1019.0 / 1009.5)
 
-        def _no_fetch(**kwargs):
-            raise AssertionError("NIFTY must not be recomputed from fetched bars")
-
-        monkeypatch.setattr("src.tools.technical_indicator_tool.fetch_market_data", _no_fetch)
-        result = json.loads(TechnicalIndicatorTool().execute(symbol="NIFTY"))
-        assert result["ok"] is True
-        assert result["source"] == "factor_registry"
-        assert result["latest_date"] == "2026-09-23"
-        assert result["latest_close"] == 25169.5
-        assert result["indicators"] == {"nifty_rsi_14": 41.2}
+    def test_volume_stats_require_complete_window(self):
+        volume = pd.Series([float(1000 + i) for i in range(19)] + [float("nan")])
+        result = _compute_volume_stats(volume)
+        assert result["latest"] is None
+        assert result["sma_20"] is None
+        assert result["ratio_20"] is None
 
 
 class TestMACD:
@@ -119,6 +126,15 @@ class TestBollinger:
         result = _compute_bollinger(close, period=20)
         assert result is not None
         assert result["upper"] > result["middle"] > result["lower"]
+
+    def test_bollinger_uses_population_std_fixture(self):
+        """Fixed 20-bar linear fixture distinguishes ddof=0 (upper=22.03, lower=-1.033)
+        from the previous ddof=1 sample std (upper=22.33).
+        """
+        close = pd.Series(range(1, 21), dtype=float)
+        result = _compute_bollinger(close, period=20, num_std=2.0)
+        assert result == {"upper": 22.03, "middle": 10.5, "lower": -1.033}
+        assert result["upper"] != 22.33
 
     def test_bollinger_flat(self):
         """Flat prices → bands collapse to the same value."""
@@ -169,8 +185,10 @@ class TestTechnicalIndicatorToolIntegration:
 
     def test_execute_success(self, monkeypatch, sample_df):
         """Full pipeline: fetch → compute → JSON output."""
+
         def _mock_fetch(**kwargs):
             return {"AAPL": sample_df}
+
         monkeypatch.setattr(
             "src.tools.technical_indicator_tool.fetch_market_data",
             _mock_fetch,
@@ -188,6 +206,12 @@ class TestTechnicalIndicatorToolIntegration:
         assert result["indicators"]["ema_20"] is not None
         assert result["latest_close"] == 349.0
         assert result["latest_date"] == str(sample_df.index[-1].date())
+        assert result["indicators"]["volume"] == {
+            "latest": None,
+            "sma_20": None,
+            "ratio_20": None,
+            "unit": None,
+        }
 
     def test_execute_dataframe_with_adj_close(self, monkeypatch, sample_close):
         """Loader returns 'adj_close' instead of 'close'."""
@@ -236,8 +260,10 @@ class TestTechnicalIndicatorToolIntegration:
 
     def test_execute_short_data_returns_nulls(self, monkeypatch):
         """Too few bars → indicators return null, but not error."""
-        short_close = pd.Series([float(100 + i) for i in range(10)],
-                                index=pd.date_range("2026-06-01", periods=10, freq="B"))
+        short_close = pd.Series(
+            [float(100 + i) for i in range(10)],
+            index=pd.date_range("2026-06-01", periods=10, freq="B"),
+        )
         monkeypatch.setattr(
             "src.tools.technical_indicator_tool.fetch_market_data",
             lambda **kw: {"AAPL": pd.DataFrame({"close": short_close})},
@@ -251,6 +277,105 @@ class TestTechnicalIndicatorToolIntegration:
         assert result["indicators"]["bollinger"] is None
         # But SMA 20 should be null, SMA 50/200 null — only EMA 20 needs 20 bars, null too
         assert result["indicators"]["sma_20"] is None
+
+    def test_read_identity_pins_requested_boundary_and_provenance(
+        self, monkeypatch, sample_df
+    ):
+        seen = {}
+        provenance = {
+            "AAPL": {
+                "source": "fake",
+                "requested_source": "auto",
+                "fallback_used": False,
+                "volume_unit": "shares",
+            }
+        }
+
+        def _mock_fetch(**kwargs):
+            seen.update(kwargs)
+            return {"AAPL": sample_df, "_provenance": provenance}
+
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            _mock_fetch,
+        )
+        result = json.loads(
+            TechnicalIndicatorTool().execute(
+                symbol="AAPL",
+                end_date="2026-09-24",
+            )
+        )
+
+        identity = result["read_identity"]
+        assert result["ok"] is True
+        assert seen["end_date"] == "2026-09-24"
+        assert identity["mode"] == "pinned_boundary"
+        assert identity["requested_end_date"] == "2026-09-24"
+        assert identity["bar_count"] == 200
+        assert identity["provenance"]["source"] == "fake"
+        assert len(identity["dataset_fingerprint"]) == 64
+
+    def test_dataset_fingerprint_is_stable_for_same_observation_and_changes_with_bars(
+        self, monkeypatch, sample_df
+    ):
+        payload = sample_df.copy()
+        provenance = {"AAPL": {"source": "fake", "fallback_used": False}}
+
+        def _mock_fetch(**kwargs):
+            return {"AAPL": payload.copy(), "_provenance": provenance}
+
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            _mock_fetch,
+        )
+        tool = TechnicalIndicatorTool()
+        first = json.loads(tool.execute(symbol="AAPL", end_date="2026-09-24"))
+        second = json.loads(tool.execute(symbol="AAPL", end_date="2026-09-24"))
+        assert (
+            first["read_identity"]["dataset_fingerprint"]
+            == second["read_identity"]["dataset_fingerprint"]
+        )
+
+        payload.iloc[-1, payload.columns.get_loc("close")] += 1.0
+        changed = json.loads(tool.execute(symbol="AAPL", end_date="2026-09-24"))
+        assert (
+            changed["read_identity"]["dataset_fingerprint"]
+            != first["read_identity"]["dataset_fingerprint"]
+        )
+
+    @pytest.mark.parametrize(
+        "end_date",
+        [
+            "24-09-2026",
+            "2026-9-4",
+            "2026-09-4",
+            "2026-9-04",
+        ],
+    )
+    def test_invalid_end_date_fails_closed(self, monkeypatch, end_date):
+        called = False
+
+        def _mock_fetch(**kwargs):
+            nonlocal called
+            called = True
+            return {}
+
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            _mock_fetch,
+        )
+        result = json.loads(
+            TechnicalIndicatorTool().execute(
+                symbol="AAPL",
+                end_date=end_date,
+            )
+        )
+        assert result["ok"] is False
+        assert "YYYY-MM-DD" in result["error"]
+        assert called is False
+
+    def test_declares_the_end_date_input(self):
+        assert "end_date" in TechnicalIndicatorTool().parameters["properties"]
 
 
 class TestLoaderPayloadShapes:
@@ -283,6 +408,42 @@ class TestLoaderPayloadShapes:
         assert result["indicators"]["rsi_14"] is not None
         assert result["latest_close"] == 129.0
         assert result["latest_date"] == "2026-01-30"
+        assert result["indicators"]["volume"]["latest"] == 1_000_029.0
+        assert result["indicators"]["volume"]["sma_20"] == pytest.approx(1_000_019.5)
+        assert result["indicators"]["volume"]["ratio_20"] == pytest.approx(
+            1_000_029.0 / 1_000_019.5
+        )
+
+    def test_an_undated_bar_with_no_volume_is_not_filled_by_the_bar_before(self, monkeypatch):
+        """Without dates, bars align by position: dropping the gap would report bar 28 as latest."""
+        records = self._records()
+        for record in records:
+            del record["trade_date"]
+        records[-1]["volume"] = None
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            lambda **kw: {"MSFT": pd.DataFrame(records)},
+        )
+        result = json.loads(TechnicalIndicatorTool().execute(symbol="MSFT"))
+
+        assert result["indicators"]["volume"]["latest"] is None
+        assert result["indicators"]["volume"]["sma_20"] is None
+
+    @pytest.mark.parametrize("declared", ["lots", "shares", None])
+    def test_volume_carries_the_unit_its_source_declared(self, monkeypatch, declared):
+        """An A-share source counts board lots of 100, the Yahoo family shares (#1062)."""
+        seen: dict = {}
+        provenance = {} if declared is None else {"600519.SH": {"volume_unit": declared}}
+
+        def fetch(**kwargs):
+            seen.update(kwargs)
+            return {"600519.SH": self._records(), "_provenance": provenance}
+
+        monkeypatch.setattr("src.tools.technical_indicator_tool.fetch_market_data", fetch)
+        result = json.loads(TechnicalIndicatorTool().execute(symbol="600519.SH"))
+
+        assert seen["include_provenance"] is True
+        assert result["indicators"]["volume"]["unit"] == declared
 
     def test_wrapped_capped_payload_is_rejected(self, monkeypatch):
         """A discontinuous capped payload must never produce indicators."""
@@ -396,3 +557,167 @@ class TestLoaderPayloadShapes:
         assert result["ok"] is True
         assert result["indicators"]["rsi_14"] is not None
         assert result["latest_date"] == "2026-01-30"
+
+    def test_tool_and_strategy_entrypoints_match_corrected_indicators(self, monkeypatch):
+        """Both TechnicalIndicatorTool.execute and StrategyContext consume the
+        Trade-formula RSI (D326) and ddof=0 Bollinger calculations.
+        """
+        from src.paper.matching.strategy_exec import StrategyContext
+
+        prices = [
+            100.0, 101.0, 102.5, 104.0, 103.5, 105.0, 106.5,
+            108.0, 107.5, 109.0, 110.5, 109.5, 108.0, 106.0,
+            103.5, 101.0, 98.0, 95.5, 93.0, 90.5, 88.0,
+        ]
+        close = pd.Series(prices, index=pd.date_range("2026-01-01", periods=len(prices), freq="D"))
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            lambda **kw: {"AAPL": pd.DataFrame({"close": close})},
+        )
+        result = json.loads(TechnicalIndicatorTool().execute(symbol="AAPL"))
+        assert result["ok"] is True
+        assert result["indicators"]["rsi_14"] == pytest.approx(29.2960, abs=0.01)
+        expected_bb = _compute_bollinger(close)
+        assert result["indicators"]["bollinger"] == expected_bb
+
+        ctx = StrategyContext(
+            account_state=None,  # type: ignore[arg-type]
+            trade_date="2026-02-01",
+            symbols=("AAPL",),
+            _frames={"AAPL": pd.DataFrame({"close": close})},
+        )
+        assert ctx.rsi(close) == pytest.approx(result["indicators"]["rsi_14"], abs=1e-9)
+        assert ctx.bollinger(close) == expected_bb
+
+    def test_tool_and_strategy_match_when_penultimate_close_is_missing(self, monkeypatch):
+        """Retain dated NaN gaps for RSI/Bollinger without altering other response fields."""
+        from src.paper.matching.strategy_exec import StrategyContext
+
+        prices = [float(i) for i in range(1, 23)]
+        prices[-2] = float("nan")
+        frame = pd.DataFrame(
+            {"close": prices},
+            index=pd.date_range("2026-01-01", periods=len(prices), freq="D"),
+        )
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            lambda **kw: {"AAPL": frame},
+        )
+
+        result = json.loads(TechnicalIndicatorTool().execute(symbol="AAPL"))
+        assert result["ok"] is True
+        assert result["latest_close"] == 22.0
+        assert result["latest_date"] == "2026-01-22"
+        assert result["read_identity"]["bar_count"] == 21
+        assert result["indicators"]["sma_20"] == pytest.approx(
+            (sum(range(2, 21)) + 22) / 20
+        )
+        assert result["indicators"]["rsi_14"] is None
+        assert result["indicators"]["bollinger"] is None
+
+        ctx = StrategyContext(
+            account_state=None,  # type: ignore[arg-type]
+            trade_date="2026-01-23",
+            symbols=("AAPL",),
+            _frames={"AAPL": frame},
+        )
+        hist_close = ctx.history("AAPL")["close"]
+        assert ctx.rsi(hist_close) is None
+        assert ctx.bollinger(hist_close) is None
+
+    def test_tool_gap_handling_for_interior_gap_and_missing_final_close(self, monkeypatch):
+        """Interior gap past warmup computes parity values; missing final close nulls RSI/BB."""
+        from src.paper.matching.strategy_exec import StrategyContext
+
+        # Early interior gap with 23 valid trailing bars after it
+        interior_prices = [float(i) for i in range(1, 26)]
+        interior_prices[1] = float("nan")
+        interior_frame = pd.DataFrame(
+            {"close": interior_prices},
+            index=pd.date_range("2026-01-01", periods=len(interior_prices), freq="D"),
+        )
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            lambda **kw: {"AAPL": interior_frame},
+        )
+        interior_result = json.loads(TechnicalIndicatorTool().execute(symbol="AAPL"))
+        assert interior_result["ok"] is True
+        assert interior_result["latest_close"] == 25.0
+        assert interior_result["latest_date"] == "2026-01-25"
+        assert interior_result["indicators"]["rsi_14"] == pytest.approx(100.0)
+        assert interior_result["indicators"]["bollinger"] is not None
+
+        ctx = StrategyContext(
+            account_state=None,  # type: ignore[arg-type]
+            trade_date="2026-01-26",
+            symbols=("AAPL",),
+            _frames={"AAPL": interior_frame},
+        )
+        hist_close = ctx.history("AAPL")["close"]
+        assert ctx.rsi(hist_close) == pytest.approx(
+            interior_result["indicators"]["rsi_14"], abs=1e-9
+        )
+        assert ctx.bollinger(hist_close) == interior_result["indicators"]["bollinger"]
+
+        # Missing final close: latest_close/latest_date reflect last valid bar while RSI/BB are None
+        trailing_prices = [float(i) for i in range(1, 22)] + [float("nan")]
+        trailing_frame = pd.DataFrame(
+            {"close": trailing_prices},
+            index=pd.date_range("2026-01-01", periods=len(trailing_prices), freq="D"),
+        )
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.fetch_market_data",
+            lambda **kw: {"AAPL": trailing_frame},
+        )
+        trailing_result = json.loads(TechnicalIndicatorTool().execute(symbol="AAPL"))
+        assert trailing_result["ok"] is True
+        assert trailing_result["latest_close"] == 21.0
+        assert trailing_result["latest_date"] == "2026-01-21"
+        assert trailing_result["indicators"]["rsi_14"] is None
+        assert trailing_result["indicators"]["bollinger"] is None
+
+        trailing_ctx = StrategyContext(
+            account_state=None,  # type: ignore[arg-type]
+            trade_date="2026-01-23",
+            symbols=("AAPL",),
+            _frames={"AAPL": trailing_frame},
+        )
+        trailing_hist_close = trailing_ctx.history("AAPL")["close"]
+        assert trailing_ctx.rsi(trailing_hist_close) is None
+        assert trailing_ctx.bollinger(trailing_hist_close) is None
+
+
+@pytest.mark.parametrize("dtype", ["Float32", "float32", "float64", "Float64"])
+def test_wilder_seed_precision_and_missing_observations(dtype):
+    from src.quantlib.indicators import _wilder_average
+
+    values = pd.Series([1.2, 3.4, None, 5.8, 1.1, None, 4.3], dtype=dtype)
+    original = values.copy()
+    observed = values.dropna()
+    seed = observed.iloc[:3].mean()
+    expected = pd.Series([seed, *observed.iloc[3:]]).ewm(alpha=1 / 3, adjust=False).mean()
+    result = _wilder_average(values, 3)
+    assert result.notna().tolist() == [False, False, False, True, True, False, True]
+    assert result.dropna().tolist() == expected.tolist()
+    pd.testing.assert_series_equal(values, original)
+
+
+class TestNiftyStoredTechnicals:
+    def test_nifty_daily_reads_the_stored_values_not_its_own_bars(self, monkeypatch):
+        """Trade D318: NIFTY's daily technicals are the registry's stored values; no bar fetch."""
+        stored = {"date": "2026-09-23", "close": 25169.5, "factors": {"nifty_rsi_14": 41.2}}
+        monkeypatch.setattr(
+            "src.tools.technical_indicator_tool.stored_nifty_technicals",
+            lambda symbol: stored if symbol == "NIFTY" else None,
+        )
+
+        def _no_fetch(**kwargs):
+            raise AssertionError("NIFTY must not be recomputed from fetched bars")
+
+        monkeypatch.setattr("src.tools.technical_indicator_tool.fetch_market_data", _no_fetch)
+        result = json.loads(TechnicalIndicatorTool().execute(symbol="NIFTY"))
+        assert result["ok"] is True
+        assert result["source"] == "factor_registry"
+        assert result["latest_date"] == "2026-09-23"
+        assert result["latest_close"] == 25169.5
+        assert result["indicators"] == {"nifty_rsi_14": 41.2}

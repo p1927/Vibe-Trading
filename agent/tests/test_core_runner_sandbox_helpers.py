@@ -118,23 +118,6 @@ class TestPrepareSandboxHome:
 
             shutil.rmtree(sandbox, ignore_errors=True)
 
-    def test_seeds_mootdx_config_from_real_home_when_present(self, tmp_path: Path) -> None:
-        real_home = tmp_path / "real_home"
-        mootdx_dir = real_home / ".mootdx"
-        mootdx_dir.mkdir(parents=True)
-        (mootdx_dir / "config.json").write_text(
-            json.dumps({"bestip": {"hq": ["1.2.3.4:7709"]}}), encoding="utf-8"
-        )
-
-        sandbox = runner._prepare_sandbox_home(real_home)
-        try:
-            written = json.loads((sandbox / ".mootdx" / "config.json").read_text(encoding="utf-8"))
-            assert written == {"bestip": {"hq": ["1.2.3.4:7709"]}}
-        finally:
-            import shutil
-
-            shutil.rmtree(sandbox, ignore_errors=True)
-
     def test_handles_missing_real_home_gracefully(self) -> None:
         sandbox = runner._prepare_sandbox_home(Path("/nonexistent/definitely/not/here"))
         try:

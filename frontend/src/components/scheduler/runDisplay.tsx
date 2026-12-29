@@ -4,6 +4,15 @@ import type { StatusTone } from "@/components/scheduler/StatusPill";
 
 /** The one lifecycle-status -> pill mapping for a scheduled run (list view and Jobs view). */
 export function runStatus(t: TFunction, run: ScheduledRun): { label: string; tone: StatusTone } {
+  if (run.paused) return { label: t("automation.paused"), tone: "neutral" };
+  if (run.execution_result && run.status === "completed") {
+    switch (run.execution_result) {
+      case "queued": return { label: t("automation.queued"), tone: "warning" };
+      case "skipped": return { label: t("automation.skipped"), tone: "neutral" };
+      case "completed": return { label: t("scheduled.statusCompleted"), tone: "success" };
+      default: return { label: t("scheduled.statusFailed"), tone: "danger" };
+    }
+  }
   switch (run.status) {
     case "completed":
       return { label: t("scheduled.statusCompleted"), tone: "success" };
@@ -48,11 +57,11 @@ export function resultNote(run: ScheduledRun): { tone: StatusTone; text: string 
 }
 
 /** Status pills + the last-error / dispatch-blocked / result-summary lines shared by both run rows. */
-export function RunNotes({ run, t }: { run: ScheduledRun; t: TFunction }) {
+export function RunNotes({ run, t, hideError = false }: { run: ScheduledRun; t: TFunction; hideError?: boolean }) {
   const note = resultNote(run);
   return (
     <>
-      {run.last_error && (
+      {!hideError && run.last_error && (
         <p className="break-words text-xs text-danger">{t("scheduled.lastError", { error: run.last_error })}</p>
       )}
       {run.dispatch_blocked_reason && (

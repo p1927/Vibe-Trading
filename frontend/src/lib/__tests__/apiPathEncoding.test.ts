@@ -23,13 +23,12 @@ describe("api path segments are encoded", () => {
       api.autoTitleSession(hostile),
       api.sendMessage(hostile, "hi"),
       api.cancelSession(hostile),
-      api.getSessionMessages(hostile),
       api.getSessionProvenance(hostile),
       api.getGoal(hostile),
       api.updateGoalStatus(hostile, {} as never),
     ]);
     const urls = fetchMock.mock.calls.map((call) => String((call as unknown[])[0]));
-    expect(urls).toHaveLength(14);
+    expect(urls).toHaveLength(13);
     for (const url of urls) {
       expect(url).not.toContain("../");
       expect(url).toContain(encodeURIComponent(hostile));

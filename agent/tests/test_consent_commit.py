@@ -11,6 +11,10 @@ Covers (live-trading SPEC, Consent §1/§3, Mandate §2):
 
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+
+
 import ast
 import json
 from datetime import datetime
@@ -564,6 +568,33 @@ def test_propose_opt_in_flatten_on_halt_stamps_profiles(live_runtime: Path) -> N
         assert profile["flatten_on_halt"] is True
 
 
+@pytest.mark.parametrize("flag", ["false", "False", "0", "no", ""])
+def test_propose_string_false_flatten_on_halt_stays_cancel_only(
+    live_runtime: Path, flag: str
+) -> None:
+    """A JSON-string "false" must not opt every profile into flattening."""
+    tool = ProposeMandateProfilesTool()
+    payload = json.loads(
+        tool.execute(broker="robinhood", ceilings=dict(_CEILINGS), flatten_on_halt=flag)
+    )
+    if flag == "":
+        assert payload["status"] == "error"
+        assert "flatten_on_halt" in payload["error"]
+        assert "profiles" not in payload
+        return
+    for profile in payload["profiles"]:
+        assert profile["flatten_on_halt"] is False
+
+
+def test_propose_string_true_flatten_on_halt_opts_in(live_runtime: Path) -> None:
+    tool = ProposeMandateProfilesTool()
+    payload = json.loads(
+        tool.execute(broker="robinhood", ceilings=dict(_CEILINGS), flatten_on_halt="true")
+    )
+    for profile in payload["profiles"]:
+        assert profile["flatten_on_halt"] is True
+
+
 def test_commit_persists_flatten_on_halt_from_profile(live_runtime: Path) -> None:
     """An opted-in proposal commits a mandate.json carrying flatten_on_halt=True."""
     tool = ProposeMandateProfilesTool()
@@ -643,8 +674,11 @@ def test_no_registered_tool_references_commit_mandate() -> None:
     """
     suspect_files = list((AGENT_DIR / "src" / "tools").glob("*.py"))
     suspect_files += [
-        AGENT_DIR / "src" / "agent" / "loop.py",
-        AGENT_DIR / "src" / "swarm" / "worker.py",
+        AGENT_DIR / "src" / "agent" / "runtime.py",
+        *(AGENT_DIR / "src" / "kernel").glob("*.py"),
+        *(AGENT_DIR / "src" / "product").rglob("*.py"),
+        *(AGENT_DIR / "src" / "session").glob("*.py"),
+        *(AGENT_DIR / "src" / "swarm").glob("*.py"),
     ]
     offenders: list[str] = []
     for path in suspect_files:
@@ -663,11 +697,11 @@ def test_no_registered_tool_references_commit_mandate() -> None:
     assert not offenders, f"commit_mandate is reachable from the agent surface: {offenders}"
 
 
-def test_registry_has_propose_tool_but_no_mandate_writer() -> None:
+def test_registry_has_propose_tool_but_no_mandate_writer(registry_goal_db) -> None:
     """The assembled registry exposes propose_mandate_profiles, no commit tool."""
     from src.tools import build_registry
 
-    registry = build_registry()
+    registry = build_registry(policy=ToolPolicy.from_config(get_env_config()))
     names = set(registry.tool_names)
     assert "propose_mandate_profiles" in names
     for forbidden in ("commit_mandate", "set_mandate", "write_mandate", "authorize_live"):
@@ -748,3 +782,54 @@ def test_leverage_ceiling_table(profile_leverage, ceiling_leverage, fits) -> Non
         )
         is fits
     )
+
+
+def test_exact_symbol_narrowing_reaches_the_mcp_gate(live_runtime, monkeypatch):
+    from tests.test_mandate_enforcement import _guard, _MockAdapter
+
+    # The fork's server ceiling is India equities; this upstream case trades a US symbol.
+    monkeypatch.setattr("src.live.mandate.ceilings.ASSET_CLASS_CEILING", ("us_equity",))
+
+    proposal = _propose()
+    commit_mandate(proposal_id=proposal["proposal_id"], ordinal=1, broker="robinhood",
+                   consent_ack=True, adjustments={"universe": ["MSFT"]}, account_ref="acct_ref")
+    mandate = load_mandate("robinhood")
+    assert mandate.universe.allowed_symbols == ("MSFT",)
+    adapter = _MockAdapter(positions=[], balance=5000.0)
+    guard = _guard(adapter)
+
+    def submit(symbol):
+        return json.loads(guard.execute(symbol=symbol, side="buy", instrument_type="equity", notional_usd=10))
+
+    denied = submit("AAPL")
+    assert denied["breach"]["limit"] == "allowed_symbols"
+    assert not adapter.order_calls
+    assert submit("MSFT")["status"] == "ok"
+    assert len(adapter.order_calls) == 1
+
+    path = paths.broker_dir("robinhood") / "mandate.json"
+    old = json.loads(path.read_text())
+    del old["universe"]["allowed_symbols"]
+    path.write_text(json.dumps(old))
+    assert submit("MSFT")["status"] == "blocked"
+    assert len(adapter.order_calls) == 1
+
+
+@pytest.mark.parametrize("universe", [[], "*", ["*"], ["AAPL", None], ["AAPL MSFT"], [""]])
+def test_bad_symbol_scope_does_not_grant_defaults(live_runtime, universe):
+    result = json.loads(ProposeMandateProfilesTool().execute(
+        broker="robinhood", ceilings=dict(_CEILINGS, universe=universe),
+    ))
+    assert result["status"] == "error"
+    assert load_mandate("robinhood") is None
+
+
+def test_symbol_ceiling_rechecked_at_commit(live_runtime):
+    proposal = _propose()
+    with pytest.raises(CommitError, match="exceeds the account ceilings"):
+        commit_mandate(
+            proposal_id=proposal["proposal_id"], ordinal=1, broker="robinhood",
+            consent_ack=True, adjustments={"universe": ["MSFT"]}, account_ref="acct_ref",
+            ceilings_ref={"universe": ["AAPL"]},
+        )
+    assert load_mandate("robinhood") is None

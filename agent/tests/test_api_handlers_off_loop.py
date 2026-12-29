@@ -1,6 +1,6 @@
 """Plain ``async def`` API handlers must do their store/file/network I/O off the event loop.
 
-The same guard as ``test_sse_job_streams_off_loop.py`` and ``test_swarm_handlers_off_loop.py``,
+The same guard as ``test_sse_job_streams_off_loop.py``,
 applied to the rest of the handlers found by the Trade backlog sweep
 .claude/backlog/items/2026-09-16-vibe-api-async-handlers-blocking-sweep.md:
 
@@ -24,13 +24,15 @@ thread other than the loop's.
 
 from __future__ import annotations
 
+import asyncio
+import threading
+import time
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import pytest
 
-from tests.test_sse_job_streams_off_loop import _StoreCalls
-from tests.test_swarm_handlers_off_loop import _await_with_probe, _endpoint
+from tests.test_sse_job_streams_off_loop import _MAX_LOOP_GAP_SECONDS, _StoreCalls
 
 _SESSION_ID = "sess-off-loop"
 _JOB_ID = "job-off-loop"
@@ -44,6 +46,50 @@ class _FakeRequest:
         return False
 
 
+def _await_with_probe(call: Callable[[], Awaitable[Any]], calls: _StoreCalls, expected_calls: int) -> Any:
+    """Await ``call()`` on a fresh loop next to a probe coroutine; assert the loop never stalled."""
+
+    async def _run() -> tuple[float, int, Any]:
+        loop_thread = threading.get_ident()
+        done = asyncio.Event()
+        max_gap = 0.0
+
+        async def _probe() -> None:
+            nonlocal max_gap
+            last = time.monotonic()
+            while not done.is_set():
+                await asyncio.sleep(0.01)
+                now = time.monotonic()
+                max_gap = max(max_gap, now - last)
+                last = now
+
+        probe = asyncio.create_task(_probe())
+        await asyncio.sleep(0)  # probe is running before the handler's first store call
+        try:
+            result = await call()
+        finally:
+            done.set()
+            await probe
+        return max_gap, loop_thread, result
+
+    max_gap, loop_thread, result = asyncio.run(_run())
+
+    assert len(calls.threads) == expected_calls
+    assert loop_thread not in calls.threads  # every store call ran off the loop thread
+    assert max_gap < _MAX_LOOP_GAP_SECONDS, f"event loop stalled for {max_gap:.2f}s during a store call"
+    return result
+
+
+def _endpoint(path: str, method: str) -> Callable[..., Awaitable[Any]]:
+    import api_server
+
+    return next(
+        r.endpoint
+        for r in api_server.app.routes
+        if getattr(r, "path", "") == path and method in getattr(r, "methods", ())
+    )
+
+
 # ---------------------------------------------------------------------------
 # Sessions
 # ---------------------------------------------------------------------------
@@ -53,7 +99,7 @@ def _session(title: str = "", last_attempt_id: str | None = None) -> SimpleNames
     return SimpleNamespace(
         session_id=_SESSION_ID,
         title=title,
-        status=SimpleNamespace(value="idle"),
+        status="idle",
         created_at="2026-09-16T00:00:00Z",
         updated_at="2026-09-16T00:00:00Z",
         last_attempt_id=last_attempt_id,
@@ -123,13 +169,12 @@ def test_create_session_writes_off_loop(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_delete_session_removes_off_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    import api_server
-
     calls = _StoreCalls()
     _install_session_service(monkeypatch, SimpleNamespace(delete_session=calls.blocking(True)))
-    monkeypatch.setattr(
-        api_server, "_goal_store", SimpleNamespace(delete_session_goals=calls.blocking(None))
-    )
+    import src.api.session_actions as session_actions
+
+    goals = SimpleNamespace(delete_session_goals=calls.blocking(None))
+    monkeypatch.setattr(session_actions, "_get_goal_store", lambda: goals)
     endpoint = _endpoint("/sessions/{session_id}", "DELETE")
 
     # delete_session (dir rmtree + search index), then the goal-store delete.
@@ -140,8 +185,10 @@ def test_delete_session_removes_off_loop(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_update_session_reads_and_writes_off_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _StoreCalls()
-    store = SimpleNamespace(get_session=calls.blocking(_session()), update_session=calls.blocking(None))
-    _install_session_service(monkeypatch, SimpleNamespace(store=store))
+    _install_session_service(
+        monkeypatch,
+        SimpleNamespace(get_session=calls.blocking(_session()), update_session=calls.blocking(None)),
+    )
     endpoint = _endpoint("/sessions/{session_id}", "PATCH")
 
     body = _await_with_probe(
@@ -155,6 +202,9 @@ def test_auto_title_session_store_io_off_loop(monkeypatch: pytest.MonkeyPatch) -
     import src.providers.chat as chat
 
     class _FakeLLM:
+        def __init__(self, **_kw: Any) -> None:
+            pass
+
         def chat(self, *_a: Any, **_kw: Any) -> SimpleNamespace:
             return SimpleNamespace(content="Probe title")
 
@@ -163,15 +213,19 @@ def test_auto_title_session_store_io_off_loop(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(chat, "ChatLLM", _FakeLLM)
     calls = _StoreCalls()
-    store = SimpleNamespace(get_session=calls.blocking(_session()), update_session=calls.blocking(None))
+    # The final recheck-and-commit stays synchronous on the loop (atomic against a manual rename).
     svc = SimpleNamespace(
-        store=store, get_messages=calls.blocking([_message(), _message("assistant", "answer")])
+        get_session=calls.blocking(_session()),
+        store=SimpleNamespace(get_session=lambda _sid: _session()),
+        update_session=lambda _s: None,
+        policy=None,
+        get_messages=calls.blocking([_message(), _message("assistant", "answer")]),
     )
     _install_session_service(monkeypatch, svc)
     endpoint = _endpoint("/sessions/{session_id}/title/auto", "POST")
 
-    # store.get_session, get_messages, store.update_session (the LLM fake doesn't block).
-    body = _await_with_probe(lambda: endpoint(session_id=_SESSION_ID), calls, 3)
+    # get_session and get_messages (the LLM fake doesn't block).
+    body = _await_with_probe(lambda: endpoint(session_id=_SESSION_ID), calls, 2)
 
     assert body["title"] == "Probe title"
 
@@ -221,7 +275,9 @@ def test_session_events_pre_reads_off_loop(monkeypatch: pytest.MonkeyPatch) -> N
 def _job(**config: Any) -> Any:
     from src.scheduled_research.models import ScheduledResearchJob
 
-    return ScheduledResearchJob(id=_JOB_ID, prompt="probe", schedule="3600000", config=dict(config))
+    job = ScheduledResearchJob(id=_JOB_ID, prompt="probe", schedule="3600000", config=dict(config))
+    job._stored_row = "{}"  # set by the real store; the response carries its revision
+    return job
 
 
 @pytest.fixture
@@ -235,7 +291,8 @@ def scheduled(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     from src.api import scheduled_routes
 
     def install_store(**store_attrs: Any) -> None:
-        monkeypatch.setattr(scheduled_routes, "_scheduled_research_store", SimpleNamespace(**store_attrs))
+        store = SimpleNamespace(**store_attrs)
+        monkeypatch.setattr(scheduled_routes, "_get_scheduled_research_store", lambda: store)
 
     return SimpleNamespace(routes=scheduled_routes, install_store=install_store)
 
@@ -272,7 +329,13 @@ def test_get_scheduled_run_reads_off_loop(scheduled) -> None:
 
 def test_create_scheduled_run_writes_off_loop(scheduled) -> None:
     calls = _StoreCalls()
-    scheduled.install_store(get=lambda _job_id: None, upsert=calls.blocking(None))
+    write = calls.blocking(None)
+
+    def create(job: Any) -> None:
+        write()
+        job._stored_row = "{}"
+
+    scheduled.install_store(create=create)
     endpoint = _endpoint("/scheduled-runs", "POST")
     request = scheduled.routes.CreateScheduledRunRequest(id=_JOB_ID, prompt="probe", schedule="3600000")
 
@@ -285,7 +348,7 @@ def test_create_scheduled_run_from_playbook_writes_off_loop(monkeypatch: pytest.
     playbook = SimpleNamespace(name="Probe", slug="probe", to_job=lambda **_kw: _job())
     monkeypatch.setattr(playbooks, "get_playbook", lambda _slug: playbook)
     calls = _StoreCalls()
-    scheduled.install_store(upsert=calls.blocking(None))
+    scheduled.install_store(create=calls.blocking(None))
     endpoint = _endpoint("/scheduled-runs/playbooks/{slug}", "POST")
     request = scheduled.routes.CreateRunFromPlaybookRequest()
 
@@ -296,10 +359,10 @@ def test_create_scheduled_run_from_playbook_writes_off_loop(monkeypatch: pytest.
 
 def test_delete_scheduled_run_writes_off_loop(scheduled) -> None:
     calls = _StoreCalls()
-    scheduled.install_store(delete=calls.blocking(True))
+    scheduled.install_store(get=calls.blocking(_job()), delete=calls.blocking(True))
     endpoint = _endpoint("/scheduled-runs/{job_id}", "DELETE")
 
-    assert _await_with_probe(lambda: endpoint(job_id=_JOB_ID), calls, 1).status_code == 204
+    assert _await_with_probe(lambda: endpoint(job_id=_JOB_ID), calls, 2).status_code == 204
 
 
 @pytest.mark.parametrize("action", ["pause", "resume"])

@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from src.config.accessor import get_env_config
+from src.product.tool_policy import ToolPolicy
 from src.agent.tool_arg_coercion import unwrap_item_arrays
 from src.agent.tools import BaseTool, ToolRegistry
 from src.config.schema import MCPServerConfig
@@ -146,7 +148,7 @@ def test_registry_execute_hands_tools_the_unwrapped_list() -> None:
             seen.update(kwargs)
             return "{}"
 
-    registry = ToolRegistry()
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
     registry.register(_Tool())
     registry.execute("record", {"actions_taken": {"item": ["entered NIFTY"]}})
     assert seen["actions_taken"] == ["entered NIFTY"]

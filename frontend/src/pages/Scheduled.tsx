@@ -1,20 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ResearchObject } from "@/components/ui/ResearchObject";
+import type { Target } from "@/components/settings/NotificationPanel";
+import { TaskInbox } from "./TaskInbox";
+import { AutomationPanel, ResearchControls } from "./AutomationPanel";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { useSearchParams } from "react-router";
-import { CalendarClock, ChevronDown, ChevronRight, Loader2, Pause, Play, Plus, Square, Trash2, Zap } from "lucide-react";
+import { ChartNoAxesCombined, ListChecks, CalendarClock, FolderKanban, Loader2, Pencil, Plus, Save, Trash2, X, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ConfirmDialog } from "@/components/common/ConfirmDialog";
-import { useConfirm } from "@/components/common/useConfirm";
-import { formatIst } from "@/lib/istTime";
-import { api, ApiError, type ScheduledRun, type SchedulerRegistryEntry } from "@/lib/api";
-import { LiveLogTail } from "@/components/scheduler/LiveLogTail";
-import { ScheduledJobDetailPanel } from "@/components/scheduler/ScheduledJobDetailPanel";
-import { StatusPill } from "@/components/scheduler/StatusPill";
+import { formatNumber } from "@/lib/formatters";
+import { StatusPill } from "@/components/StatusPill";
+import { SchedulerOps } from "@/components/scheduler/SchedulerOps";
 import { RunNotes, runStatus } from "@/components/scheduler/runDisplay";
-import { JobsPanel } from "@/components/scheduler/JobsPanel";
+import { api, request, ApiError, type ChannelAdapterStatus, type ProjectSummary, type ScheduledRun } from "@/lib/api";
 import {
   describeCadence,
+  formatInZone,
   formatIntervalMs,
   formatWallTime,
   formatWeekdays,
@@ -27,51 +27,16 @@ const hintClass = "text-xs text-muted-foreground";
 
 const POLL_MS = 15_000;
 
-// Mirrors the section keys computed server-side in
-// scheduled_research/sections.py (job_section) — kept in the same order the
-// tab strip renders them.
-const SECTION_ORDER = [
-  "prediction",
-  "hub",
-  "knowledge",
-  "options",
-  "trade_data",
-  "autonomous_agent",
-  "recording",
-  "general",
-] as const;
-
-const SECTION_LABEL_KEYS = {
-  prediction: "scheduled.section_prediction",
-  hub: "scheduled.section_hub",
-  knowledge: "scheduled.section_knowledge",
-  options: "scheduled.section_options",
-  trade_data: "scheduled.section_trade_data",
-  autonomous_agent: "scheduled.section_autonomous_agent",
-  recording: "scheduled.section_recording",
-  general: "scheduled.section_general",
-  // openalgo's five scheduler instances (Mechanism C) — see
-  // openalgo/services/scheduler_registry_service.py's VALID_SOURCES.
-  flow: "scheduled.section_flow",
-  historify: "scheduled.section_historify",
-  strategy: "scheduled.section_strategy",
-  chartink: "scheduled.section_chartink",
-  python_strategy: "scheduled.section_python_strategy",
-} as const;
-
-// Recorder sections are dynamic (one per stock_simulator market:
-// "recorder:us", "recorder:eu", ...), not a fixed set like Mechanism A's —
-// derive a display label instead of hardcoding one per market.
-function sectionLabel(t: TFunction, section: string): string {
-  if (section in SECTION_LABEL_KEYS) return t(SECTION_LABEL_KEYS[section as keyof typeof SECTION_LABEL_KEYS]);
-  if (section.startsWith("recorder:")) {
-    return t("scheduled.sectionRecorder", { market: section.slice("recorder:".length).toUpperCase() });
-  }
-  return section;
-}
-
 type DaysChoice = "every" | "weekdays";
 type ComposerMode = "time" | "advanced";
+type EmailDeliveryFormat = "" | "html" | "pdf";
+
+function isWeekdayCadence(weekdays: number[]): boolean {
+  return (
+    weekdays.length === 5 &&
+    weekdays.every((day, index) => day === index + 1)
+  );
+}
 
 function browserTimezone(): string {
   try {
@@ -79,6 +44,15 @@ function browserTimezone(): string {
   } catch {
     return "UTC";
   }
+}
+
+function maskDeliveryTarget(target: string): string {
+  if (target.length <= 2) return "•".repeat(target.length);
+  if (target.length <= 6) {
+    return `${target.slice(0, 1)}${"•".repeat(target.length - 2)}${target.slice(-1)}`;
+  }
+  const prefixLength = target.startsWith("-100") ? 4 : 3;
+  return `${target.slice(0, prefixLength)}••••${target.slice(-2)}`;
 }
 
 function timezoneOptions(): string[] {
@@ -95,63 +69,76 @@ function displayZone(run: ScheduledRun): string {
   return run.timezone ?? "UTC";
 }
 
-function formatInZone(epochMs: number, zone: string, locale: string): string {
-  const date = new Date(epochMs);
-  if (Number.isNaN(date.getTime())) return "—";
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      timeZone: zone,
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(date);
-  } catch {
-    return date.toISOString();
-  }
+const reviewInstruction = "When citing a saved financial revision, use facts:note_ID_rN.";
+
+function readBrief(prompt: string) {
+  const text = prompt.trim();
+  if (/^watch:note_[a-f0-9]{12}_r[1-9]\d*$/.test(text)) return { binding: text, question: "" };
+  const binding = text.match(/^review:note_[a-f0-9]{12}_r[1-9]\d*(?=\s|$)/)?.[0];
+  if (!binding) return { binding: "", question: prompt };
+  const body = text.slice(binding.length);
+  const suffix = "\n" + reviewInstruction;
+  return { binding, question: (body.endsWith(suffix) ? body.slice(0, -suffix.length) : body).trim() };
 }
 
 export function Scheduled() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
-  const [searchParams, setSearchParams] = useSearchParams();
 
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
-  // Read-only cross-service entries (Mechanism B/C — today just
-  // stock_simulator's recorder categories). Kept separate from `runs`
-  // rather than merged into one shape, since these have no pause/resume/
-  // delete/cancel controls yet.
-  const [registryEntries, setRegistryEntries] = useState<SchedulerRegistryEntry[]>([]);
-  // The cross-service registry and the executor status are secondary reads: their failure must not
-  // break the job list, but it must be visible (an unreachable registry reads as "no extra jobs").
-  const [registryError, setRegistryError] = useState<string | null>(null);
-  const [executor, setExecutor] = useState<{ enabled: boolean; running: boolean } | null>(null);
-  const [executorError, setExecutorError] = useState<string | null>(null);
-  const [resumingExecutor, setResumingExecutor] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const view = params.has("task") ? "tasks" : params.has("job") ? "schedule" : params.get("view");
+  // `section` is the Prediction panel's deep link into the Jobs view.
+  const panel = view === "tracking" || view === "tasks" || view === "jobs" ? view
+    : view === null && params.has("section") ? "jobs" : "schedule";
+  function panelLink(id: string) {
+    const next = new URLSearchParams(params);
+    for (const key of ["task", "job", "created", "section"]) next.delete(key);
+    next.set("view", id);
+    return "?" + next.toString();
+  }
+  const job = params.has("task") ? null : params.get("job");
+  const created = params.get("created");
+  const target = job && runs.find((run) => run.id === job && String(run.created_at) === created);
+  const linkedJob = useRef<HTMLLIElement>(null);
+  const found = !!target;
+  useLayoutEffect(() => {
+    if (found) {
+      linkedJob.current?.focus({ preventScroll: true });
+      linkedJob.current?.scrollIntoView?.({ block: "center" });
+    }
+  }, [job, created, found]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
-  const [confirm, confirmDialog] = useConfirm();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  // At most one row's live-log-tail is mounted at a time — expanding a
-  // second row collapses the first, so only one SSE connection is ever open.
-  const [expandedLogKey, setExpandedLogKey] = useState<string | null>(null);
-  // Kept separate from expandedLogKey — live-log-tail and job details are
-  // independent panels, so both may be open on the same row at once.
-  const [expandedDetailKey, setExpandedDetailKey] = useState<string | null>(null);
-  // "all" plus whatever section the URL asked for (e.g. a deep link from the
-  // Prediction tab's panel); an unknown/stale section value just falls back
-  // to showing every run rather than an empty list.
-  const [activeSection, setActiveSection] = useState<string>(
-    () => searchParams.get("section") || "all",
-  );
-  // "Scheduler" (configuration, grouped by section) vs "Jobs" (runtime
-  // monitoring — running first, live logs, pause/cancel/run-now). Orthogonal
-  // to activeSection: its own `?view=` query param, same pattern.
-  const [viewMode, setViewMode] = useState<"scheduler" | "jobs">(
-    () => (searchParams.get("view") === "jobs" ? "jobs" : "scheduler"),
-  );
-  const [bulkResumeBusy, setBulkResumeBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<ScheduledRun | null>(null);
+  const [editing, setEditing] = useState<ScheduledRun | null>(null);
+  const editingId = editing?.id;
+  const [channelStatus, setChannelStatus] = useState<Record<string, ChannelAdapterStatus>>({});
+  const [channelLoadError, setChannelLoadError] = useState(false);
 
-  const [prompt, setPrompt] = useState("");
+  const [projectId, setProjectId] = useState(() => params.get("project") ?? "");
+  const [pin, setPin] = useState(() => {
+    for (const key of ["watch", "review"]) {
+      const value = params.get(key);
+      if (projectId && value && /^note_[a-f0-9]{12}_r[1-9]\d*$/.test(value)) return key + ":" + value;
+    }
+    return "";
+  });
+  const [prompt, setPrompt] = useState(() =>
+    pin.startsWith("review:")
+      ? t("casebook.scheduleHint")
+      : projectId && !pin
+        ? t("scheduled.projectReviewPrompt")
+        : "",
+  );
+  const watchPin = pin.startsWith("watch:");
+  function visiblePrompt(value: string) {
+    const { binding, question } = readBrief(value);
+    if (binding.startsWith("watch:")) return t("casebook.watchSetup");
+    return question || t("casebook.review");
+  }
+  const composer = useRef<HTMLFormElement>(null);
+
   const [mode, setMode] = useState<ComposerMode>("time");
   const [time, setTime] = useState("09:00");
   const [days, setDays] = useState<DaysChoice>("weekdays");
@@ -161,11 +148,21 @@ export function Scheduled() {
   // it means the briefing stays in the app.
   const [deliveryChannel, setDeliveryChannel] = useState("");
   const [deliveryTarget, setDeliveryTarget] = useState("");
+  const [savedTargets, setSavedTargets] = useState<Target[]>([]);
+  const [deliveryTargetRef, setDeliveryTargetRef] = useState<string | null>(null);
+  const [deliveryFormat, setDeliveryFormat] = useState<EmailDeliveryFormat>("");
+  const [protectPdf, setProtectPdf] = useState(false);
+  const [emailPdfPasswordConfigured, setEmailPdfPasswordConfigured] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [savedId, setSavedId] = useState("");
+  const savedRun = runs.find(run => run.id === savedId);
   const [saving, setSaving] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
 
-  const zonesRef = useRef<string[] | null>(null);
-  if (zonesRef.current === null) zonesRef.current = timezoneOptions();
+  // Keep the full IANA list stable across composer keystrokes and background polls.
+  const zones = useMemo(() => timezoneOptions().map(zone => (
+    <option key={zone} value={zone}>{zone}</option>
+  )), []);
 
   // Stale-response guard: each refresh aborts the previous request and only
   // the newest sequence number may write state, so a slow 15s poll can never
@@ -179,25 +176,9 @@ export function Scheduled() {
     refreshController.current = controller;
     const seq = ++refreshSeq.current;
     try {
-      const [rows, registry, status] = await Promise.all([
-        api.listScheduledRuns(controller.signal),
-        // A down/unconfigured cross-service source must never break the
-        // page's own job list — degrade to "no extra rows", with the reason shown.
-        api.listSchedulerRegistry(controller.signal).then(
-          (value) => ({ value, error: null as string | null }),
-          (err: unknown) => ({ value: null, error: err instanceof Error ? err.message : String(err) }),
-        ),
-        api.getSchedulerStatus(controller.signal).then(
-          (value) => ({ value, error: null as string | null }),
-          (err: unknown) => ({ value: null, error: err instanceof Error ? err.message : String(err) }),
-        ),
-      ]);
+      const rows = await api.listScheduledRuns(controller.signal);
       if (seq !== refreshSeq.current) return;
-      setRuns(rows);
-      setRegistryEntries(registry.value?.entries ?? []);
-      setRegistryError(registry.error);
-      setExecutor(status.value);
-      setExecutorError(status.error);
+      setRuns(rows.filter(row => !["system:thesis-review","system:paper-settle","system:memory-consolidation"].includes(row.id)));
       setListError(null);
     } catch (error) {
       if (seq !== refreshSeq.current || controller.signal.aborted) return;
@@ -217,22 +198,61 @@ export function Scheduled() {
     };
   }, [refresh]);
 
-  // The executor always boots paused (D98): a human resumes it, and resuming starts every overdue job.
-  // Resume and Pause both ask through the one ConfirmDialog (no window.confirm).
-  const [executorConfirm, setExecutorConfirm] = useState<"resume" | "pause" | null>(null);
-  const changeExecutor = async (action: "resume" | "pause") => {
-    setExecutorConfirm(null);
-    setResumingExecutor(true);
-    try {
-      await (action === "resume" ? api.resumeScheduler() : api.pauseScheduler());
-      setExecutorError(null);
-      await refresh();
-    } catch (error) {
-      setExecutorError(error instanceof ApiError ? error.message : String(error));
-    } finally {
-      setResumingExecutor(false);
-    }
-  };
+  useEffect(() => {
+    let cancelled = false;
+    void request<{ targets: Target[] }>("/api/notifications?limit=1")
+      .then(response => { if (!cancelled) setSavedTargets(response.targets ?? []); })
+      .catch(() => { if (!cancelled) setChannelLoadError(true); });
+    void api.getChannelStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setChannelStatus(status.channels ?? {});
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setChannelStatus({});
+        setChannelLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.getChannelsConfig()
+      .then((config) => {
+        if (!cancelled) {
+          setEmailPdfPasswordConfigured(config.channels.email?.pdf_password_configured === true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setEmailPdfPasswordConfigured(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    // All statuses, so a job whose project was archived still shows its name.
+    Promise.resolve()
+      .then(() => api.listProjects("all"))
+      .then((result) => { if (!cancelled) setProjects(result.projects ?? []); })
+      .catch(() => { if (!cancelled) setProjects([]); });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Auto-disarm an armed delete after a few seconds (blur is unreliable on
+  // Safari/iOS, where buttons do not take focus on click).
+  useEffect(() => {
+    if (pendingDelete === null) return;
+    const timer = setTimeout(() => setPendingDelete(null), 5_000);
+    return () => clearTimeout(timer);
+  }, [pendingDelete]);
 
   function composedSchedule(): string | null {
     if (mode === "advanced") {
@@ -244,10 +264,72 @@ export function Scheduled() {
     return `${Number(match[2])} ${Number(match[1])} * * ${days === "every" ? "*" : "1-5"}`;
   }
 
-  async function handleCreate(event: React.FormEvent) {
+  function forgetBinding(clearProject = false) {
+    setPin("");
+    const next = new URLSearchParams(params);
+    next.delete("watch");
+    next.delete("review");
+    if (clearProject) next.delete("project");
+    if (next.toString() !== params.toString()) setParams(next, { replace: true });
+  }
+
+  function resetComposer() {
+    setEditing(null);
+    setPrompt("");
+    forgetBinding(true);
+    setMode("time");
+    setTime("09:00");
+    setDays("weekdays");
+    setAdvanced("");
+    setTimezone(browserTimezone());
+    setDeliveryChannel("");
+    setDeliveryTarget("");
+    setDeliveryTargetRef(null);
+    setDeliveryFormat("");
+    setProtectPdf(false);
+    setProjectId("");
+    setComposerError(null);
+  }
+
+  function beginEdit(run: ScheduledRun) {
+    const cadence = describeCadence(run.schedule);
+    setPendingDelete(null);
+    setEditing(run);
+    document.getElementById("scheduled-prompt")?.focus();
+    const { binding, question } = readBrief(run.prompt);
+    setPin(binding);
+    setPrompt(question);
+    composer.current?.scrollIntoView?.({block:"start"});
+    setTimezone(displayZone(run));
+    setDeliveryChannel(run.delivery_channel ?? "");
+    setDeliveryTarget(run.delivery_target ?? "");
+    setDeliveryTargetRef(run.delivery_target_ref);
+    setDeliveryFormat(run.delivery_format === "html" || run.delivery_format === "pdf" ? run.delivery_format : "");
+    setProtectPdf(run.protect_pdf === true);
+    setProjectId(run.project_id ?? "");
+    setComposerError(null);
+
+    if (cadence.kind === "daily") {
+      setMode("time");
+      setDays("every");
+      setTime(formatWallTime(cadence.hour, cadence.minute));
+      setAdvanced("");
+    } else if (cadence.kind === "weekly" && isWeekdayCadence(cadence.weekdays)) {
+      setMode("time");
+      setDays("weekdays");
+      setTime(formatWallTime(cadence.hour, cadence.minute));
+      setAdvanced("");
+    } else {
+      setMode("advanced");
+      setAdvanced(run.schedule);
+    }
+
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setComposerError(null);
-    if (!prompt.trim()) {
+    if (!prompt.trim() && !watchPin) {
       setComposerError(t("scheduled.promptRequired"));
       return;
     }
@@ -260,18 +342,27 @@ export function Scheduled() {
     try {
       const channel = deliveryChannel.trim();
       const target = deliveryTarget.trim();
-      if (channel && !target) {
+      if (channel && !target && !deliveryTargetRef) {
         setComposerError(t("scheduled.deliveryTargetRequired"));
         return;
       }
-      await api.createScheduledRun({
-        prompt: prompt.trim(),
+      const payload = {
+        prompt: watchPin ? pin : [pin, prompt.trim(), pin && reviewInstruction].filter(Boolean).join("\n"),
         schedule,
         timezone,
         delivery_channel: channel || null,
-        delivery_target: channel ? target : null,
-      });
-      setPrompt("");
+        delivery_target: channel && !deliveryTargetRef ? target : null,
+        delivery_format: channel === "email" && deliveryFormat ? deliveryFormat : null,
+        protect_pdf: channel === "email" && deliveryFormat === "pdf" && protectPdf,
+        delivery_target_ref: channel ? deliveryTargetRef : null,
+        // On edit, null removes the project; an unchanged id leaves the job's note in place.
+        project_id: projectId || null,
+      };
+      const saved = editing
+        ? await api.updateScheduledRun(editing.id, payload, editing.revision)
+        : await api.createScheduledRun(payload);
+      setSavedId(saved?.id ?? "");
+      resetComposer();
       await refresh();
     } catch (error) {
       setComposerError(error instanceof ApiError ? error.message : String(error));
@@ -280,142 +371,14 @@ export function Scheduled() {
     }
   }
 
-  async function handleDelete(run: ScheduledRun) {
-    const ok = await confirm({
-      title: t("scheduled.delete"),
-      description: t("scheduled.confirmDeleteAria", { prompt: run.prompt }),
-      confirmLabel: t("scheduled.confirmDelete"),
-      cancelLabel: t("common.cancel", { defaultValue: "Cancel" }),
-      tone: "destructive",
-    });
-    if (!ok) return;
+  async function handleConfirmedDelete({ id, revision }: ScheduledRun) {
+    setPendingDelete(null);
     try {
-      await api.deleteScheduledRun(run.id);
+      await api.deleteScheduledRun(id, revision);
+      if (editingId === id) resetComposer();
       await refresh();
     } catch (error) {
       setListError(error instanceof ApiError ? error.message : String(error));
-    }
-  }
-
-  async function handleTogglePause(run: ScheduledRun) {
-    setBusyId(run.id);
-    setActionError(null);
-    try {
-      if (run.paused) {
-        await api.resumeScheduledRun(run.id);
-      } else {
-        await api.pauseScheduledRun(run.id);
-      }
-      await refresh();
-    } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : String(error));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleToggleRegistryPause(entry: SchedulerRegistryEntry) {
-    setBusyId(entry.id);
-    setActionError(null);
-    try {
-      if (entry.source === "stock_simulator") {
-        // stock_simulator's job id is already the full
-        // "B:recorder:<name>:<category>" id — no splitting needed.
-        if (entry.enabled) {
-          await api.pauseStockSimSchedulerEntry(entry.id);
-        } else {
-          await api.resumeStockSimSchedulerEntry(entry.id);
-        }
-      } else {
-        // openalgo: `entry.section` is that entry's scheduler source
-        // ("flow", "historify", "strategy", "chartink", "python_strategy"),
-        // and the raw job id is entry.id with the "C:<source>:" prefix
-        // stripped.
-        const source = entry.section;
-        const jobId = entry.id.slice(`C:${source}:`.length);
-        if (entry.enabled) {
-          await api.pauseSchedulerRegistryEntry(source, jobId);
-        } else {
-          await api.resumeSchedulerRegistryEntry(source, jobId);
-        }
-      }
-      await refresh();
-    } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : String(error));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleTriggerRegistryEntry(entry: SchedulerRegistryEntry) {
-    setBusyId(entry.id);
-    setActionError(null);
-    try {
-      if (entry.source === "stock_simulator") {
-        await api.triggerStockSimSchedulerEntry(entry.id);
-      } else {
-        const source = entry.section;
-        const jobId = entry.id.slice(`C:${source}:`.length);
-        await api.triggerSchedulerRegistryEntry(source, jobId);
-      }
-      await refresh();
-    } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : String(error));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleCancelRun(run: ScheduledRun) {
-    setBusyId(run.id);
-    setActionError(null);
-    try {
-      await api.cancelScheduledRun(run.id);
-      await refresh();
-    } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : String(error));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleTriggerRun(run: ScheduledRun) {
-    setBusyId(run.id);
-    setActionError(null);
-    try {
-      await api.triggerScheduledRun(run.id);
-      await refresh();
-    } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : String(error));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  // The first *bulk* action in this file — deliberately uses Promise.allSettled
-  // (not the single-call try/catch every other handler here uses) so one
-  // failing job doesn't block the rest of a hot-reload's auto-paused jobs
-  // from resuming.
-  async function handleResumeAllAutoPaused() {
-    const targets = runs.filter((r) => r.paused && r.auto_paused_reason);
-    if (targets.length === 0) return;
-    setBulkResumeBusy(true);
-    setActionError(null);
-    try {
-      const results = await Promise.allSettled(targets.map((r) => api.resumeScheduledRun(r.id)));
-      const failed = results.filter((r) => r.status === "rejected").length;
-      if (failed > 0) {
-        setActionError(
-          t("scheduled.resumeAllPartialFailure", {
-            resumed: targets.length - failed,
-            total: targets.length,
-            failed,
-          }),
-        );
-      }
-      await refresh();
-    } finally {
-      setBulkResumeBusy(false);
     }
   }
 
@@ -438,7 +401,7 @@ export function Scheduled() {
 
   function verdictCell(run: ScheduledRun): ReactNode {
     const verdict = run.last_verdict;
-    if (verdict === null) {
+    if (verdict == null) {
       return (
         <p className={hintClass} data-testid={`verdict-empty-${run.id}`}>
           {t("scheduled.verdictEmpty")}
@@ -467,14 +430,19 @@ export function Scheduled() {
         </p>
       );
     }
+    const stateName = (state: string) => {
+      if (state === "no_calls") return t("scheduled.verdictNoCalls");
+      const key = state === "mixed" ? "MIXED" : state;
+      return t("scheduled.verdict_" + key, { defaultValue: state });
+    };
     const delta =
       verdict.previous && verdict.previous.outcome !== verdict.outcome
-        ? t("scheduled.verdictDelta", { was: verdict.previous.outcome, now: verdict.outcome })
+        ? t("scheduled.verdictDelta", { was: stateName(verdict.previous.outcome), now: stateName(verdict.outcome) })
         : null;
     return (
       <p className="break-words text-xs text-muted-foreground" data-testid={`verdict-line-${run.id}`}>
         <span className="font-medium text-foreground">
-          {verdict.items.map((item) => `${item.symbol} ${item.state}`).join(" · ")}
+          {verdict.items.map((item) => `${item.symbol} ${stateName(item.state)}${item.reason ? " · " + item.reason : ""}`).join(" · ")}
         </span>
         {" · "}
         {delta ? <span>{delta} · </span> : null}
@@ -483,97 +451,26 @@ export function Scheduled() {
     );
   }
 
-  function selectViewMode(mode: "scheduler" | "jobs") {
-    setViewMode(mode);
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (mode === "scheduler") {
-          next.delete("view");
-        } else {
-          next.set("view", mode);
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  }
+  const configuredDeliveryChannels = Object.values(channelStatus)
+    .filter((channel) => channel.configured && channel.enabled && channel.available)
+    .sort((a, b) => a.display_name.localeCompare(b.display_name));
 
-  function selectSection(section: string) {
-    setActiveSection(section);
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (section === "all") {
-          next.delete("section");
-        } else {
-          next.set("section", section);
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  }
-
-  const sectionCounts = new Map<string, number>();
-  for (const run of runs) {
-    sectionCounts.set(run.section, (sectionCounts.get(run.section) ?? 0) + 1);
-  }
-  for (const entry of registryEntries) {
-    sectionCounts.set(entry.section, (sectionCounts.get(entry.section) ?? 0) + 1);
-  }
-  const recorderSections = [...sectionCounts.keys()]
-    .filter((section) => section.startsWith("recorder:"))
-    .sort();
-  // openalgo's five scheduler sources ("flow", "historify", "strategy",
-  // "chartink", "python_strategy") are dynamic too — any section outside
-  // Mechanism A's fixed SECTION_ORDER and stock_simulator's "recorder:*"
-  // prefix is one of these.
-  const openalgoSections = [...sectionCounts.keys()]
-    .filter(
-      (section) =>
-        !(SECTION_ORDER as readonly string[]).includes(section) &&
-        !section.startsWith("recorder:"),
-    )
-    .sort();
-  const visibleSections = [
-    ...SECTION_ORDER.filter((section) => sectionCounts.has(section)),
-    ...recorderSections,
-    ...openalgoSections,
-  ];
-  const totalCount = runs.length + registryEntries.length;
-  const filteredRuns =
-    activeSection === "all" ? runs : runs.filter((run) => run.section === activeSection);
-  const filteredRegistryEntries =
-    activeSection === "all"
-      ? registryEntries
-      : registryEntries.filter((entry) => entry.section === activeSection);
+  const selectedChannel = deliveryChannel ? channelStatus[deliveryChannel] : undefined;
+  const selectedChannelIsAvailable = configuredDeliveryChannels.some(
+    (channel) => channel.name === deliveryChannel,
+  );
+  const targetLabel = t(`scheduled.deliveryTargetKind_${selectedChannel?.delivery_target_kind || "destination"}`, {
+    defaultValue: selectedChannel?.delivery_target_label || t("scheduled.deliveryTargetLabel"),
+  });
+  const targetPlaceholder = t(`scheduled.deliveryTargetPlaceholder_${selectedChannel?.delivery_target_kind || "destination"}`, {
+    defaultValue: selectedChannel?.delivery_target_placeholder || t("scheduled.deliveryTargetPlaceholder"),
+  });
+  const targetInputType =
+    selectedChannel?.delivery_target_input_type === "email" ? "email" : "text";
+  const targetSuggestions = selectedChannel?.delivery_target_suggestions ?? [];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6">
-      {confirmDialog}
-      <ConfirmDialog
-        open={executorConfirm !== null}
-        title={
-          executorConfirm === "resume"
-            ? t("scheduled.executorResume")
-            : t("scheduled.executorPause")
-        }
-        description={
-          executorConfirm === "resume"
-            ? t("scheduled.executorResumeConfirm")
-            : t("scheduled.executorPauseConfirm")
-        }
-        confirmLabel={
-          executorConfirm === "resume"
-            ? t("scheduled.executorResume")
-            : t("scheduled.executorPause")
-        }
-        cancelLabel={t("common.cancel", { defaultValue: "Cancel" })}
-        tone={executorConfirm === "resume" ? "primary" : "destructive"}
-        onConfirm={() => (executorConfirm ? changeExecutor(executorConfirm) : undefined)}
-        onCancel={() => setExecutorConfirm(null)}
-      />
+    <div className="mx-auto max-w-4xl space-y-5 px-3 py-5 sm:p-6">
       <header className="flex items-center gap-3">
         <CalendarClock className="h-6 w-6 text-primary" aria-hidden />
         <div>
@@ -582,114 +479,93 @@ export function Scheduled() {
         </div>
       </header>
 
-      {executorError ? (
-        <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-          {t("scheduled.executorStatusError", { error: executorError })}
+      <nav aria-label={t("scheduled.title")} className="flex items-stretch gap-1 rounded-xl bg-muted p-1">
+        {(
+          [
+            ["schedule", t("scheduled.listTitle"), CalendarClock],
+            ["tasks", t("inbox.title"), ListChecks],
+            ["jobs", t("scheduled.viewJobs"), Zap],
+            ["tracking", t("automation.tracking"), ChartNoAxesCombined],
+          ] as const
+        ).map(([id, title, Icon]) => (
+          <Link
+            key={id}
+            to={panelLink(id)}
+            aria-current={panel === id ? "page" : undefined}
+            className={cn(
+              "flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-center text-sm [overflow-wrap:anywhere] font-medium focus-visible:ring-2 focus-visible:ring-primary",
+              panel === id ? "bg-card text-primary shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon size={16} className="hidden sm:inline" aria-hidden />
+            {title}
+          </Link>
+        ))}
+      </nav>
+      <div id="automation-tasks" hidden={panel !== "tasks"}>
+        <TaskInbox />
+      </div>
+      {job && !loading && !found && !listError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("notices.resultUnavailable")}
         </p>
-      ) : executor && (!executor.enabled || !executor.running) ? (
-        <p
-          role="status"
-          data-testid="executor-banner"
-          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
-        >
-          {executor.enabled
-            ? t("scheduled.executorPaused")
-            : t("scheduled.executorDisabled")}
-          {executor.enabled && (
+      )}
+      <SchedulerOps
+        runs={runs}
+        refresh={refresh}
+        showJobs={panel === "jobs"}
+        formatNextRun={(run) => t("scheduled.nextRun", { when: formatInZone(run.next_run_at, displayZone(run), locale) })}
+      />
+      <div id="automation-tracking" hidden={panel === "tasks" || panel === "jobs"}>
+        <AutomationPanel scheduleOnly={panel === "schedule"} />
+      </div>
+      <div id="automation-schedule" className="space-y-5" hidden={panel !== "schedule"}>
+        <form ref={composer} onSubmit={handleSubmit} className="space-y-4 rounded-xl border bg-card p-5">
+          <div className="flex flex-wrap justify-between gap-2">
+            <h2 className="font-semibold">{t(editingId ? "scheduled.edit" : "scheduled.listTitle")}</h2>
+            <a href="#automation-history" className="text-sm text-primary underline underline-offset-4">
+              {t("automation.history")} · {runs.length}
+            </a>
+          </div>
+          {savedRun && !editing && !savedRun.paused && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">
+            {t("notices.saved")} · <a className="underline" href="#saved-schedule">{t("scheduled.nextRun", {when:formatInZone(savedRun.next_run_at, displayZone(savedRun), locale)})}</a>
+          </p>}
+          {pin && (
+            <p className="flex flex-wrap items-center gap-2 rounded-md bg-muted p-3 text-sm">
+              <span className="font-medium">{t(watchPin ? "casebook.watchSetup" : "casebook.review")}</span>
+              <Link className="underline" to={"/projects/" + encodeURIComponent(projectId)}>
+                {projects.find((p) => p.project_id === projectId)?.name ?? t("projects.title")}
+              </Link>
+              {!editingId && (
+                <button type="button" className="ms-auto underline" onClick={() => forgetBinding()}>
+                  {t("casebook.unlink")}
+                </button>
+              )}
+            </p>
+          )}
+          {editingId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
+            <p className="text-sm">{t("scheduled.editingHint")}</p>
             <button
               type="button"
-              data-testid="executor-resume"
-              disabled={resumingExecutor}
-              onClick={() => setExecutorConfirm("resume")}
-              className="ml-2 rounded border border-warning/40 px-2 py-0.5 font-medium hover:bg-warning/10 disabled:opacity-50"
+              onClick={resetComposer}
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition hover:text-foreground"
             >
-              {t("scheduled.executorResume")}
+              <X className="h-3.5 w-3.5" aria-hidden />
+              {t("scheduled.cancelEdit")}
             </button>
-          )}
-        </p>
-      ) : executor ? (
-        <p className="text-right text-xs text-muted-foreground">
-          <button
-            type="button"
-            data-testid="executor-pause"
-            disabled={resumingExecutor}
-            onClick={() => setExecutorConfirm("pause")}
-            className="rounded border px-2 py-0.5 hover:bg-muted/50 disabled:opacity-50"
-          >
-            {t("scheduled.executorPause")}
-          </button>
-        </p>
-      ) : null}
-      {registryError && (
-        <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-          {t("scheduled.registryError", { error: registryError })}
-        </p>
-      )}
-
-      <div className="flex gap-1.5" role="tablist" aria-label={t("scheduled.viewModeLabel")}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={viewMode === "scheduler"}
-          onClick={() => selectViewMode("scheduler")}
-          className={cn(
-            "rounded-full border px-3 py-1 text-xs transition",
-            viewMode === "scheduler"
-              ? "border-primary bg-primary/10 text-primary"
-              : "text-muted-foreground hover:bg-muted",
-          )}
-        >
-          {t("scheduled.viewScheduler")}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={viewMode === "jobs"}
-          onClick={() => selectViewMode("jobs")}
-          className={cn(
-            "rounded-full border px-3 py-1 text-xs transition",
-            viewMode === "jobs"
-              ? "border-primary bg-primary/10 text-primary"
-              : "text-muted-foreground hover:bg-muted",
-          )}
-        >
-          {t("scheduled.viewJobs")}
-        </button>
-      </div>
-
-      {viewMode === "jobs" && (
-        <JobsPanel
-          runs={runs}
-          registryEntries={registryEntries}
-          busyId={busyId}
-          bulkResumeBusy={bulkResumeBusy}
-          actionError={actionError}
-          expandedLogKey={expandedLogKey}
-          setExpandedLogKey={setExpandedLogKey}
-          onTogglePause={handleTogglePause}
-          onToggleRegistryPause={handleToggleRegistryPause}
-          onCancelRun={handleCancelRun}
-          onTriggerRun={handleTriggerRun}
-          onResumeAllAutoPaused={handleResumeAllAutoPaused}
-          streamUrlFor={(run) => () => api.scheduledRunStreamUrl(run.id)}
-          formatNextRun={(run) =>
-            t("scheduled.nextRun", { when: formatInZone(run.next_run_at, displayZone(run), locale) })
-          }
-        />
-      )}
-
-      {viewMode === "scheduler" && (
-      <>
-      <form onSubmit={handleCreate} className="space-y-4 rounded-lg border bg-card p-4">
-        <div className="space-y-1.5">
+          </div>
+        )}
+        <div hidden={watchPin} className="space-y-1.5">
           <label htmlFor="scheduled-prompt" className={labelClass}>
             {t("scheduled.promptLabel")}
           </label>
           <textarea
             id="scheduled-prompt"
-            required
-            rows={2}
-            value={prompt}
+            required={!watchPin}
+            rows={projectId && !pin ? 4 : 2}
+            readOnly={watchPin}
+            value={watchPin?t("casebook.watchSetup"):prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={t("scheduled.promptPlaceholder")}
             className={fieldClass}
@@ -769,43 +645,198 @@ export function Scheduled() {
               onChange={(e) => setTimezone(e.target.value)}
               className={fieldClass}
             >
-              {zonesRef.current.map((zone) => (
-                <option key={zone} value={zone}>
-                  {zone}
-                </option>
-              ))}
+              {zones}
             </select>
           </div>
         </div>
 
+        <div className="space-y-1.5">
+          <label htmlFor="scheduled-project" className={labelClass}>
+            {t("scheduled.projectLabel")}
+          </label>
+          <select
+            id="scheduled-project"
+            disabled={!!pin}
+            value={projectId}
+            onChange={(e) => setProjectId(e.target.value)}
+            className={fieldClass}
+          >
+            <option value="">{t("scheduled.projectNone")}</option>
+            {projects
+              .filter((project) => project.status === "active" || project.project_id === projectId)
+              .map((project) => (
+                <option key={project.project_id} value={project.project_id}>
+                  {project.status === "archived"
+                    ? `${project.name} · ${t("projects.status_archived")}`
+                    : project.name}
+                </option>
+              ))}
+            {projectId && !projects.some((project) => project.project_id === projectId) && (
+              <option value={projectId}>{t("scheduled.projectLabel")}</option>
+            )}
+          </select>
+          <p className={hintClass}>{t("scheduled.projectHint")}</p>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
+          <div className={cn("space-y-1.5",!deliveryChannel&&"sm:col-span-2")}>
             <label htmlFor="scheduled-delivery-channel" className={labelClass}>
               {t("scheduled.deliveryChannelLabel")}
             </label>
-            <input
+            <select
               id="scheduled-delivery-channel"
-              value={deliveryChannel}
-              onChange={(e) => setDeliveryChannel(e.target.value)}
-              placeholder={t("scheduled.deliveryChannelPlaceholder")}
+              value={deliveryTargetRef ? "ref:" + deliveryTargetRef : deliveryChannel}
+              onChange={(e) => {
+                const selection = savedTargets.find(t => "ref:" + t.ref === e.target.value);
+                if (selection) {
+                  setDeliveryTargetRef(selection.ref);
+                  setDeliveryChannel(selection.channel);
+                  setDeliveryTarget("");
+                  if (selection.channel !== "email") {
+                    setDeliveryFormat("");
+                    setProtectPdf(false);
+                  }
+                  return;
+                }
+                const nextChannel = e.target.value;
+                if (nextChannel !== deliveryChannel || deliveryTargetRef) {
+                  setDeliveryTarget("");
+                  setDeliveryTargetRef(null);
+                }
+                setDeliveryChannel(nextChannel);
+                if (nextChannel !== "email") {
+                  setDeliveryFormat("");
+                  setProtectPdf(false);
+                }
+              }}
               className={fieldClass}
-            />
-            <p className={hintClass}>{t("scheduled.deliveryHint")}</p>
+            >
+              <option value="">{t("scheduled.deliveryInApp")}</option>
+              {savedTargets.map(item => (
+                <option key={item.ref} value={"ref:" + item.ref}>{item.label} · {item.channel}</option>
+              ))}
+              {deliveryTargetRef && !savedTargets.some(item => item.ref === deliveryTargetRef) && (
+                <option value={"ref:" + deliveryTargetRef}>{t("scheduled.deliveryUnknownTarget")}</option>
+              )}
+              {deliveryChannel && !deliveryTargetRef && !selectedChannelIsAvailable && (
+                <option value={deliveryChannel}>
+                  {t("scheduled.deliveryChannelUnavailable", {
+                    channel: selectedChannel?.display_name || deliveryChannel,
+                  })}
+                </option>
+              )}
+              {configuredDeliveryChannels.map((channel) => (
+                <option key={channel.name} value={channel.name}>
+                  {channel.display_name}
+                </option>
+              ))}
+            </select>
+            {channelLoadError ? (
+              <p className="text-xs text-danger">{t("scheduled.deliveryChannelsLoadFailed")}</p>
+            ) : configuredDeliveryChannels.length === 0 && !savedTargets.length && !deliveryChannel ? (
+              <p className={hintClass}>{t("scheduled.deliveryNoChannels")}</p>
+            ) : (
+              <p className={hintClass}>{t("scheduled.deliveryHint")}</p>
+            )}
           </div>
-          <div className="space-y-1.5">
+          <div hidden={!deliveryChannel} className="space-y-1.5">
             <label htmlFor="scheduled-delivery-target" className={labelClass}>
-              {t("scheduled.deliveryTargetLabel")}
+              {targetLabel}
             </label>
             <input
               id="scheduled-delivery-target"
-              value={deliveryTarget}
-              onChange={(e) => setDeliveryTarget(e.target.value)}
-              placeholder={t("scheduled.deliveryTargetPlaceholder")}
+              type={deliveryTargetRef ? "text" : targetInputType}
+              disabled={!deliveryChannel || !!deliveryTargetRef}
+              value={deliveryTargetRef ? (savedTargets.find(x => x.ref === deliveryTargetRef)?.label ?? t("scheduled.deliveryUnknownTarget")) : deliveryTarget}
+              onChange={(e) => {
+                setDeliveryTarget(e.target.value);
+                setDeliveryTargetRef(null);
+              }}
+              placeholder={
+                deliveryChannel
+                  ? targetPlaceholder
+                  : t("scheduled.deliveryTargetDisabled")
+              }
               className={fieldClass}
             />
+            {deliveryChannel && !deliveryTargetRef && targetSuggestions.length > 0 && (
+              <select
+                aria-label={t("scheduled.deliveryKnownTargetLabel")}
+                value=""
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  setDeliveryTarget(e.target.value);
+                  setDeliveryTargetRef(null);
+                }}
+                className={fieldClass}
+              >
+                <option value="">{t("scheduled.deliveryKnownTargetPlaceholder")}</option>
+                {targetSuggestions.map((suggestion) => {
+                  const label = suggestion.kind
+                    ? t(`scheduled.deliverySuggestionKind_${suggestion.kind}`, {
+                        defaultValue: suggestion.label || suggestion.target,
+                      })
+                    : suggestion.label || suggestion.target;
+                  return (
+                    <option
+                      key={`${suggestion.kind || "target"}:${suggestion.target}`}
+                      value={suggestion.target}
+                    >
+                      {label} · {maskDeliveryTarget(suggestion.target)}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
           </div>
+          {deliveryChannel.trim() === "email" && (
+            <div className="space-y-1.5 sm:col-span-2">
+              <label htmlFor="scheduled-delivery-format" className={labelClass}>
+                {t("scheduled.deliveryFormatLabel")}
+              </label>
+              <select
+                id="scheduled-delivery-format"
+                value={deliveryFormat}
+                onChange={(e) => {
+                  const nextFormat = e.target.value as EmailDeliveryFormat;
+                  setDeliveryFormat(nextFormat);
+                  if (nextFormat !== "pdf") setProtectPdf(false);
+                }}
+                className={fieldClass}
+              >
+                <option value="">{t("scheduled.deliveryFormatDefault")}</option>
+                <option value="html">{t("scheduled.deliveryFormatHtml")}</option>
+                <option value="pdf">{t("scheduled.deliveryFormatPdf")}</option>
+              </select>
+              <p className={hintClass}>
+                {deliveryFormat === "html"
+                  ? t("scheduled.deliveryFormatHtmlHint")
+                  : deliveryFormat === "pdf"
+                    ? t("scheduled.deliveryFormatPdfHint")
+                    : t("scheduled.deliveryFormatDefaultHint")}
+              </p>
+              {deliveryFormat === "pdf" && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={protectPdf}
+                    disabled={!emailPdfPasswordConfigured && !protectPdf}
+                    onChange={(e) => setProtectPdf(e.target.checked)}
+                  />
+                  <span>{t("scheduled.deliveryProtectPdf")}</span>
+                </label>
+              )}
+              {deliveryFormat === "pdf" && !emailPdfPasswordConfigured && !protectPdf && (
+                <p className={hintClass}>{t("scheduled.deliveryProtectPdfUnavailable")}</p>
+              )}
+            </div>
+          )}
         </div>
 
+        <div className="flex flex-wrap gap-2 rounded-lg bg-muted/60 px-3 py-2 text-sm">
+          <b>{mode==="time" ? (days==="weekdays"?t("scheduled.daysWeekdays"):t("scheduled.daysEveryDay"))+" "+time:advanced}</b>
+          <span>{timezone}</span><span className="ms-auto">{selectedChannel?.display_name || (deliveryChannel?t("scheduled.deliveryUnknownTarget"):t("scheduled.deliveryInApp"))}</span>
+        </div>
         {composerError && (
           <p role="alert" className="text-sm text-danger">
             {composerError}
@@ -818,50 +849,31 @@ export function Scheduled() {
             disabled={saving}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-            {t("scheduled.create")}
+            {saving ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : editingId ? (
+              <Save className="h-4 w-4" aria-hidden />
+            ) : (
+              <Plus className="h-4 w-4" aria-hidden />
+            )}
+            {editingId ? t("scheduled.saveChanges") : t("scheduled.create")}
           </button>
+          {editingId && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={resetComposer}
+              className="rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted disabled:opacity-60"
+            >
+              {t("scheduled.cancelEdit")}
+            </button>
+          )}
           <p className={hintClass}>{t("scheduled.executorHint")}</p>
         </div>
       </form>
 
-      {!loading && totalCount > 0 && (
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={t("scheduled.filterBySection")}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeSection === "all"}
-            onClick={() => selectSection("all")}
-            className={cn(
-              "rounded-full border px-3 py-1 text-xs transition",
-              activeSection === "all"
-                ? "border-primary bg-primary/10 text-primary"
-                : "text-muted-foreground hover:bg-muted",
-            )}
-          >
-            {t("scheduled.allCount", { total: totalCount })}
-          </button>
-          {visibleSections.map((section) => (
-            <button
-              key={section}
-              type="button"
-              role="tab"
-              aria-selected={activeSection === section}
-              onClick={() => selectSection(section)}
-              className={cn(
-                "rounded-full border px-3 py-1 text-xs transition",
-                activeSection === section
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {sectionLabel(t, section)} ({sectionCounts.get(section)})
-            </button>
-          ))}
-        </div>
-      )}
-
-      <section aria-label={t("scheduled.listTitle")} className="rounded-lg border bg-card">
+      <section id="automation-history" aria-label={t("scheduled.listTitle")} className="scroll-mt-28 sm:scroll-mt-16 rounded-xl border bg-card">
+        <h2 className="border-b px-5 py-3 font-semibold">{t("scheduled.listTitle")} · {t("automation.history")} ({runs.length})</h2>
         {loading ? (
           <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -878,11 +890,10 @@ export function Scheduled() {
               {t("scheduled.retry")}
             </button>
           </div>
-        ) : totalCount === 0 ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">{t("scheduled.empty")}</p>
-        ) : filteredRuns.length === 0 && filteredRegistryEntries.length === 0 ? (
+        ) : runs.length === 0 ? (
           <p className="p-8 text-center text-sm text-muted-foreground">
-            {t("scheduled.noRunsInSection", { section: sectionLabel(t, activeSection) })}
+            <ResearchObject shape="schedule" />
+            {t("scheduled.empty")}
           </p>
         ) : (
           <>
@@ -891,42 +902,33 @@ export function Scheduled() {
               {listError}
             </p>
           )}
-          {actionError && (
-            <p role="alert" className="border-b px-4 py-2 text-xs text-danger">
-              {actionError}
-            </p>
-          )}
           <ul className="divide-y">
-            {filteredRuns.map((run) => {
+            {runs.map((run) => {
               const status = runStatus(t, run);
+              const active = run.status === "running" || run.delivery_status === "sending";
+              const latest = run.run_history?.[0];
               const zone = displayZone(run);
               return (
-                <li key={run.id} className="flex flex-wrap items-start gap-3 p-4">
+                <li key={run.id} id={run === savedRun ? "saved-schedule" : undefined} ref={run === target ? linkedJob : undefined}
+                  tabIndex={run === target ? -1 : undefined}
+                  className={cn("flex flex-wrap items-start gap-3 p-4",
+                    run === target && "border-s-2 border-primary bg-primary/5")}>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       {run.title && <span className="font-semibold">{run.title}</span>}
                       <span className="font-medium">{cadenceLabel(run)}</span>
                       <span className={hintClass}>{zone}</span>
                       <StatusPill label={status.label} tone={status.tone} />
-                      {run.paused && run.auto_paused_reason ? (
-                        <span title={run.auto_paused_reason}>
-                          <StatusPill label={t("scheduled.autoPaused")} tone="warning" />
-                        </span>
-                      ) : run.paused ? (
-                        <StatusPill label={t("scheduled.jobPaused")} tone="neutral" />
-                      ) : null}
                     </div>
-                    <p className="truncate text-sm text-muted-foreground">{run.prompt}</p>
-                    <p className={hintClass}>
-                      {run.status === "expired"
+                    <p className="line-clamp-2 break-words text-sm text-muted-foreground">{visiblePrompt(run.prompt)}</p>
+                    {run.paused ? <p className={hintClass}>{t("scheduled.pausedNoNextRun")}</p> : <p className={hintClass}>
+                      {["expired", "failed", "cancelled"].includes(run.status)
                         ? t("scheduled.noFurtherRuns", { defaultValue: "No further runs" })
-                        : run.paused
-                          ? t("scheduled.pausedNoNextRun")
-                          : t("scheduled.nextRun", {
+                        : t("scheduled.nextRun", {
                             when: formatInZone(run.next_run_at, zone, locale),
                           })}
-                    </p>
-                    {run.end_at && (
+                    </p>}
+                    {run.end_at != null && (
                       <p className={hintClass}>
                         {t("scheduled.endsAt", {
                           defaultValue: "Ends {{when}}",
@@ -934,197 +936,164 @@ export function Scheduled() {
                         })}
                       </p>
                     )}
-                    <RunNotes run={run} t={t} />
-                    {run.delivery_channel && (
-                      <p
-                        className={
-                          run.delivery_status === "failed"
-                            ? "break-words text-xs text-danger"
-                            : hintClass
-                        }
-                      >
-                        {t(`scheduled.delivery_${run.delivery_status}`, {
-                          channel: run.delivery_channel,
-                          defaultValue: t("scheduled.delivery_none", {
-                            channel: run.delivery_channel,
-                          }),
-                        })}
-                        {run.delivery_status === "failed" && run.delivery_error
-                          ? ` — ${run.delivery_error}`
-                          : ""}
+                    {run.project_id && (
+                      <p className={cn(hintClass, "flex items-center gap-1")}>
+                        <FolderKanban className="h-3.5 w-3.5" aria-hidden />
+                        {t("scheduled.projectSummary")}{" "}
+                        <Link
+                          to={`/projects/${encodeURIComponent(run.project_id)}${run.project_note_id ? `?note=${encodeURIComponent(run.project_note_id)}` : ""}`}
+                          className="text-foreground hover:text-primary hover:underline"
+                        >
+                          {projects.find((project) => project.project_id === run.project_id)?.name ?? t("projects.title")}
+                        </Link>
                       </p>
                     )}
-                    {verdictCell(run)}
+                    {latest?.project_attachment_failed && (
+                      <p className="text-xs text-warning">{t("scheduled.filing.unattached")}</p>
+                    )}
+                    {latest?.project_filing && (
+                      <p className={cn("text-xs", latest.project_filing === "failed" ? "text-danger"
+                        : latest.project_filing === "pending" ? "text-warning" : "text-muted-foreground")}>
+                        {t(`scheduled.filing.${latest.project_filing}`)}
+                        {latest.project_filing === "pending" && !run.paused && latest.filing_retry_at != null &&
+                          <> · {t("scheduled.filing.retry", { when: formatInZone(latest.filing_retry_at, zone, locale) })}</>}
+                      </p>
+                    )}
+                    {run.last_error && (
+                      <details className="break-words text-xs text-danger">
+                        <summary className="cursor-pointer">{t("projects.col_detail")}</summary>
+                        {t("scheduled.lastError", { error: run.last_error })}
+                      </details>
+                    )}
+                    <RunNotes run={run} t={t} hideError />
+                    {run.delivery_channel && (
+                      <>
+                        <p className={hintClass}>
+                          {t("scheduled.deliverySummary", {
+                            channel:
+                              channelStatus[run.delivery_channel]?.display_name ||
+                              run.delivery_channel,
+                            target:
+                              run.delivery_target_label ||
+                              run.delivery_target ||
+                              t("scheduled.deliveryUnknownTarget"),
+                          })}
+                        </p>
+                        <p
+                          className={
+                            run.delivery_status === "failed"
+                              ? "break-words text-xs text-danger"
+                              : hintClass
+                          }
+                        >
+                          {["unknown", "partial", "revoked"].includes(run.delivery_status)
+                            ? t(`notices.${run.delivery_status as "unknown" | "partial" | "revoked"}`)
+                            : t(`scheduled.delivery_${run.delivery_status}`, {
+                            channel:
+                              channelStatus[run.delivery_channel]?.display_name ||
+                              run.delivery_channel,
+                            defaultValue: t("scheduled.delivery_none", {
+                              channel:
+                                channelStatus[run.delivery_channel]?.display_name ||
+                                run.delivery_channel,
+                            }),
+                          })}
+                          {run.delivery_status === "failed" && run.delivery_error
+                            ? ` — ${run.delivery_error}`
+                            : ""}
+                        </p>
+                      </>
+                    )}
+                    {latest?.session_id && <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
+                      <Link className="font-medium text-primary underline underline-offset-4" to={"/?session=" + encodeURIComponent(latest.session_id)}>
+                        {t(latest.result === "completed" ? "notices.openResult" : latest.result === "queued" ? "inbox.progress" : "projects.col_detail")}
+                      </Link>
+                      <time className={hintClass}>{formatInZone(latest.at, zone, locale)}</time>
+                    </div>}
+                    {(!latest || run.last_verdict) && verdictCell(run)}
+                    {!!run.run_history?.length && (
+                      <details className={hintClass}>
+                        <summary className="cursor-pointer">{t("automation.history")}</summary>
+                        {run.run_history.map((entry, index) => (
+                          <div key={index} className="mt-2 flex flex-wrap gap-3">
+                            {entry.session_id ? (
+                              <Link className="underline" to={"/?session=" + encodeURIComponent(entry.session_id)}>
+                                {formatInZone(entry.at, zone, locale)}
+                              </Link>
+                            ) : formatInZone(entry.at, zone, locale)}
+                            <span>{entry.result === "queued" ? t("automation.queued") :
+                              entry.result === "completed" ? t("scheduled.statusCompleted") : t("scheduled.statusFailed")}</span>
+                            {entry.project_attachment_failed && index > 0 && <span>{t("scheduled.filing.unattached")}</span>}
+                            {entry.project_filing && index > 0 && <span>{t(`scheduled.filing.${entry.project_filing}`)}</span>}
+                            {entry.project_filing === "filed" && entry.filed_project_id && entry.project_revision && (
+                              <Link className="text-primary underline"
+                                to={`/projects/${encodeURIComponent(entry.filed_project_id)}?note=${encodeURIComponent(entry.project_revision)}`}>
+                                {t("projects.filedReview")}
+                              </Link>
+                            )}
+                            {entry.tokens != null && <span>{formatNumber(entry.tokens)} {t("agent.tokenUsage.live")}</span>}
+                          </div>
+                        ))}
+                      </details>
+                    )}
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    {run.status === "running" && (
+                  {run.source_type!=="system"&&<div className="flex flex-wrap items-center gap-1.5">
+                    {!active && !["expired", "cancelled"].includes(run.status) && <ResearchControls id={run.id} revision={run.revision} paused={run.paused} failed={run.status==="failed"} refresh={refresh} />}
+                    <button
+                      type="button"
+                      onClick={() => beginEdit(run)}
+                      disabled={active}
+                      aria-label={t("scheduled.editAria", { prompt: visiblePrompt(run.prompt) })}
+                      title={
+                        active
+                          ? t("scheduled.editRunningDisabled")
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden />
+                      {t("scheduled.edit")}
+                    </button>
+                    {pendingDelete?.id === run.id && pendingDelete.revision === run.revision ? (
+                      <>
+                        {/* Cancel first so an accidental double-click disarms instead of destroying. */}
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete(null)}
+                          className="rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted"
+                        >
+                          {t("layout.cancel")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmedDelete(pendingDelete)}
+                          aria-label={t("scheduled.confirmDeleteAria", { prompt: visiblePrompt(run.prompt) })}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-danger bg-danger/10 px-2.5 py-1.5 text-xs text-danger transition"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                          {t("scheduled.confirmDelete")}
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        disabled={busyId === run.id}
-                        onClick={() => void handleCancelRun(run)}
-                        aria-label={t("scheduled.cancelRunAria", { prompt: run.prompt })}
-                        className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                        onClick={() => setPendingDelete(run)}
+                        aria-label={t("scheduled.deleteAria", { prompt: visiblePrompt(run.prompt) })}
+                        className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted"
                       >
-                        <Square className="h-3.5 w-3.5" aria-hidden />
-                        {t("scheduled.cancelRun")}
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                        {t("scheduled.delete")}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      disabled={busyId === run.id}
-                      onClick={() => void handleTogglePause(run)}
-                      aria-label={
-                        run.paused
-                          ? t("scheduled.resumeJobAria", { prompt: run.prompt })
-                          : t("scheduled.pauseJobAria", { prompt: run.prompt })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {run.paused ? (
-                        <Play className="h-3.5 w-3.5" aria-hidden />
-                      ) : (
-                        <Pause className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      {run.paused ? t("scheduled.resumeJob") : t("scheduled.pauseJob")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(run)}
-                      aria-label={t("scheduled.deleteAria", { prompt: run.prompt })}
-                      className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                      {t("scheduled.delete")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedLogKey((prev) => (prev === run.id ? null : run.id))
-                      }
-                      aria-expanded={expandedLogKey === run.id}
-                      aria-label={t("scheduled.toggleLiveLog", { prompt: run.prompt })}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted"
-                    >
-                      {expandedLogKey === run.id ? (
-                        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      {t("scheduled.liveLog")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedDetailKey((prev) => (prev === run.id ? null : run.id))
-                      }
-                      aria-expanded={expandedDetailKey === run.id}
-                      aria-label={t("scheduled.toggleDetailsAria", { prompt: run.prompt })}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted"
-                    >
-                      {expandedDetailKey === run.id ? (
-                        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      {t("scheduled.viewDetails")}
-                    </button>
-                  </div>
-                  {expandedLogKey === run.id && (
-                    <LiveLogTail streamUrl={() => api.scheduledRunStreamUrl(run.id)} />
-                  )}
-                  {expandedDetailKey === run.id && <ScheduledJobDetailPanel jobId={run.id} />}
+                  </div>}
                 </li>
               );
             })}
           </ul>
-          {filteredRegistryEntries.length > 0 && (
-            <ul className="divide-y border-t">
-              {filteredRegistryEntries.map((entry) => (
-                <li key={entry.id} className="flex flex-wrap items-start gap-3 p-4">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{entry.label}</span>
-                      <StatusPill
-                        label={entry.enabled ? t("scheduled.entryActive") : t("scheduled.entryOff")}
-                        tone={entry.enabled ? "success" : "neutral"}
-                      />
-                      {!entry.controls.pause &&
-                        !entry.controls.resume &&
-                        !entry.controls.trigger_now && (
-                          <span className={hintClass}>{t("scheduled.readOnly")}</span>
-                        )}
-                    </div>
-                    <p className={hintClass}>{entry.schedule_display}</p>
-                    {entry.next_run_at != null && (
-                      <p className={hintClass}>
-                        {t("scheduled.nextRun", {
-                          when: formatIst(entry.next_run_at),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                  {(entry.controls.pause || entry.controls.resume) && (
-                    <button
-                      type="button"
-                      disabled={busyId === entry.id}
-                      onClick={() => void handleToggleRegistryPause(entry)}
-                      aria-label={
-                        entry.enabled
-                          ? t("scheduled.pauseJobAria", { prompt: entry.label })
-                          : t("scheduled.resumeJobAria", { prompt: entry.label })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {entry.enabled ? (
-                        <Pause className="h-3.5 w-3.5" aria-hidden />
-                      ) : (
-                        <Play className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      {entry.enabled ? t("scheduled.pauseJob") : t("scheduled.resumeJob")}
-                    </button>
-                  )}
-                  {entry.controls.trigger_now && (
-                    <button
-                      type="button"
-                      disabled={busyId === entry.id}
-                      onClick={() => void handleTriggerRegistryEntry(entry)}
-                      aria-label={t("scheduled.runNowAria", { prompt: entry.label })}
-                      className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <Zap className="h-3.5 w-3.5" aria-hidden />
-                      {t("scheduled.runNow")}
-                    </button>
-                  )}
-                  {entry.supports_live_log && entry.live_log_stream_url && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedLogKey((prev) => (prev === entry.id ? null : entry.id))
-                      }
-                      aria-expanded={expandedLogKey === entry.id}
-                      aria-label={t("scheduled.toggleLiveLog", { prompt: entry.label })}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted"
-                    >
-                      {expandedLogKey === entry.id ? (
-                        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      {t("scheduled.liveLog")}
-                    </button>
-                  )}
-                  {expandedLogKey === entry.id && entry.live_log_stream_url && (
-                    <LiveLogTail streamUrl={() => api.liveLogStreamUrl(entry.live_log_stream_url!)} />
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
           </>
         )}
       </section>
-      </>
-      )}
+      </div>
     </div>
   );
 }

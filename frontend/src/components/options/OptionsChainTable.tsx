@@ -1,8 +1,10 @@
+import { StrikeLadder } from "./StrikeLadder";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { useAnalysisState } from "@/hooks/useAnalysisState";
 import {
   bidAskSpreadPct,
   expirationLabel,
@@ -13,6 +15,9 @@ import {
 } from "@/lib/options";
 import { formatCurrency, MARKETS, type MarketId } from "@/lib/marketConfig";
 import { formatNumber } from "@/lib/formatters";
+import { formatIst, formatIstDate } from "@/lib/istTime";
+
+const DEFAULT_TICKER = "AAPL";
 
 function fmt(market: MarketId, v: number | null, maxDigits = 2): string {
   return formatCurrency(market, v, { maximumFractionDigits: maxDigits });
@@ -33,11 +38,17 @@ interface WingTableProps {
   rows: OptionsContractRow[];
   atmStrike: number | null;
   market: MarketId;
+  showAll?: boolean;
 }
 
-function WingTable({ title, rows, atmStrike, market }: WingTableProps) {
+function WingTable({ title, rows, atmStrike, market, showAll }: WingTableProps) {
   const { t } = useTranslation();
-  const sorted = useMemo(() => [...rows].sort((a, b) => a.strike - b.strike), [rows]);
+  const sorted = useMemo(() => {
+    const nearby = !showAll && atmStrike !== null
+      ? [...rows].sort((a, b) => Math.abs(a.strike - atmStrike) - Math.abs(b.strike - atmStrike)).slice(0, 15)
+      : rows;
+    return [...nearby].sort((a, b) => a.strike - b.strike);
+  }, [rows, atmStrike, showAll]);
 
   const headers = [
     t("options.chain.strike"),
@@ -94,7 +105,7 @@ function WingTable({ title, rows, atmStrike, market }: WingTableProps) {
                   <td className="py-1.5 pe-3 text-end tabular-nums">{fmt(market, row.bid)}</td>
                   <td className="py-1.5 pe-3 text-end tabular-nums">{fmt(market, row.ask)}</td>
                   <td className="py-1.5 pe-3 text-end tabular-nums text-muted-foreground">
-                    {fmtSpread(row.bid, row.ask)}
+                    {row.bid != null && row.ask != null && row.bid > row.ask ? <span className="text-warning">{t("options.chain.crossed")}</span> : fmtSpread(row.bid, row.ask)}
                   </td>
                   <td className="py-1.5 pe-3 text-end tabular-nums">{formatNumber(row.volume, { maximumFractionDigits: 0 })}</td>
                   <td className="py-1.5 pe-3 text-end tabular-nums">{formatNumber(row.open_interest, { maximumFractionDigits: 0 })}</td>
@@ -127,80 +138,74 @@ function SkeletonRows() {
 }
 
 interface Props {
-  /** Entry spot from the builder — anchors the ATM highlight when available. */
+  /** Entry spot from the builder: last-resort ATM anchor for chains that carry no ATM or LTP. */
   referenceSpot?: number;
   /** Market/source are controlled from the page-level selector (OptionsLab). */
-  market: MarketId;
-  source: IndiaOptionsSource;
+  market?: MarketId;
+  source?: IndiaOptionsSource;
   /** Underlying picked from the page-level India picker; ignored for `market === "us"`. */
   underlying?: string;
   /** Fired once a chain successfully loads, with whatever the source
-   * carries — lets the page align the payoff builder's entry_spot/strikes
-   * and contract multiplier to the actual market instead of leaving them at
-   * whatever scale the previous market's defaults were (e.g. ~100/100 for a
-   * US preset vs ~24000/25 for NIFTY). Either field may be absent (US/Yahoo
-   * carries neither; some India sources don't carry lot_size yet). */
+   * carries, so the page can align the payoff builder's entry_spot/strikes
+   * and contract multiplier to the actual market. Either field may be absent. */
   onChainMeta?: (meta: { spot?: number; lotSize?: number }) => void;
 }
 
-export function OptionsChainTable({
-  referenceSpot, market, source, underlying, onChainMeta,
-}: Props) {
-  const { t } = useTranslation();
-  const [tickerInput, setTickerInput] = useState(MARKETS[market].defaultTicker);
-  const [data, setData] = useState<OptionsChainData | null>(null);
+export function OptionsChainTable({ referenceSpot, market = "us", source, underlying, onChainMeta }: Props = {}) {
+  const { t, i18n } = useTranslation();
+  const defaultTicker = market === "us" ? DEFAULT_TICKER : underlying || MARKETS[market].defaultTicker;
+  // One draft per page selection: switching market/underlying never shows the previous market's chain.
+  const draftKey = market === "us" ? "options-chain" : `options-chain:${market}:${source ?? ""}:${defaultTicker}`;
+  const [draft, setDraft] = useAnalysisState(draftKey, { tickerInput: defaultTicker, data: null as OptionsChainData | null, fetchedAt: "", showAll: false });
+  const { tickerInput, data, fetchedAt, showAll } = draft;
+  const setTickerInput = (tickerInput: string) => setDraft((d) => ({ ...d, tickerInput }));
+  const setData = (data: OptionsChainData | null) => setDraft((d) => ({ ...d, data, fetchedAt: data ? new Date().toISOString() : "" }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Which source answered (a recorded/replayed chain and a live one look identical otherwise).
   const [answeredBy, setAnsweredBy] = useState<string | null>(null);
   const generation = useRef(0);
+  const lastRequest = useRef<{ ticker: string; expiration?: number }>({ ticker: defaultTicker });
 
-  const load = useCallback(
-    async (ticker: string, expiration?: number) => {
-      const gen = ++generation.current;
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await api.getOptionsChain(ticker, expiration, {
-          market,
-          source: market === "india_equity" ? source : undefined,
-        });
-        if (generation.current !== gen) return;
-        if (!res.ok || !res.data) {
-          setError(res.error || t("options.chain.errorTitle"));
-          setData(null);
-          return;
-        }
-        setData(res.data);
-        setAnsweredBy(res.source || null);
-        const ltp = res.data.underlying_ltp;
-        const lotSize = res.data.lot_size;
-        const meta: { spot?: number; lotSize?: number } = {};
-        if (ltp !== null && ltp !== undefined && Number.isFinite(ltp) && ltp > 0) meta.spot = ltp;
-        if (lotSize !== null && lotSize !== undefined && Number.isFinite(lotSize) && lotSize > 0) {
-          meta.lotSize = lotSize;
-        }
-        if (meta.spot !== undefined || meta.lotSize !== undefined) onChainMeta?.(meta);
-      } catch (e) {
-        if (generation.current !== gen) return;
-        setError(e instanceof Error ? e.message : t("options.chain.errorTitle"));
+  const load = useCallback(async (ticker: string, expiration?: number) => {
+    const gen = ++generation.current;
+    lastRequest.current = { ticker, expiration };
+    setLoading(true);
+    setError(null);
+    try {
+      const res = market === "us"
+        ? await api.getOptionsChain(ticker, expiration)
+        : await api.getOptionsChain(ticker, expiration, undefined, { market, source });
+      if (generation.current !== gen) return;
+      if (!res.ok || !res.data) {
+        setError(res.error || t("options.chain.errorTitle"));
         setData(null);
-      } finally {
-        if (generation.current === gen) setLoading(false);
+        return;
       }
-    },
-    [t, market, source, onChainMeta],
-  );
+      setData(res.data);
+      setAnsweredBy(res.source || null);
+      const ltp = res.data.underlying_ltp;
+      const lotSize = res.data.lot_size;
+      const meta: { spot?: number; lotSize?: number } = {};
+      if (ltp != null && Number.isFinite(ltp) && ltp > 0) meta.spot = ltp;
+      if (lotSize != null && Number.isFinite(lotSize) && lotSize > 0) meta.lotSize = lotSize;
+      if (meta.spot !== undefined || meta.lotSize !== undefined) onChainMeta?.(meta);
+    } catch (e) {
+      if (generation.current !== gen) return;
+      setError(e instanceof Error ? e.message : t("options.chain.errorTitle"));
+      setData(null);
+    } finally {
+      if (generation.current === gen) setLoading(false);
+    }
+  }, [t, market, source, onChainMeta, setDraft]);
 
-  // Re-fetch whenever the page-level market/source/underlying selection
-  // changes — reset the ticker to the selected one rather than re-querying
-  // the previous market's symbol against the new one.
+  // Own the initial request for each page selection. A US chain restored from the tab draft is refreshed by its
+  // load button; an India selection is re-read so the builder gets this underlying's spot and lot size.
   useEffect(() => {
-    const ticker =
-      market === "india_equity" ? underlying || MARKETS.india_equity.defaultTicker : MARKETS.us.defaultTicker;
-    setTickerInput(ticker);
-    setData(null);
-    void load(ticker);
+    setAnsweredBy(null);
+    if (market !== "us" || !data) void load(tickerInput.trim().toUpperCase() || defaultTicker);
+    return () => { generation.current += 1; };
+    // Translation changes must not invalidate an in-flight refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [market, source, underlying]);
 
@@ -208,19 +213,17 @@ export function OptionsChainTable({
     e.preventDefault();
     const ticker = tickerInput.trim().toUpperCase();
     if (!ticker) return;
-    void load(ticker);
+    void load(ticker, ticker === data?.ticker ? data?.expiration : undefined);
   };
 
-  const atmStrike = useMemo(() => {
-    if (!data) return null;
-    const rows = data.calls.length > 0 ? data.calls : data.puts;
-    if (rows.length === 0) return null;
-    const anchor =
-      referenceSpot !== undefined && Number.isFinite(referenceSpot) && referenceSpot > 0
-        ? referenceSpot
-        : [...rows].sort((a, b) => a.strike - b.strike)[Math.floor(rows.length / 2)].strike;
-    return rows[nearestStrikeIndex(rows, anchor)].strike;
-  }, [data, referenceSpot]);
+  let atmStrike = data?.atm_strike != null && Number.isFinite(data.atm_strike)
+    && data.atm_strike > 0 ? data.atm_strike : null;
+  // India sources may send no ATM strike: anchor on the chain's LTP, then the builder's entry spot.
+  if (atmStrike === null && data && market !== "us") {
+    const spot = data.underlying_ltp ?? referenceSpot;
+    const index = spot == null ? -1 : nearestStrikeIndex(data.calls, spot);
+    if (index >= 0) atmStrike = data.calls[index].strike;
+  }
 
   return (
     <section className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
@@ -243,13 +246,13 @@ export function OptionsChainTable({
               const exp = e.target.value === "" ? undefined : Number(e.target.value);
               if (data) void load(data.ticker, exp);
             }}
-            disabled={!data || loading}
+            disabled={!data || loading || data.ticker !== tickerInput.trim().toUpperCase()}
             aria-label={t("options.chain.expiration")}
             className="rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
           >
             {(data?.expirations ?? []).map((exp) => (
               <option key={exp} value={exp}>
-                {expirationLabel(exp)}
+                {market === "us" ? expirationLabel(exp, i18n.language) : formatIstDate(exp * 1000)}
               </option>
             ))}
           </select>
@@ -269,6 +272,11 @@ export function OptionsChainTable({
           {data.underlying_ltp != null ? ` · underlying ${formatNumber(data.underlying_ltp, { maximumFractionDigits: 2 })}` : ""}
         </p>
       ) : null}
+      {data && <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+        <span>{t("analysis.chainQuote", { ticker: data.ticker, price: fmt(market, data.underlying_price ?? data.underlying_ltp ?? null) })}</span>
+        <span>{t("analysis.lastFetched", { time: fetchedAt ? formatIst(fetchedAt) : "–" })}</span>
+        {atmStrike !== null && <button type="button" className="text-primary underline" onClick={() => setDraft((d) => ({ ...d, showAll: !d.showAll }))}>{t(showAll ? "analysis.nearAtm" : "analysis.allStrikes")}</button>}
+      </div>}
 
       {error && (
         <div className="mb-3 flex items-center justify-between gap-3 rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
@@ -277,9 +285,7 @@ export function OptionsChainTable({
           </span>
           <button
             type="button"
-            onClick={() =>
-              void load(data?.ticker ?? (tickerInput.trim().toUpperCase() || MARKETS[market].defaultTicker), data?.expiration)
-            }
+            onClick={() => void load(lastRequest.current.ticker, lastRequest.current.expiration)}
             className="shrink-0 rounded border border-danger/40 px-2.5 py-1 text-xs font-medium transition-colors hover:bg-danger/10"
           >
             {t("options.chain.retry")}
@@ -300,11 +306,12 @@ export function OptionsChainTable({
           <p className="text-sm text-muted-foreground">{t("options.chain.noData")}</p>
         ) : (
           <div className="flex flex-col gap-5">
+            <StrikeLadder key={data.ticker + ":" + data.expiration} data={data} showAll={showAll}/>
             {data.calls.length > 0 && (
-              <WingTable title={t("options.chain.calls")} rows={data.calls} atmStrike={atmStrike} market={market} />
+              <WingTable title={t("options.chain.calls")} rows={data.calls} atmStrike={atmStrike} market={market} showAll={showAll} />
             )}
             {data.puts.length > 0 && (
-              <WingTable title={t("options.chain.puts")} rows={data.puts} atmStrike={atmStrike} market={market} />
+              <WingTable title={t("options.chain.puts")} rows={data.puts} atmStrike={atmStrike} market={market} showAll={showAll} />
             )}
           </div>
         )

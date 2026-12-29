@@ -13,9 +13,12 @@ export const SUPPORTED_LANGUAGES = [
   { code: "ja", label: "日本語", dir: "ltr" as const },
   { code: "ko", label: "한국어", dir: "ltr" as const },
   { code: "ar", label: "العربية", dir: "rtl" as const },
+  { code: "fa", label: "فارسی", dir: "rtl" as const },
   { code: "es", label: "Español", dir: "ltr" as const },
   { code: "de", label: "Deutsch", dir: "ltr" as const },
   { code: "pt-BR", label: "Português (Brasil)", dir: "ltr" as const },
+  { code: "id", label: "Bahasa Indonesia", dir: "ltr" as const },
+  { code: "tr", label: "Türkçe", dir: "ltr" as const },
 ] as const;
 
 export type SupportedLanguageCode = (typeof SUPPORTED_LANGUAGES)[number]["code"];
@@ -26,9 +29,12 @@ const localeLoaders = {
   ja: () => import("./locales/ja.json"),
   ko: () => import("./locales/ko.json"),
   ar: () => import("./locales/ar.json"),
+  fa: () => import("./locales/fa.json"),
   es: () => import("./locales/es.json"),
   de: () => import("./locales/de.json"),
   "pt-BR": () => import("./locales/pt-BR.json"),
+  id: () => import("./locales/id.json"),
+  tr: () => import("./locales/tr.json"),
 } satisfies Record<LazyLanguageCode, () => Promise<{ default: typeof en }>>;
 
 const LANGUAGE_STORAGE_KEY = "i18nextLng";
@@ -36,6 +42,7 @@ const LOCALE_LOAD_ATTEMPTS = 2;
 const loadedLanguages = new Set<SupportedLanguageCode>(["en"]);
 const loadingLanguages = new Map<LazyLanguageCode, Promise<void>>();
 let lastStableLanguage: SupportedLanguageCode = "en";
+let localeChange: Promise<unknown> | undefined;
 
 function getLazyLanguage(code: string): LazyLanguageCode | undefined {
   return (Object.keys(localeLoaders) as LazyLanguageCode[]).find(
@@ -103,7 +110,7 @@ i18n.on("languageChanged", (lng) => {
 
   const previousLanguage = lastStableLanguage;
 
-  void loadLanguage(lazyLanguage)
+  localeChange = loadLanguage(lazyLanguage)
     .then(() => {
       // Do not let a slow import undo a newer language selection.
       if (getLazyLanguage(i18n.language) === lazyLanguage) {
@@ -156,6 +163,10 @@ i18n
       lookupLocalStorage: "i18nextLng",
     },
   });
+
+// Capture only the initial load, including its existing fallback. A later
+// language switch must keep the current route and its drafts mounted.
+export const initialLocaleReady = localeChange;
 
 applyDocumentDirection(i18n.language || "en");
 i18n.on("initialized", () => {

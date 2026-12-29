@@ -18,8 +18,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from fastapi.testclient import TestClient
 
 import api_server
+from src.config.accessor import reset_env_config
 
 # Unique substring of the non-loopback bind warning (api_server.py:3513).
 _BIND_WARN = "without API_AUTH_KEY set"
@@ -64,11 +66,16 @@ def test_is_loopback_bind_host(host: str, expected: bool) -> None:
     assert api_server._is_loopback_bind_host(host) is expected
 
 
+@pytest.fixture(autouse=True)
+def _isolate_serve_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep serve_main's frontend mount out of other tests sharing api_server.app."""
+    monkeypatch.setattr(api_server.app.router, "routes", list(api_server.app.routes))
+
+
 def _run_serve(argv: list[str]) -> str | None:
     """Invoke serve_main with uvicorn stubbed; return the host it bound to.
 
-    The frontend mount / static-file branches are short-circuited because
-    uvicorn.run raises SystemExit before reaching the server loop.
+    Frontend mounting happens before the stub exits the server loop.
     """
     captured: dict[str, object] = {}
 
@@ -99,7 +106,8 @@ def test_non_loopback_without_key_warns(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", None, raising=False)
+    monkeypatch.delenv("VIBE_TRADING_API_KEY", raising=False)
+    reset_env_config()
 
     _run_serve(["--host", "0.0.0.0"])
 
@@ -112,7 +120,8 @@ def test_loopback_does_not_warn(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", None, raising=False)
+    monkeypatch.delenv("VIBE_TRADING_API_KEY", raising=False)
+    reset_env_config()
 
     _run_serve(["--host", "127.0.0.1"])
 
@@ -125,7 +134,7 @@ def test_non_loopback_with_key_does_not_warn(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("API_AUTH_KEY", "secret")
-    monkeypatch.setattr(api_server, "_API_KEY", "secret", raising=False)
+    reset_env_config()
 
     _run_serve(["--host", "0.0.0.0"])
 
@@ -149,6 +158,10 @@ def test_serve_mounts_frontend_when_routes_include_router_without_path(
     api_server.app.routes.insert(0, SimpleNamespace())
     try:
         assert _run_serve([]) == "127.0.0.1"
+        api_server.app.routes.pop(0)
+        response = TestClient(api_server.app).get("/")
+        assert response.status_code == 200
+        assert response.text == "<div>Vibe-Trading</div>\n"
     finally:
         # Also drops the fake SPA `serve` mounted on "/", which would answer later tests' requests.
         api_server.app.router.routes[:] = routes_before
@@ -156,7 +169,7 @@ def test_serve_mounts_frontend_when_routes_include_router_without_path(
 
 @pytest.mark.unit
 def test_cli_serve_parser_defaults_to_loopback() -> None:
-    """``vibe-trading serve`` run directly parses through ``_legacy``, not ``cli.main``."""
-    from cli import _legacy
+    """``vibe-trading serve`` run directly must bind loopback, like the server's own default."""
+    from cli.commands.parser import build_parser
 
-    assert _legacy._build_parser().parse_args(["serve"]).host == "127.0.0.1"
+    assert build_parser().parse_args(["serve"]).host == "127.0.0.1"

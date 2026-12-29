@@ -33,9 +33,28 @@ agent/uploads/
 # commits.
 agent/mlruns/
 agent/log/
-# Same runtime artifacts, but written to the repo root when the CLI or server
-# is started from there — sessions.db holds real session transcripts and
-# live/ holds broker audit and kill-switch state.
+# The same runtime artifacts, written to the repo root whenever the runtime
+# root resolves here — which it does for anyone whose shell exports
+# VIBE_TRADING_HOME as this checkout, and for a CLI or server started from it.
+#
+# This list is the set of children `get_runtime_root()` can create; keep it
+# closed against `agent/src/config/paths.py` and the connector `sdk.py`
+# CONFIG_FILENAME sites rather than adding entries one incident at a time.
+# It was built that way and had gaps: /swarm/runs/ was ignored while /swarm/
+# was not, and workspace/ — created by get_workspace_path() on any channel
+# adapter import — was not covered at all. Several of these carry secrets
+# (auth/ holds the Codex token, connectors/ and connections.json hold broker
+# credentials) or tamper-evident state (live/ holds the hash-chained audit
+# ledger), so a stray `git add -A` here is a credential leak, not just noise.
+# The per-broker config files below were missing until 2026-09-11 even though
+# this comment already claimed them; agent/tests/test_gitignore_runtime_files.py
+# now derives the filename constants from the code and fails on any gap.
+# The structured config (agent.json and its YAML twins) was missed the same
+# way until 2026-09-21: it holds IM channel credentials that the Feishu QR
+# login and the channel settings routes write here.
+/agent.json
+/agent.yaml
+/agent.yml
 /sessions.db
 /sessions.db-shm
 /sessions.db-wal
@@ -43,10 +62,63 @@ agent/log/
 /runs/
 /shadow_runs/
 /shadow_accounts/
-/swarm/runs/
+/shadow_reports/
+/strategies/
+/swarm/
+/desk/
 /live/
 /uploads/
+/generated_reports/
 /imports/
+/workspace/
+/auth/
+/connectors/
+/portfolio/
+/scheduled_research/
+/memory/
+/memory_index/
+/memory_index.db
+/memory_index.db-shm
+/memory_index.db-wal
+/projects/
+/cache/
+/data/
+/reports/
+/hypotheses/
+/history/
+/br-data/
+/pairing/
+/connections.json
+/connections.json.lock
+/trading-connections.json
+/portfolio.json
+/config.yaml
+/swarm-agent.json
+/strategy_discovery.db
+/alpaca.json
+/binance.json
+/dhan.json
+/etoro.json
+/futu.json
+/ibkr-local.json
+/kis.json
+/kis-token-*.json
+/longbridge.json
+/mt5.json
+/okx.json
+/shoonya.json
+/tiger.json
+/toss.json
+/openalgo.json
+/.env
+/media/
+/fonts/
+/qveris.json
+/trade/
+/toss-token.json
+/trading212.json
+/upbit.json
+/zerodha.json
 agent/tests/*_result.json
 .ruff_cache/
 frontend/dist/
@@ -139,3 +211,17 @@ bench_report.json
 # Grounding ledger persisted by ad-hoc verification scripts into tests/
 agent/tests/artifacts/
 .idea/*
+
+/custom-llm-providers.json
+
+# Local simulated account ledgers
+/paper-trading/
+/paper/
+/shadow/
+
+# Runtime background command previews and restart outcomes
+/background-tasks/
+
+# Prerendered docs pages (written by wiki/scripts/prerender_docs.mjs at deploy time)
+wiki/docs/latest/
+wiki/docs/zh/

@@ -9,6 +9,7 @@ import time
 from contextlib import suppress
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from src.channels.manager import ChannelManager
 from src.channels.pairing import PAIRING_COMMAND_META_KEY, handle_pairing_command
 from src.config.paths import get_data_dir
 from src.session.models import Message, Session
-from src.session.service import SessionBusyError
+from src.session.models import SessionBusyError
 
 logger = logging.getLogger(__name__)
 
@@ -69,20 +70,30 @@ class ChannelRuntime:
         self._manager_task: asyncio.Task[Any] | None = None
         self._handler_tasks: set[asyncio.Task[None]] = set()
         self._running = False
+        self._lifecycle_lock = asyncio.Lock()
 
     async def start(self, *, start_manager: bool = True) -> None:
-        """Start channel processing and, optionally, platform adapters."""
-        if self._running:
-            return
-        self._session_map = self._load_session_map()
-        self._running = True
-        if start_manager and self.manager is not None:
-            self._manager_task = asyncio.create_task(self.manager.start_all())
-            await asyncio.sleep(0)
-        self._consumer_task = asyncio.create_task(self._consume_loop())
+        """Start processing once any previous shutdown has finished.
+
+        Args:
+            start_manager: Start configured platform adapters alongside the consumer.
+        """
+        async with self._lifecycle_lock:
+            if self._running:
+                return
+            self._session_map = self._load_session_map()
+            self._running = True
+            if start_manager and self.manager is not None:
+                self._manager_task = asyncio.create_task(self.manager.start_all())
+                await asyncio.sleep(0)
+            self._consumer_task = asyncio.create_task(self._consume_loop())
 
     async def stop(self) -> None:
         """Stop channel processing and platform adapters."""
+        async with self._lifecycle_lock:
+            await self._stop()
+
+    async def _stop(self) -> None:
         self._running = False
         if self._consumer_task is not None:
             self._consumer_task.cancel()
@@ -193,7 +204,23 @@ class ChannelRuntime:
                 include_shell_tools=False,
             )
             attempt_id = result.get("attempt_id") if isinstance(result, dict) else None
-            reply = await self._wait_for_reply(session_id, attempt_id)
+            from src.channels.attempt_progress import AttemptProgress
+
+            events = getattr(self.session_service, "thread_events", None)
+            is_visible = (partial(self.manager.should_send_progress, msg.channel)
+                          if self.manager is not None else None)
+            progress = (AttemptProgress(self.bus, events, msg, session_id, attempt_id,
+                                        is_visible=is_visible)
+                        if events is not None and attempt_id else None)
+            try:
+                reply = await self._wait_for_reply(session_id, attempt_id, progress=progress)
+            except BaseException:
+                if progress is not None:
+                    await progress.close(resuming=True)
+                raise
+            else:
+                if progress is not None:
+                    await progress.close(resuming=False)
             reply_content = reply.content
             try:
                 from src.scheduled_research.proposals import latest_pending_for_session
@@ -205,14 +232,24 @@ class ChannelRuntime:
                 job = proposal.get("job") or {}
                 schedule = job.get("schedule") or {}
                 delivery = job.get("delivery") or {}
-                action = "create" if proposal.get("operation") == "create" else "cancel"
+                action = proposal.get("operation")
+                project = f"Project · {job['project_id']}\n" if job.get("project_id") else ""
+                email_format = ""
+                if delivery.get("channel") == "email":
+                    label = {"html": "HTML", "pdf": "PDF"}.get(delivery.get("format"), "plain text")
+                    email_format = f"Email format: {label}\n"
+                    if delivery.get("format") == "pdf":
+                        protection = "on" if delivery.get("protect_pdf") is True else "off"
+                        email_format += f"PDF password protection: {protection}\n"
                 reply_content = (
                     f"{reply_content}\n\n"
                     f"[Scheduled research confirmation · {action}]\n"
                     f"Task: {job.get('title') or job.get('id') or '?'}\n"
+                    f"{project}"
                     f"Schedule: {schedule.get('expression') or '-'} · "
                     f"{schedule.get('timezone') or 'UTC'}\n"
                     f"Delivery: {delivery.get('target_label') or 'in-app only'}\n"
+                    f"{email_format}"
                     'Reply exactly "confirm" (确认) to commit, or "cancel" (取消) '
                     "to discard."
                 )
@@ -221,10 +258,12 @@ class ChannelRuntime:
                     channel=msg.channel,
                     chat_id=msg.chat_id,
                     content=reply_content,
+                    media=self._report_media(reply),
                     metadata={
                         "_channel_runtime": True,
                         "attempt_id": attempt_id,
                         "session_id": session_id,
+                        **{key: msg.metadata[key] for key in ("chat_type", "root_id") if key in msg.metadata},
                         # QQ (and other platforms) need the originating message id
                         # to reply as a passive message; without it, replies are
                         # treated as active messages and rejected for
@@ -295,7 +334,7 @@ class ChannelRuntime:
             if is_commit:
                 result = commit_proposal(proposal["proposal_id"])
                 action = (
-                    "created" if proposal.get("operation") == "create" else "cancelled"
+                    {"create":"created","cancel":"cancelled","pause":"paused","resume":"resumed","check":"queued"}.get(proposal.get("operation"))
                 )
                 content = (
                     f"✅ Scheduled research job {action}: "
@@ -334,22 +373,34 @@ class ChannelRuntime:
         self._save_session_map()
         return session_id
 
-    async def _wait_for_reply(self, session_id: str, attempt_id: str | None) -> Message:
+    @staticmethod
+    def _report_media(reply: Message) -> list[str]:
+        """Attach verified reports from this attempt, never model-written paths."""
+        from src.tools.report_artifacts import report_path
+        media = []
+        for report in reply.metadata.get("generated_reports", []):
+            if not isinstance(report, dict) or not isinstance(report.get("report_id"), str):
+                continue
+            path = report_path(report["report_id"])
+            if path is not None and str(path) not in media:
+                media.append(str(path))
+        return media
+
+    async def _wait_for_reply(self, session_id: str, attempt_id: str | None, *, progress: Any = None) -> Message:
         deadline = time.monotonic() + self.config.reply_timeout_s
-        last_assistant: Message | None = None
         while time.monotonic() < deadline:
+            if progress is not None:
+                await progress.poll()
             messages = self.session_service.get_messages(session_id, limit=200)
             for message in reversed(messages):
                 if message.role != "assistant":
                     continue
+                # A reply linked to an earlier attempt answers an earlier
+                # question; sending it here would answer this one wrongly.
                 if attempt_id and message.linked_attempt_id != attempt_id:
-                    if last_assistant is None:
-                        last_assistant = message
                     continue
                 return message
             await asyncio.sleep(self.config.poll_interval_s)
-        if last_assistant is not None:
-            return last_assistant
         raise TimeoutError("timed out waiting for assistant reply")
 
     def _load_session_map(self) -> dict[str, str]:

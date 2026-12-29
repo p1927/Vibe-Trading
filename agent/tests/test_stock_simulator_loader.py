@@ -12,6 +12,7 @@ import pytest
 
 from backtest.loaders import stock_simulator_loader as mod
 from backtest.loaders.stock_simulator_loader import DataLoader, _resolve_symbol
+from tests.loader_contract import assert_loader_contract
 
 
 class _FakeBar:
@@ -139,6 +140,7 @@ def test_fetch_aggregates_1min_bars_into_daily_ohlcv(monkeypatch) -> None:
     out = loader.fetch(["NIFTY"], "2024-04-01", "2024-04-02")
     assert "NIFTY" in out
     df = out["NIFTY"]
+    assert_loader_contract(df, context="stock_simulator daily aggregate")
     assert list(df.columns) == ["open", "high", "low", "close", "volume"]
     assert df.index.name == "trade_date"
     assert len(df) == 2

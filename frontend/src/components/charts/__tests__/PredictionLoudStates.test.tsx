@@ -98,6 +98,7 @@ describe("OptionsPayoffChart", () => {
     expect(pnl).toEqual([
       [90, -50],
       [100, 20],
+      [110, null],
     ]);
   });
 });
@@ -129,7 +130,7 @@ describe("ExternalPredictionsComparisonChart", () => {
 });
 
 describe("CorrelationMatrix", () => {
-  it("leaves an unknown cell out instead of drawing r = 0", () => {
+  it("marks an unknown cell with a dash instead of drawing r = 0", () => {
     render(
       <CorrelationMatrix
         labels={["A", "B"]}
@@ -139,12 +140,11 @@ describe("CorrelationMatrix", () => {
         ]}
       />,
     );
-    const data = (lastOption().series as Array<{ data: Array<{ value: [number, number, number] }> }>)[0].data;
-    expect(data.map((d) => d.value)).toEqual([
-      [0, 0, 1],
-      [0, 1, 0.5],
-      [1, 1, 1],
-    ]);
+    const series = (lastOption().series as Array<{
+      data: Array<{ value: [number, number, number] }>;
+      label: { formatter: (p: unknown) => string };
+    }>)[0];
+    expect(series.data.map((d) => series.label.formatter(d))).toEqual(["1.00", "—", "0.50", "1.00"]);
   });
 });
 

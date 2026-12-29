@@ -9,15 +9,17 @@ import datetime as dt
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 from backtest.loaders.yahoo_loader import (
     DataLoader,
     _epoch_seconds,
-    _is_intraday_interval,
     _is_supported,
     _rows_to_frame,
     _to_yahoo_interval,
 )
+from backtest.loaders.base import is_intraday_interval
+from tests.loader_contract import assert_loader_contract
 
 
 def _epoch(date_str: str) -> int:
@@ -75,7 +77,7 @@ class TestSymbolGating:
         assert _is_supported("bbd-b.to") is True
 
     def test_rejects_others(self):
-        assert _is_supported("601398.SH") is False
+        assert _is_supported("900901.SH") is False
         assert _is_supported("BTC-USDT") is False
         assert _is_supported("") is False
 
@@ -107,24 +109,24 @@ class TestIntervalMap:
 
 
 class TestIsIntradayInterval:
-    """_is_intraday_interval splits minute/hour from day/week/month."""
+    """is_intraday_interval splits minute/hour from day/week/month."""
 
     def test_daily_is_not_intraday(self):
-        assert _is_intraday_interval("1D") is False
-        assert _is_intraday_interval("1d") is False
+        assert is_intraday_interval("1D") is False
+        assert is_intraday_interval("1d") is False
 
     def test_weekly_monthly_not_intraday(self):
-        assert _is_intraday_interval("1W") is False
-        assert _is_intraday_interval("1M") is False
-        assert _is_intraday_interval("1mo") is False
+        assert is_intraday_interval("1W") is False
+        assert is_intraday_interval("1M") is False
+        assert is_intraday_interval("1mo") is False
 
     def test_minute_and_hour_are_intraday(self):
-        assert _is_intraday_interval("1H") is True
-        assert _is_intraday_interval("5m") is True
-        assert _is_intraday_interval("15min") is True
+        assert is_intraday_interval("1H") is True
+        assert is_intraday_interval("5m") is True
+        assert is_intraday_interval("15min") is True
 
     def test_empty_defaults_daily(self):
-        assert _is_intraday_interval("") is False
+        assert is_intraday_interval("") is False
 
 
 class TestDailyIndexNormalization:
@@ -165,9 +167,10 @@ class TestDailyIndexNormalization:
         rows = [
             _intraday_stamped_row("2024-01-02", 10, 11, 9, 10.5, 1000),
         ]
-        df = _rows_to_frame(rows, "2024-01-01", "2024-01-31", "1H")
+        df = _rows_to_frame(rows, "2024-01-01", "2024-01-31", "1H", code="AAPL.US")
         ts = df.index[0]
-        assert ts.hour == 14 and ts.minute == 30
+        # 14:30 UTC is the 09:30 New York open, labelled on that clock.
+        assert ts == pd.Timestamp("2024-01-02 09:30", tz="America/New_York")
 
     def test_default_interval_normalizes_to_midnight(self):
         rows = [_intraday_stamped_row("2024-01-02", 10, 11, 9, 10.5, 1000)]
@@ -199,6 +202,7 @@ class TestRowsToFrame:
         df = _rows_to_frame(rows, "2024-01-01", "2024-01-31")
         assert list(df.columns) == ["open", "high", "low", "close", "volume"]
         assert df.index.name == "trade_date"
+        assert_loader_contract(df, context="canonical frame")
         assert isinstance(df.index, pd.DatetimeIndex)
         assert df.index.tz is None
         assert all(str(df[col].dtype) == "float64" for col in df.columns)
@@ -249,6 +253,24 @@ class TestFetch:
         assert kwargs["period2"] == _epoch("2024-01-31") + 86400
         assert kwargs["interval"] == "1d"
 
+    def test_fetch_preserves_provider_quote_currency(self):
+        rows = [_row("2024-01-02", 10, 11, 9, 10.5, 1000)]
+        with patch(
+            "backtest.loaders.yahoo_loader.yahoo_client.get_chart",
+            return_value=(rows, "ARS"),
+        ):
+            out = DataLoader().fetch(["GGAL.BA"], "2024-01-01", "2024-01-31")
+        assert out["GGAL.BA"].attrs["quote_currency"] == "ARS"
+
+    def test_fetch_leaves_missing_quote_currency_absent(self):
+        rows = [_row("2024-01-02", 10, 11, 9, 10.5, 1000)]
+        with patch(
+            "backtest.loaders.yahoo_loader.yahoo_client.get_chart",
+            return_value=(rows, ""),
+        ):
+            out = DataLoader().fetch(["AAPL.US"], "2024-01-01", "2024-01-31")
+        assert "quote_currency" not in out["AAPL.US"].attrs
+
     def test_fetch_india_symbol(self):
         rows = [
             _row("2024-01-02", 10, 11, 9, 10.5, 1000),
@@ -268,7 +290,7 @@ class TestFetch:
         with patch(
             "backtest.loaders.yahoo_loader.yahoo_client.get_chart"
         ) as mock_chart:
-            out = DataLoader().fetch(["601398.SH"], "2024-01-01", "2024-01-31")
+            out = DataLoader().fetch(["900901.SH"], "2024-01-01", "2024-01-31")
         assert out == {}
         mock_chart.assert_not_called()
 
@@ -294,6 +316,8 @@ class TestFetch:
         assert frame.attrs == {
             "quote_currency": "GBP",
             "currency_conversion": "GBp→GBP (÷100)",
+            "timestamp_basis": "session_date",
+            "timezone": "UTC",
         }
         assert mock_chart.call_args.args[0] == "VOD.L"
 
@@ -310,6 +334,8 @@ class TestFetch:
         assert frame.attrs == {
             "quote_currency": "GBP",
             "currency_conversion": "none",
+            "timestamp_basis": "session_date",
+            "timezone": "UTC",
         }
 
     def test_usd_quoted_lse_line_is_omitted(self):
@@ -348,7 +374,7 @@ class TestFetch:
         assert _is_supported("BARC.L")
         # Irish ISE is out of scope; .IL must not be claimed.
         assert not _is_supported("DCC.IL")
-        assert not _is_supported("601398.SH")
+        assert not _is_supported("200002.SZ")
         good_rows = [_row("2024-01-02", 10, 11, 9, 10.5, 1000)]
 
         def fake_chart(symbol, **_kwargs):
@@ -389,8 +415,111 @@ class TestLoaderMetadata:
         loader = DataLoader()
         assert loader.name == "yahoo"
         assert loader.markets == {
-            "us_equity", "hk_equity", "india_equity", "kr_equity", "ca_equity",
-            "vietnam_equity", "uk_equity",
+            "us_equity", "hk_equity", "india_equity", "kr_equity", "jp_equity", "ca_equity",
+            "vietnam_equity", "uk_equity", "ar_equity", "br_equity", "a_share", "taiwan_equity",
+            "europe_equity",
         }
         assert loader.requires_auth is False
         assert loader.is_available() is True
+
+
+@pytest.mark.parametrize(
+    ("symbol", "declared", "admitted"),
+    [
+        ("GGAL.BA", "ARS", True),
+        ("GGALD.BA", "USD", False),  # BYMA's dollar line for Galicia
+        ("GGALD.BA", "", False),
+        ("DLR.TO", "CAD", True),
+        ("DLR-U.TO", "USD", False),  # the TSX's US-dollar unit of the same fund
+    ],
+)
+def test_fetch_admits_a_line_only_in_its_markets_currency(
+    symbol: str, declared: str, admitted: bool
+) -> None:
+    """ar_equity is one ARS pool and ca_equity one CAD pool; both venues list USD lines."""
+    rows = [_row("2024-01-02", 4.1, 4.3, 4.0, 4.2, 1000)]
+    with patch(
+        "backtest.loaders.yahoo_loader.yahoo_client.get_chart",
+        return_value=(rows, declared),
+    ):
+        out = DataLoader().fetch([symbol], "2024-01-01", "2024-01-31")
+    assert (symbol in out) is admitted
+    if admitted:
+        assert out[symbol].attrs["quote_currency"] == declared
+
+
+@pytest.mark.parametrize("symbol", ["601398.SH", "601398.SS", "000001.SZ", "688001.SH", "300750.SZ"])
+@pytest.mark.parametrize("currency", ["CNY", "USD", ""])
+def test_mainland_currency_and_original_identity(symbol, currency):
+    rows = [_row("2024-01-02", 4.1, 4.3, 4.0, 4.2, 1000)]
+    with patch("backtest.loaders.yahoo_loader.yahoo_client.get_chart", return_value=(rows, currency)):
+        out = DataLoader().fetch([symbol], "2024-01-01", "2024-01-31")
+    assert (symbol in out) is (currency == "CNY")
+    if out:
+        assert out[symbol].attrs["quote_currency"] == "CNY"
+        assert DataLoader.volume_units["a_share"] == "shares"
+
+
+def test_intraday_normalization_declares_exchange_bar_open():
+    frame = _rows_to_frame(
+        [_intraday_stamped_row("2026-11-12", 10, 11, 9, 10, 100)],
+        "2026-11-12", "2026-11-12", interval="1m", code="AAPL.US",
+    )
+    assert frame.index[0] == pd.Timestamp("2026-11-12 09:30", tz="America/New_York")
+    assert frame.attrs == {"timezone": "America/New_York", "timestamp_basis": "bar_open"}
+
+
+def test_intraday_normalization_needs_the_symbol():
+    with pytest.raises(ValueError, match="symbol"):
+        _rows_to_frame(
+            [_intraday_stamped_row("2026-11-12", 10, 11, 9, 10, 100)],
+            "2026-11-12", "2026-11-12", interval="1m",
+        )
+
+
+def test_hk_minute_history_pages_and_verifies_exchange_grid(monkeypatch):
+    from backtest.loaders import yahoo_client, yfinance_loader
+
+    calls = []
+    day = 86400
+
+    def fetch(code, interval, period1, period2):
+        calls.append((period1, period2))
+        assert interval == "1m" and period2 - period1 <= 8 * day
+        rows = []
+        for t in range(period1, period2, day):
+            if pd.Timestamp(t, unit="s").weekday() >= 5:
+                continue
+            for minute in [*range(90, 240), *range(300, 480), 488]:
+                rows.append(dict(trade_date=t + minute * 60, open=1, high=1, low=1, close=1,
+                                 volume=0 if minute == 90 else 500))
+        return rows, "HKD"
+
+    monkeypatch.setenv("VIBE_TRADING_DATA_CACHE", "0")
+    monkeypatch.setattr(yahoo_client, "get_chart", fetch)
+    args = (["00700.HK"], "2026-11-17", "2026-11-25")
+    for loader in (DataLoader(), yfinance_loader.DataLoader()):
+        calls.clear()
+        frame = loader.fetch(*args, interval="1m")["00700.HK"]
+        assert len(calls) == 2 and calls[0][1] == calls[1][0]
+        assert len(frame) == 7 * 330 and frame.volume.eq(0).sum() == 7
+        assert frame.attrs["coverage_verified"] and frame.attrs["excluded_auction_points"] == 7
+        assert str(frame.index.tz) == "Asia/Hong_Kong"
+
+    def corrupt(*a, **kw):
+        rows, currency = fetch(*a, **kw)
+        if kw["period1"] == _epoch("2026-11-25"):
+            rows.pop(30)
+        return rows, currency
+
+    monkeypatch.setattr(yahoo_client, "get_chart", corrupt)
+    with pytest.raises(ValueError, match="missing=1"):
+        DataLoader()._fetch_one("0700.HK", args[1], args[2], "1m")
+
+
+@pytest.mark.parametrize("bad", [None, -1, float("inf"), 1.2, "bad"])
+def test_hk_missing_volume_is_not_zero(bad):
+    stamp = _epoch("2026-11-17") + 90 * 60
+    row = dict(trade_date=stamp, open=3, high=4, low=2, close=4, volume=bad)
+    with pytest.raises(ValueError, match="whole shares"):
+        _rows_to_frame([row], "2026-11-17", "2026-11-17", "1m", code="0700.HK")

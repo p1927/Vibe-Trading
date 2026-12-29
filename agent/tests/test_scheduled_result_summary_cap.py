@@ -10,11 +10,9 @@ import json
 from pathlib import Path
 
 import pytest
-from src.scheduled_research.executor import (
-    LAST_RESULT_CONFIG_KEY,
-    ScheduledResearchExecutor,
-    cap_result_summary,
-)
+from src.scheduled_research import run_outcome
+from src.scheduled_research.executor import ScheduledResearchExecutor
+from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY, cap_result_summary
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.run_outcome import run_error_detail
 from src.scheduled_research.store import ScheduledResearchJobStore
@@ -73,7 +71,7 @@ def test_variants_huge_list_huge_string_unserialisable_and_deep_nesting() -> Non
 def test_module_default_limit_applies(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.scheduled_research import executor
 
-    monkeypatch.setattr(executor, "RESULT_SUMMARY_MAX_BYTES", 100)
+    monkeypatch.setattr(run_outcome, "RESULT_SUMMARY_MAX_BYTES", 100)
     assert cap_result_summary({"status": "ok", "big": "x" * 50, "rows": list(range(500))})["truncated"] is True
 
 

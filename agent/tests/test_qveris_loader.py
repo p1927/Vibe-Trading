@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from backtest.loaders import qveris_loader as qv
+from tests.loader_contract import assert_loader_contract
 from backtest.loaders.base import NoAvailableSourceError
 from backtest.loaders.registry import (
     FALLBACK_CHAINS,
@@ -243,6 +244,7 @@ class TestFetch:
 
         assert list(out) == ["AAPL.US"]
         df = out["AAPL.US"]
+        assert_loader_contract(df, context="qveris happy path")
         assert list(df.columns) == ["open", "high", "low", "close", "volume"]
         assert df.index.name == "trade_date"
         assert isinstance(df.index, pd.DatetimeIndex)

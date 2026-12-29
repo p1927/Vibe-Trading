@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import i18n from "@/i18n";
 import { SourcePrioritySettings } from "@/components/settings/SourcePrioritySettings";
 import { toast } from "sonner";
@@ -24,7 +24,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-const A_SHARE_DEFAULT = ["tencent", "mootdx", "eastmoney", "baostock", "akshare", "tushare", "local"];
+const A_SHARE_DEFAULT = ["tencent", "eastmoney", "baostock", "yahoo", "akshare", "tushare", "local"];
 const CRYPTO_DEFAULT = ["okx", "binance", "ccxt", "yfinance", "local"];
 const FOREX_DEFAULT = ["mt5", "akshare", "yfinance", "local"];
 
@@ -66,8 +66,44 @@ describe("SourcePrioritySettings", () => {
     apiMock.getDataSourceSettings.mockResolvedValue(dataSourceSettings());
   });
 
-  afterEach(() => {
+  it("keeps raw diagnostics out of load failures", async () => {
+    apiMock.getDataSourceSettings.mockRejectedValueOnce(new Error("private-detail"));
+    render(<SourcePrioritySettings />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Settings are unavailable");
+    expect(screen.queryByText("private-detail")).toBeNull();
+  });
+
+  afterEach(async () => {
     cleanup();
+    await i18n.changeLanguage("en");
+  });
+
+  it.each([
+    ["en", "Taiwan Equities"], ["zh-CN", "台湾股票"],
+    ["ja", "台湾株"], ["ko", "대만 주식"],
+    ["ar", "الأسهم التايوانية"], ["fa", "سهام تایوان"],
+    ["es", "Acciones de Taiwán"], ["de", "Taiwanesische Aktien"],
+    ["pt-BR", "Ações de Taiwan"], ["id", "Saham Taiwan"],
+    ["tr", "Tayvan Hisseleri"],
+  ])("renders the Taiwan source-order option in %s", async (language, label) => {
+    await i18n.changeLanguage(language);
+    const settings = dataSourceSettings();
+    settings.source_orders = [{
+      market: "taiwan_equity",
+      env_var: "MARKET_DATA_ORDER_TAIWAN_EQUITY",
+      default_order: ["yahoo", "yfinance", "local"],
+      effective_order: ["yahoo", "yfinance", "local"],
+      override: null,
+      override_invalid: false,
+    }];
+    apiMock.getDataSourceSettings.mockResolvedValue(settings);
+    render(<SourcePrioritySettings />);
+
+    const option = await screen.findByRole("option", { name: label });
+    expect(option).toHaveValue("taiwan_equity");
+    expect(option).not.toHaveTextContent("taiwan_equity");
+    expect(screen.getByRole("combobox")).toHaveValue("taiwan_equity");
+    expect(screen.getByText("yahoo")).toBeInTheDocument();
   });
 
   it("renders the default order for the first market with boundary-disabled reordering", async () => {
@@ -84,7 +120,27 @@ describe("SourcePrioritySettings", () => {
     // Default badge — nothing customized yet.
     expect(screen.getByText("Default")).toBeInTheDocument();
     // Adjustment-caliber caveat is surfaced next to the setting (see PR review).
-    expect(screen.getByText(/adjustment basis/)).toBeInTheDocument();
+    expect(screen.getByText(/returned adjustment\/provenance/)).toBeInTheDocument();
+  });
+
+  it("keeps unsaved ordering when another panel saves only its token", async () => {
+    const { rerender } = render(<SourcePrioritySettings settings={dataSourceSettings()} />);
+    fireEvent.click(await screen.findByRole("button", {name: "Move up: eastmoney"}));
+    rerender(<SourcePrioritySettings settings={{ ...dataSourceSettings(), tushare_token_configured: true }} />);
+    expect(await screen.findByRole("button", {name: "Move up: eastmoney"})).toBeDisabled();
+  });
+
+  it("preserves the saved order across language changes", async () => {
+    const order = ["eastmoney", "tencent", ...A_SHARE_DEFAULT.slice(2)];
+    apiMock.updateDataSourceSettings.mockResolvedValue(dataSourceSettings({ a_share: order }));
+    render(<SourcePrioritySettings />);
+    fireEvent.click(await screen.findByRole("button", {name: "Move up: eastmoney"}));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await act(() => i18n.changeLanguage("zh-CN").then(() => undefined));
+    await act(() => i18n.changeLanguage("en").then(() => undefined));
+    expect(apiMock.getDataSourceSettings).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Move up: eastmoney" })).toBeDisabled();
   });
 
   it("sends all markets on save: reordered draft as order, default-equal as null", async () => {
@@ -102,7 +158,7 @@ describe("SourcePrioritySettings", () => {
       source_orders: [
         {
           market: "a_share",
-          order: ["tencent", "mootdx", "eastmoney", "baostock", "tushare", "akshare", "local"],
+          order: ["tencent", "eastmoney", "baostock", "yahoo", "tushare", "akshare", "local"],
         },
         { market: "crypto", order: null },
         { market: "forex", order: null },
@@ -114,7 +170,7 @@ describe("SourcePrioritySettings", () => {
     // An override is already in effect from a previous save.
     apiMock.getDataSourceSettings.mockResolvedValue(
       dataSourceSettings({
-        a_share: ["tushare", "tencent", "mootdx", "eastmoney", "baostock", "akshare", "local"],
+        a_share: ["tushare", "tencent", "eastmoney", "baostock", "yahoo", "akshare", "local"],
       }),
     );
     render(<SourcePrioritySettings />);

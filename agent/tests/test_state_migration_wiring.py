@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import cli.commands.dispatch as _cmd_dispatch
+
 import pytest
 
 from src.config import migrate
+
+# Bind the real get_env_config before any test stubs the accessor: a first import under a stub keeps it.
+import src.scheduled_research.executor  # noqa: E402,F401
+
+
+@pytest.fixture(autouse=True)
+def _no_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lifespan tests cover wiring order; no scheduler loop may start in them."""
+    monkeypatch.setenv("VIBE_TRADING_ENABLE_SCHEDULER", "0")
 
 
 @pytest.fixture()
@@ -21,12 +32,11 @@ def test_cli_main_runs_migration(
 ) -> None:
     import importlib
 
-    import cli._legacy as legacy
 
     cli_main = importlib.import_module("cli.main")
 
     monkeypatch.setattr(cli_main, "_is_interactive_invocation", lambda argv: False)
-    monkeypatch.setattr(legacy, "main", lambda argv: 0)
+    monkeypatch.setattr(_cmd_dispatch, "main", lambda argv: 0)
 
     assert cli_main.main(["list"]) == 0
     assert record_migration
@@ -116,10 +126,8 @@ def test_api_lifespan_preserves_startup_and_shutdown_order(
         events.append("scheduler-stop")
 
     monkeypatch.setattr("src.api.channels_routes._start_channel_runtime", start_channels)
-    monkeypatch.setattr("src.api.channels_routes._stop_channel_runtime", stop_channels)
-    monkeypatch.setattr(
-        "src.api.scheduled_routes._stop_scheduled_research_executor", stop_scheduler
-    )
+    monkeypatch.setattr(api_server, "_stop_channel_runtime", stop_channels)
+    monkeypatch.setattr(api_server, "_stop_scheduled_research_executor", stop_scheduler)
     monkeypatch.setattr("src.trade.job_watchdog.start_job_watchdog", lambda: None)
     monkeypatch.setattr("src.api.loop_stall_watchdog.start_loop_stall_watchdog", lambda: None)
     monkeypatch.setattr("src.trade.job_watchdog.stop_job_watchdog", lambda: None)
@@ -174,10 +182,8 @@ def test_api_lifespan_stops_scheduler_when_channel_shutdown_fails(
         events.append("scheduler-stop")
 
     monkeypatch.setattr(api_server, "_run_startup_preflight", startup)
-    monkeypatch.setattr("src.api.channels_routes._stop_channel_runtime", stop_channels)
-    monkeypatch.setattr(
-        "src.api.scheduled_routes._stop_scheduled_research_executor", stop_scheduler
-    )
+    monkeypatch.setattr(api_server, "_stop_channel_runtime", stop_channels)
+    monkeypatch.setattr(api_server, "_stop_scheduled_research_executor", stop_scheduler)
 
     async def scenario() -> None:
         async with api_server._lifespan(api_server.app):

@@ -40,7 +40,7 @@ SCOPE = ('agent/src/scheduled_research',
  'agent/src/api/trade_widget_routes.py',
  'agent/src/api/trade_execution_routes.py',
  'agent/src/api/security.py',
- 'agent/src/api/server_main.py',
+ 'agent/src/api/server_cli.py',
  'agent/src/api/runs_routes.py',
  'agent/src/api/uploads_routes.py',
  'agent/src/memory/versioning.py',
@@ -218,26 +218,25 @@ def hostpath_sites(tree: ast.AST) -> list:
     return out
 
 
-CLOCK_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/runs_routes.py': (1, "display stamp of a run directory's mtime"),
- 'agent/src/api/trade_prediction_jobs_routes.py': (1, "'today' reference of a read-only historical-events listing, not a stored key"),
+CLOCK_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/trade_prediction_jobs_routes.py': (1, "'today' reference of a read-only historical-events listing, not a stored key"),
  'agent/src/scheduled_research/factor_health_jobs.py': (1,
                                                         "end of the factor reference-check window (same as Trade's factors/plan.py "
                                                         'allow-list entry)'),
- 'agent/src/tools/technical_indicator_tool.py': (2,
+ 'agent/src/tools/technical_indicator_tool.py': (1,
                                                  'a vendor fetch / history window bound, not a stored market-day key (market_today '
                                                  'docstring)'),
- 'agent/src/trading/connectors/openalgo/sdk.py': (2,
+ 'agent/src/trading/connectors/openalgo/trade_sdk.py': (2,
                                                   'a vendor fetch / history window bound, not a stored market-day key (market_today '
                                                   'docstring)')}
 UTCDAY_ALLOWED: dict[str, tuple[int, str]] = {}
-WRITES_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/uploads_routes.py': (1, 'uuid-named upload, written once and not referenced until the handler returns it'),
- 'agent/src/memory/versioning.py': (1, 'one-time .gitignore of a fresh memory repo'),
+WRITES_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/memory/versioning.py': (1, 'one-time .gitignore of a fresh memory repo'),
  'agent/src/scheduled_research/child_dispatch.py': (2, 'files inside a TemporaryDirectory handed to one child process'),
  'agent/src/trade/recording_jobs.py': (3,
                                        'claim marker (its existence is the claim, written under flock) and a stop flag (existence only)')}
 SECRETS_ALLOWED: dict[str, tuple[int, str]] = {}
 FILL_ALLOWED: dict[str, tuple[int, str]] = {}
-HOSTPATH_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/server_main.py': (1, "Vite's own dev-server port in a console hint"),
+HOSTPATH_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/trading/connectors/openalgo/sdk.py': (1, 'example URL inside an upstream host_url validation error message'),
+ 'agent/src/api/server_cli.py': (1, "Vite's own dev-server port in a console hint"),
  'agent/src/config/env_schema.py': (1, 'upstream default of VIBE_TRADING_API_URL; tier processes get the real URL from the synced env')}
 
 

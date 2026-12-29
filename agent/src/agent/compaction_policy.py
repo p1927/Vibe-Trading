@@ -1,11 +1,8 @@
-"""Fork-only compaction-policy helpers used by ``src/agent/loop.py`` (an upstream file).
+"""Fork-only compaction-policy helpers used by ``src/session/compaction*.py`` (upstream files).
 
 Kept in a sidecar module — pure, self-contained functions/constants only —
-so upstream's loop.py only carries single-line calls into here instead of
-this logic being spliced into its compaction machinery. Functions that are
-entangled with loop.py's own module-level lazy-constant system
-(``_override``/``_token_threshold``, both upstream's own mechanism) stay in
-loop.py rather than being awkwardly injected across this boundary.
+so upstream's files only carry single-line calls into here instead of
+this logic being spliced into its compaction machinery.
 
 Protected results are never microcompacted, except for the read-only polls in
 ``SUPERSEDABLE_TOOL_NAMES``: those keep only the latest successful result per

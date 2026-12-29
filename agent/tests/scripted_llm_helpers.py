@@ -1,11 +1,11 @@
-"""Reusable scripted-LLM stub for full-AgentLoop integration tests.
+"""Reusable scripted-LLM stub for full-AgentRuntime integration tests.
 
 The ad hoc pattern of "write a one-off class implementing chat()/stream_chat()
 that returns canned LLMResponse objects" is duplicated across many test files
 (test_agent_loop_content_filter.py, test_agent_loop_stream_retry.py,
 test_chat_response_metadata.py, etc.). This module centralizes it: script a
 sequence of LLMResponse turns (text and/or tool calls) and drive a real
-AgentLoop through them via ``AgentLoop(registry=..., llm=ScriptedChatLLM(...))``,
+AgentRuntime through them via ``AgentRuntime(registry=..., llm=ScriptedChatLLM(...))``,
 then assert on what the loop actually did — which tools were called, in what
 order, with what arguments — rather than re-deriving a stub per test file.
 
@@ -18,8 +18,15 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
-from src.agent.tools import BaseTool
-from src.providers.chat import LLMResponse, ToolCallRequest
+from src.agent.tools import BaseTool, ToolRegistry
+from src.config.accessor import get_env_config
+from src.kernel.contracts import LLMResponse, ToolCallRequest
+from src.product.tool_policy import ToolPolicy
+
+
+def make_registry() -> ToolRegistry:
+    """An empty tool registry under the configured tool policy."""
+    return ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
 
 
 def llm_text(content: str, **kwargs: Any) -> LLMResponse:
@@ -72,6 +79,7 @@ class ScriptedChatLLM:
         timeout: int | None = None,
         idle_timeout_s: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_waiting_chunk: Callable[[], None] | None = None,
     ) -> LLMResponse:
         response = self._next(messages)
         if on_text_chunk and response.content:
@@ -89,12 +97,12 @@ class ScriptedChatLLM:
 class FakeSearchSymbolTool(BaseTool):
     """Fake ``search_symbol`` resolver — registers a canonical identity lock.
 
-    ``AgentLoop``'s ``GroundingLedger`` (``src/agent/grounding.py``) requires
+    ``AgentRuntime``'s ``GroundingLedger`` (``src/agent/grounding.py``) requires
     ANY market-actionable tool call whose arguments carry a symbol (order
     tools included) to consume a symbol already "locked" by a prior
     ``search_symbol`` call in an *earlier* turn of the same run — a resolver
     result from the same batch as the consuming call doesn't count. Skip this
-    step in a full-``AgentLoop`` test and every write-tool call (including
+    step in a full-``AgentRuntime`` test and every write-tool call (including
     ``LiveOrderGuardTool``'s) is blocked by ``identity_required`` before it
     ever reaches the tool's own ``execute()`` — which makes an assertion like
     "the adapter was never called" trivially true regardless of what the tool

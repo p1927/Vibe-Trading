@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import i18n from "@/i18n";
 import { RunDetail } from "../RunDetail";
 import type { RunData } from "@/lib/api";
+import { getBarTimeMode, setBarTimeMode } from "@/lib/barTime";
 
 const apiMock = vi.hoisted(() => ({
   getRun: vi.fn(),
@@ -18,6 +20,12 @@ vi.mock("@/components/charts/CandlestickChart", () => ({
 }));
 vi.mock("@/components/charts/EquityChart", () => ({
   EquityChart: () => <div data-testid="equity-chart" />,
+}));
+vi.mock("@/components/charts/MonthlyReturnsHeatmap", () => ({
+  MonthlyReturnsHeatmap: ({ data }: {data: {ret: number}[]}) => <div data-testid="first-month">{data[0].ret}</div>,
+}));
+vi.mock("@/components/charts/AnnualReturnsChart", () => ({
+  AnnualReturnsChart: ({ data }: {data: {ret: number}[]}) => <div data-testid="first-year">{data[0].ret}</div>,
 }));
 vi.mock("@/components/charts/StrategyResearchDashboard", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/charts/StrategyResearchDashboard")>();
@@ -49,6 +57,138 @@ describe("RunDetail page", () => {
     apiMock.getRun.mockReset();
     apiMock.getRunCode.mockReset();
     apiMock.getRunFactor.mockReset();
+  });
+
+  it.each([
+    { entries: ["/runs/old"], destination: "Report index" },
+    { entries: ["/", "/runs/old"], destination: "Prior page" },
+  ])("returns from a missing report to $destination", async ({ entries, destination }) => {
+    apiMock.getRun.mockRejectedValue(new Error("missing"));
+    apiMock.getRunCode.mockResolvedValue({});
+    const router = createMemoryRouter([
+      { path: "/runs/:runId", element: <RunDetail /> },
+      { path: "/reports", element: <p>Report index</p> },
+      { path: "/", element: <p>Prior page</p> },
+    ], { initialEntries: entries });
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("button", { name: i18n.t("runDetail.goBack") }));
+    expect(await screen.findByText(destination)).toBeVisible();
+  });
+
+  it("retries a transient error with the original version without disclosing the diagnostic", async () => {
+    apiMock.getRun.mockRejectedValueOnce(Object.assign(new Error("/tmp/private"), { status: 503 }))
+      .mockResolvedValue({ run_id: "old", status: "success", prompt: "Recovered report" });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/old?report_sha256=original&version=v1");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(i18n.t("compare.loadError"));
+    expect(alert).not.toHaveTextContent("/tmp/");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Recovered report")).toBeVisible();
+    expect(apiMock.getRun).toHaveBeenLastCalledWith("old", expect.objectContaining({ report_sha256: "original", version: "v1" }));
+  });
+
+  it.each(["Code", "Factor Research"])("retries only %s after a failed panel read", async tab => {
+    apiMock.getRun.mockResolvedValue({ run_id: "old", status: "success", has_factor_artifacts: true });
+    apiMock.getRunCode.mockResolvedValue({});
+    const read = tab === "Code" ? apiMock.getRunCode : apiMock.getRunFactor;
+    read.mockRejectedValueOnce(new Error("private failure")).mockResolvedValue(tab === "Code" ? {} : { exists: false });
+    renderRunDetail();
+    fireEvent.click(await screen.findByRole("tab", { name: tab }));
+    expect(await screen.findByRole("alert")).not.toHaveTextContent("private failure");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(i18n.t(tab === "Code" ? "runDetail.noCodeFiles" : "factor.noFactorData"))).toBeVisible();
+    expect(apiMock.getRun).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes the project pin to the report and source requests and shows stale evidence", async () => {
+    apiMock.getRun.mockRejectedValue(Object.assign(new Error("409"), { status: 409 }));
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/old?report_sha256=original");
+    expect(await screen.findByText(i18n.t("projects.changedEvidence"))).toBeInTheDocument();
+    expect(apiMock.getRun).toHaveBeenCalledWith("old", { chart_payload: "summary", report_sha256: "original" });
+    expect(apiMock.getRunCode).toHaveBeenCalledWith("old", "original");
+  });
+
+  it("pins child reads and gives short samples no verdict", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "unknown", run_id: "old", chart_symbols: [],
+      metrics: {sharpe: 3.61}, artifacts_equity_csv: [{equity: "100"}, {equity: "101"}],
+      run_card: {annualisation: {bars_per_year: 252}},
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/old?variant=alt&version=selected");
+    expect(await screen.findByText(/2 observations.*252 periods per year.*short samples/)).toBeVisible();
+    expect(screen.queryByText("▲")).toBeNull();
+    const scope = {version: "selected", variant: "alt"};
+    expect(apiMock.getRun).toHaveBeenCalledWith("old", expect.objectContaining(scope));
+    expect(apiMock.getRunCode).toHaveBeenCalledWith("old", undefined, scope);
+  });
+
+  it("gives no verdict without equity observations even with complete metrics", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "success", run_id: "old", chart_symbols: [],
+      metrics: {
+        final_value: 112.5, total_return: 0.125, annual_return: 0.125,
+        max_drawdown: -0.1, sharpe: 1.25, win_rate: 0.2, trade_count: 5,
+      },
+      run_card: { annualisation: { bars_per_year: 252 } },
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail();
+    expect(await screen.findByText("+1.25")).toBeVisible();
+    expect(screen.queryByText("▲")).toBeNull();
+    expect(screen.queryByText("▼")).toBeNull();
+  });
+
+  it("keeps a report with missing lifecycle state distinct from an engine failure", async () => {
+    apiMock.getRun.mockResolvedValue({ status: "unknown", run_id: "old", chart_symbols: [] });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail();
+    expect(await screen.findByText(i18n.t("deskRun.status.unknown"))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("deskRun.status.failed"))).not.toBeInTheDocument();
+  });
+
+  it("shows first-bar losses in both return charts and the drawdown table", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "success", run_id: "old", run_card: {backtest: {initial_cash: 100}},
+      artifacts_equity_csv: [{timestamp: "2026-01-02", equity: "90"}, {timestamp: "2026-01-05", equity: "90"}],
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/old?version=selected");
+    fireEvent.click(await screen.findByRole("tab", {name: "Tearsheet"}));
+    expect(Number(screen.getByTestId("first-month").textContent)).toBeCloseTo(-0.1);
+    expect(Number(screen.getByTestId("first-year").textContent)).toBeCloseTo(-0.1);
+    expect(screen.getByText("-10.00%")).toBeVisible();
+  });
+
+  it("updates both return charts when switching from viewer to exchange time", async () => {
+    const previous = getBarTimeMode();
+    vi.stubEnv("TZ", "Asia/Singapore");
+    try {
+      setBarTimeMode("local");
+      apiMock.getRun.mockResolvedValue({
+        status: "success", run_id: "old", run_card: {backtest: {initial_cash: 100}},
+        artifacts_equity_csv: [
+          {timestamp: "2025-12-31T15:30:00-05:00", equity: "90"},
+          {timestamp: "2026-01-02T09:30:00-05:00", equity: "108"},
+        ],
+      });
+      apiMock.getRunCode.mockResolvedValue({});
+      renderRunDetail("/runs/old?version=selected");
+      fireEvent.click(await screen.findByRole("tab", {name: "Tearsheet"}));
+      for (const id of ["first-month", "first-year"]) {
+        expect(Number(screen.getByTestId(id).textContent)).toBeCloseTo(0.08);
+      }
+      act(() => setBarTimeMode("exchange"));
+      for (const id of ["first-month", "first-year"]) {
+        expect(Number(screen.getByTestId(id).textContent)).toBeCloseTo(-0.1);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      act(() => setBarTimeMode(previous));
+    }
   });
 
   it("presents a readable strategy title instead of promoting the run id", async () => {
@@ -252,6 +392,146 @@ describe("RunDetail page", () => {
     expect(screen.getByRole("columnheader", { name: "Time" })).toHaveClass("ps-4");
   });
 
+  it("lists every trade newest first and toggles the order from the time header", async () => {
+    const allTrades = Array.from({ length: 501 }, (_, i) => ({
+      timestamp: new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10),
+      code: "3988.HK",
+    }));
+    // Out of order, and past the 500-row trade_log preview.
+    const shuffled = [...allTrades.slice(250), ...allTrades.slice(0, 250)];
+    apiMock.getRun.mockResolvedValue({
+      status: "success",
+      run_id: "long-run",
+      prompt: "Long run",
+      trade_log: shuffled.slice(0, 500),
+      artifacts_trades_csv: shuffled,
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+
+    renderRunDetail("/runs/long-run");
+    await screen.findByText("Long run");
+    fireEvent.click(screen.getByRole("tab", { name: "Trades" }));
+
+    const firstRowTime = () => within(screen.getAllByRole("row")[1]).getAllByRole("cell")[0].textContent;
+    const timeHeader = screen.getByRole("columnheader", { name: "Time" });
+    expect(screen.getByText("501 trades")).toBeInTheDocument();
+    expect(timeHeader).toHaveAttribute("aria-sort", "descending");
+    expect(firstRowTime()).toBe(allTrades[500].timestamp);
+
+    fireEvent.click(within(timeHeader).getByRole("button"));
+
+    expect(timeHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(firstRowTime()).toBe(allTrades[0].timestamp);
+  });
+
+  it("combines reason, symbol and side without inventing missing P&L and clears empty results", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "success", run_id: "filters", prompt: "Filtered run",
+      trade_log: [
+        { code: "AA", side: "BUY", reason: "signal", pnl: "5" },
+        { code: "BB", side: "SELL", reason: "end_of_backtest", pnl: "" },
+      ],
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/filters");
+    await screen.findByText("Filtered run");
+    fireEvent.click(screen.getByRole("tab", { name: "Trades" }));
+    // A partial total is shown, labelled with the trades it leaves out.
+    expect(screen.getByText("Total P&L")).toHaveTextContent(/without P&L not included/);
+    const reason = screen.getByRole("combobox", { name: "Reason" });
+    fireEvent.change(reason, { target: { value: "end_of_backtest" } });
+    expect(within(screen.getByRole("table")).getByText("End of backtest")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download filtered CSV" })).toBeVisible();
+    fireEvent.change(screen.getByRole("combobox", { name: i18n.t("runDetail.symbol") }), { target: { value: "AA" } });
+    fireEvent.click(screen.getByRole("button", { name: "Buy" }));
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download filtered CSV" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(reason).toHaveValue("");
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+  });
+
+  it("reconciles simulated fees and exports all matching fills beyond both preview limits", async () => {
+    const trades = Array.from({ length: 603 }, (_, i) => ({
+      timestamp: new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10),
+      code: i % 3 ? "00005.HK" : "00700.HK",
+      side: i % 2 ? "SELL" : "BUY",
+      price: "25.50",
+      qty: String(i + 1),
+      fee: i % 2 ? "0.10" : "0.20",
+    }));
+    apiMock.getRun.mockResolvedValue({
+      status: "success", run_id: "personal-demo", prompt: "Personal simulation",
+      run_card: { schema_version: "personal-v1", backtest: { market: "hk" } },
+      trade_log: trades.slice(0, 500), artifacts_trades_csv: trades,
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/personal-demo");
+    await screen.findByText("Personal simulation");
+    fireEvent.click(screen.getByRole("tab", { name: "Trades" }));
+    expect(screen.getByText(/Simulated fills.*HKD/)).toBeInTheDocument();
+    expect(screen.getByText("Fees · 90.50")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Fee" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("runDetail.sideSell") }));
+    expect(screen.getByText("Fees · 30.10")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Symbol" }), { target: { value: "00005.HK" } });
+    const matching = trades.filter(row => row.side === "SELL" && row.code === "00005.HK").reverse();
+    expect(matching.length).toBeGreaterThan(100);
+    const blobs: Blob[] = [];
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL(blob: Blob) { blobs.push(blob); return "blob:trades"; }
+      static revokeObjectURL = vi.fn();
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Download filtered CSV" }));
+      fireEvent.click(screen.getByRole("button", { name: "Download Trades CSV" }));
+      expect(click).toHaveBeenCalledTimes(2);
+      for (const [index, rows] of [matching, trades].entries()) {
+        const csv = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsText(blobs[index]);
+        });
+        expect(csv.split("\n")).toEqual(["timestamp,code,side,price,qty,fee", ...rows.map(r => Object.values(r).join(","))]);
+      }
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("lists trade symbols in code order whichever way the trades are sorted", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "success",
+      run_id: "multi",
+      prompt: "Multi symbol run",
+      artifacts_trades_csv: [
+        { timestamp: "2024-01-01", code: "00700.HK", side: "BUY" },
+        { timestamp: "2024-01-02", code: "02328.HK", side: "BUY" },
+        { timestamp: "2024-01-03", code: "00005.HK", side: "BUY" },
+        { timestamp: "2024-01-04", code: "00700.HK", side: "SELL" },
+      ],
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+
+    renderRunDetail("/runs/multi");
+    await screen.findByText("Multi symbol run");
+    fireEvent.click(screen.getByRole("tab", { name: "Trades" }));
+
+    const symbolOptions = () => within(screen.getByRole("combobox", { name: "Symbol" }))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    const expected = ["All symbols", "00005.HK", "00700.HK", "02328.HK"];
+    expect(symbolOptions()).toEqual(expected);
+
+    const timeHeader = screen.getByRole("columnheader", { name: "Time" });
+    fireEvent.click(within(timeHeader).getByRole("button"));
+
+    expect(symbolOptions()).toEqual(expected);
+  });
+
   it("pads and scroll-wraps run-card key/value and artifact tables", async () => {
     apiMock.getRun.mockResolvedValue({
       status: "success",
@@ -276,7 +556,126 @@ describe("RunDetail page", () => {
     expect(screen.getByText("artifacts/result.json")).toHaveClass("ps-4");
   });
 
-  it("renders the Factor Research tab from has_factor_artifacts and lazy-loads the report", async () => {
+  it("renders structured metrics that the scalar `metrics` block cannot hold", async () => {
+    // #1235/#1274: the sleeve a plan rejection dropped is dict-shaped, so it
+    // never reaches `metrics`. It must still be readable in the card, not just
+    // present in the JSON.
+    apiMock.getRun.mockResolvedValue({
+      status: "success",
+      run_id: "structured",
+      prompt: "Structured card",
+      run_card: {
+        metrics: { sharpe: 1.42 },
+        structured_metrics: {
+          unfilled_plan_rejections_by_symbol: { BIL: { zero_size: 12 } },
+          dropped_target_adjustments: [],
+          _omitted: ["by_symbol"],
+        },
+      } as NonNullable<RunData["run_card"]>,
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+
+    renderRunDetail("/runs/structured");
+
+    await screen.findByText("Structured card");
+    fireEvent.click(screen.getByRole("tab", { name: "Run Card" }));
+
+    expect(
+      await screen.findByText("unfilled_plan_rejections_by_symbol"),
+    ).toBeInTheDocument();
+    expect(screen.getByText('{"BIL":{"zero_size":12}}')).toBeInTheDocument();
+    // an empty list must read as "none", not as a blank cell that looks missing
+    expect(screen.getByText("[]")).toBeInTheDocument();
+    // the record of what the block dropped is surfaced too, as JSON
+    expect(screen.getByText('["by_symbol"]')).toBeInTheDocument();
+  });
+
+  it("shows the structured-metrics empty state when the card carries none", async () => {
+    apiMock.getRun.mockResolvedValue({
+      status: "success",
+      run_id: "scalar-only",
+      prompt: "Scalar only",
+      run_card: { metrics: { sharpe: 1.42 } } as NonNullable<RunData["run_card"]>,
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+
+    renderRunDetail("/runs/scalar-only");
+
+    await screen.findByText("Scalar only");
+    fireEvent.click(screen.getByRole("tab", { name: "Run Card" }));
+
+    expect(await screen.findByText("No structured metrics recorded.")).toBeInTheDocument();
+  });
+
+  it("renders execution status, UTC times and complete metric evidence hashes", async () => {
+    const argsHash = "a".repeat(64);
+    const resultHash = "b".repeat(64);
+    const artifactHash = "c".repeat(64);
+    const runCard: NonNullable<RunData["run_card"]> = {
+      schema_version: "v1",
+      tool_traces: [
+        { tool: "load_data", started_at: "2026-09-27T01:00:00Z", ended_at: "2026-09-27T01:00:01Z", status: "ok", args_hash: argsHash, result_hash: resultHash },
+        { tool: "generate_signals", started_at: "2026-09-27T01:00:02Z", ended_at: "2026-09-27T01:00:03Z", status: "error", args_hash: "d".repeat(64), result_hash: "e".repeat(64) },
+        { tool: "backtest", started_at: "2026-09-27T01:00:04Z", ended_at: "2026-09-27T01:00:05Z", status: "cancelled", args_hash: "f".repeat(64), result_hash: "0".repeat(64) },
+      ],
+      citations: [{ metric: "sharpe", artifact_id: "artifacts/metrics.csv", column: "sharpe", row: 1, sha256: artifactHash }],
+    };
+    apiMock.getRun.mockResolvedValue({ status: "success", run_id: "trust", prompt: "Evidence run", run_card: runCard });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/trust");
+    fireEvent.click(await screen.findByRole("tab", { name: "Run Card" }));
+
+    const executions = screen.getByText("Execution records").closest("section")!;
+    expect(within(executions).getByText("Load data")).toBeInTheDocument();
+    expect(within(executions).getByText("Generate signals")).toBeInTheDocument();
+    expect(within(executions).getByText("Backtest")).toBeInTheDocument();
+    for (const status of ["Completed", "Failed", "Cancelled"]) {
+      expect(within(executions).getByText(status)).toBeInTheDocument();
+    }
+    expect(within(executions).getByText("2026-09-27T01:00:00Z")).toHaveAttribute("dateTime", "2026-09-27T01:00:00Z");
+    expect(within(executions).getByText("2026-09-27T01:00:01Z")).toBeInTheDocument();
+    expect(within(executions).getByText(argsHash)).toHaveClass("break-all");
+    expect(within(executions).getByText(resultHash)).toBeInTheDocument();
+
+    const evidence = screen.getByText("Metric evidence").closest("section")!;
+    expect(within(evidence).getAllByText("sharpe")).toHaveLength(2);
+    expect(within(evidence).getByText("artifacts/metrics.csv")).toBeInTheDocument();
+    expect(within(evidence).getByText("Data row (1-based, excluding header)")).toBeInTheDocument();
+    expect(within(evidence).getByText("1")).toBeInTheDocument();
+    expect(within(evidence).getByText(artifactHash)).toHaveClass("break-all");
+    expect(within(evidence).getByText(/does not independently verify/)).toBeInTheDocument();
+    expect(within(evidence).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { schema_version: "v0", metrics: { sharpe: 1.42 } },
+    { schema_version: "v1", tool_traces: [], citations: [] },
+  ])("explicitly reports absent evidence for $schema_version cards", async (runCard) => {
+    apiMock.getRun.mockResolvedValue({ status: "success", run_id: "no-evidence", prompt: "No evidence", run_card: runCard });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/no-evidence");
+    fireEvent.click(await screen.findByRole("tab", { name: "Run Card" }));
+    expect(screen.getByText("Execution records were not recorded for this run.")).toBeInTheDocument();
+    expect(screen.getByText("Metric evidence was not recorded for this run.")).toBeInTheDocument();
+    if (runCard.schema_version === "v0") expect(screen.getByText("1.4200")).toBeInTheDocument();
+  });
+
+  it("renders artifact references as inert text", async () => {
+    const unsafeReference = "javascript:alert('<img src=x onerror=alert(1)>')";
+    apiMock.getRun.mockResolvedValue({
+      status: "success", run_id: "inert", prompt: "Inert references",
+      run_card: { citations: [{ metric: "return", artifact_id: unsafeReference, column: "return", row: 1, sha256: "a".repeat(64) }] },
+    });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail("/runs/inert");
+    fireEvent.click(await screen.findByRole("tab", { name: "Run Card" }));
+    const evidence = screen.getByText("Metric evidence").closest("section")!;
+    expect(within(evidence).getByText(unsafeReference)).toBeInTheDocument();
+    expect(evidence.querySelector("a, img")).toBeNull();
+  });
+
+  it.each(["", "?report_sha256=original", "?version=v1&report_sha256=original"])(
+    "lazy-loads Factor Research under the selected report scope %s", async (query) => {
     apiMock.getRun.mockResolvedValue({
       status: "success",
       run_id: "factor-run",
@@ -299,7 +698,7 @@ describe("RunDetail page", () => {
       ic_correlation: null,
     });
 
-    renderRunDetail("/runs/factor-run");
+    renderRunDetail("/runs/factor-run" + query);
 
     await screen.findByText("Factor run");
     // The factor report is fetched lazily on tab open, never with the main run payload.
@@ -308,7 +707,11 @@ describe("RunDetail page", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Factor Research" }));
 
     expect(await screen.findByTestId("factor-panel")).toBeInTheDocument();
-    expect(apiMock.getRunFactor).toHaveBeenCalledWith("factor-run");
+    if (query) {
+      expect(apiMock.getRunFactor).toHaveBeenCalledWith("factor-run", Object.fromEntries(new URLSearchParams(query)));
+    } else {
+      expect(apiMock.getRunFactor).toHaveBeenCalledWith("factor-run");
+    }
   });
 
   it("hides the Factor Research tab when the run has no factor artifacts", async () => {
@@ -444,11 +847,12 @@ describe("RunDetail page", () => {
     expect(screen.queryByRole("tab", { name: "Portfolio Studio" })).not.toBeInTheDocument();
   });
 
-  it("a failed run load shows the real error, not 'Run not found'; a 404 still says not found", async () => {
+  it("a failed run load says it could not load, not 'Run not found'; a 404 still says not found", async () => {
     apiMock.getRun.mockRejectedValue(Object.assign(new Error("backend exploded (500)"), { status: 500 }));
     apiMock.getRunCode.mockResolvedValue({});
     renderRunDetail("/runs/boom");
-    expect(await screen.findByText(/backend exploded \(500\)/)).toBeInTheDocument();
+    // Server diagnostics stay hidden (userError); the failure itself is still announced.
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("compare.loadError"));
     expect(screen.queryByText("Run not found")).not.toBeInTheDocument();
   });
 
@@ -465,7 +869,7 @@ describe("RunDetail page", () => {
     renderRunDetail("/runs/r1");
     await screen.findByText("A run");
     fireEvent.click(screen.getByRole("tab", { name: /Code/ }));
-    expect(await screen.findByText(/code endpoint down/)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
   it("an artifact with no change count at all shows a dash, not 0 target changes", async () => {
@@ -483,3 +887,19 @@ describe("RunDetail page", () => {
     expect(stat).toHaveTextContent("—");
     expect(stat).not.toHaveTextContent(/\b0\b/);
   });
+
+it.each([[" ", false], ["0", true]] as const)("only totals fully reported trade P&L (%s)", async (pnl, complete) => {
+  apiMock.getRun.mockResolvedValue({
+    status: "success", run_id: "sample", prompt: "Mixed fills",
+    artifacts_trades_csv: [
+      { timestamp: "2024-01-01", code: "A", side: "BUY", pnl },
+      { timestamp: "2024-01-02", code: "A", side: "SELL", pnl: "0.0012" },
+    ],
+  });
+  apiMock.getRunCode.mockResolvedValue({});
+  renderRunDetail("/runs/sample");
+  fireEvent.click(await screen.findByRole("tab", { name: "Trades" }));
+  // A partial total says what it leaves out; a complete one carries no caveat.
+  expect(screen.getByText(/Total P&L/i).textContent?.includes("not included")).toBe(!complete);
+  expect(screen.getAllByText("+0.0012")).toHaveLength(2); // the row and the (labelled) total
+});

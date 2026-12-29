@@ -31,7 +31,7 @@ from src.api import runs_routes
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(api_server, "RUNS_DIR", tmp_path / "runs")
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
@@ -90,7 +90,7 @@ def test_list_runs_does_not_block_health_while_scanning_is_slow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(api_server, "RUNS_DIR", tmp_path / "runs")
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
     (tmp_path / "runs").mkdir()
 
@@ -128,7 +128,7 @@ def test_get_run_result_does_not_block_health_while_building_is_slow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(api_server, "RUNS_DIR", tmp_path / "runs")
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
     _make_run_dir(tmp_path / "runs", "run_20260101_120000")
 

@@ -50,6 +50,33 @@ def _field(
 
 
 _BUILTIN: dict[str, ConnectorOnboarding] = {
+    "mstock": ConnectorOnboarding(
+        auth_type="access_token",
+        credential_fields=(_field("api_key", "API Key"), _field("access_token", "Session Access Token")),
+        dependency="httpx",
+        install_command="pip install keyring",
+        test_operation="positions.read",
+        setup_hint=(
+            "Generate a Type B session token through mStock, then save it with the API key. "
+            "Tokens expire at midnight. Reads keep holdings and net positions separate; "
+            "portfolio aggregation and all orders are unavailable."
+        ),
+    ),
+    "openalgo": ConnectorOnboarding(
+        auth_type="api_key",
+        credential_fields=(
+            _field("host_url", "OpenAlgo Host URL", secret=False),
+            _field("api_key", "OpenAlgo API Key"),
+        ),
+        dependency="httpx",
+        install_command="pip install keyring",
+        test_operation="positions.read",
+        setup_hint=(
+            "Use the API key from your OpenAlgo server's API Key page and its base URL "
+            "(http only on loopback, otherwise https). Reads report whether OpenAlgo answered "
+            "from analyzer (sandbox) or live mode; portfolio aggregation and all orders are unavailable."
+        ),
+    ),
     "alpaca": ConnectorOnboarding(
         auth_type="api_key",
         credential_fields=(
@@ -77,7 +104,7 @@ _BUILTIN: dict[str, ConnectorOnboarding] = {
             _field("access_token", "Access Token"),
         ),
         dependency="dhanhq",
-        install_command="pip install dhanhq keyring",
+        install_command="pip install dhanhq==2.3.0 keyring",
     ),
     "etoro": ConnectorOnboarding(
         auth_type="api_key",
@@ -93,6 +120,21 @@ _BUILTIN: dict[str, ConnectorOnboarding] = {
         dependency="futu-api",
         install_command="pip install futu-api",
         setup_hint="Start and sign in to Futu OpenD on this computer before testing.",
+    ),
+    "kis": ConnectorOnboarding(
+        auth_type="api_key",
+        credential_fields=(
+            _field("app_key", "App Key"),
+            _field("app_secret", "App Secret"),
+            _field("account_no", "Account Number (CANO)", secret=False),
+            _field("account_product_code", "Account Product Code", secret=False, required=False),
+        ),
+        dependency="requests",
+        install_command="pip install keyring",
+        setup_hint=(
+            "Apply for an app key/secret at apiportal.koreainvestment.com; test "
+            "against a 모의투자 (paper) account before ever using live-readonly."
+        ),
     ),
     "longbridge": ConnectorOnboarding(
         auth_type="api_key",
@@ -139,7 +181,7 @@ _BUILTIN: dict[str, ConnectorOnboarding] = {
             _field("totp_secret", "TOTP Secret"),
         ),
         dependency="NorenRestApiPy",
-        install_command="pip install NorenRestApiPy pyotp keyring",
+        install_command="pip install NorenRestApiPy==0.0.22 pyotp websocket-client keyring",
     ),
     "tiger": ConnectorOnboarding(
         auth_type="private_key_file",
@@ -152,6 +194,11 @@ _BUILTIN: dict[str, ConnectorOnboarding] = {
         install_command="pip install tigeropen keyring",
         setup_hint="Only the private-key path is stored; the PEM file remains local.",
     ),
+    "zerodha": ConnectorOnboarding(
+        auth_type="connector_managed",
+        dependency="kiteconnect",
+        install_command='pip install "vibe-trading-ai[zerodha]"',
+    ),
     "trading212": ConnectorOnboarding(
         auth_type="api_key",
         credential_fields=(
@@ -160,6 +207,29 @@ _BUILTIN: dict[str, ConnectorOnboarding] = {
         ),
         dependency="requests",
         install_command="pip install keyring",
+    ),
+    "upbit": ConnectorOnboarding(
+        auth_type="api_key",
+        credential_fields=(
+            _field("access_key", "Access Key"),
+            _field("secret_key", "Secret Key"),
+        ),
+        dependency="PyJWT",
+        install_command='pip install "vibe-trading-ai[upbit]" keyring',
+        setup_hint="Create a read-only key; do not grant withdrawal permission.",
+    ),
+    "toss": ConnectorOnboarding(
+        auth_type="api_key",
+        credential_fields=(
+            _field("client_id", "Client ID"),
+            _field("client_secret", "Client Secret"),
+            _field("account_seq", "Account Sequence", secret=False),
+        ),
+        dependency="requests",
+        install_command="pip install keyring",
+        setup_hint=(
+            "Apply via the Toss Securities app (더보기 > Open API), then fetch account_seq from GET /api/v1/accounts."
+        ),
     ),
 }
 
@@ -176,7 +246,7 @@ def onboarding_for_profile(profile: TradingProfile) -> ConnectorOnboarding:
     if profile.transport == "remote_mcp":
         return ConnectorOnboarding(
             auth_type="oauth",
-            test_operation="account.read",
+            test_operation="account.read" if "account.read" in profile.capabilities else "quotes.read",
             setup_hint="Authorize through the connector OAuth flow.",
         )
     if profile.transport == "local_tws":
@@ -185,6 +255,16 @@ def onboarding_for_profile(profile: TradingProfile) -> ConnectorOnboarding:
             dependency="ib_async",
             install_command='pip install "vibe-trading-ai[ibkr]"',
             setup_hint="Start TWS or IB Gateway and enable its local API socket.",
+        )
+    if profile.connector == "zerodha" and profile.readonly:
+        return ConnectorOnboarding(
+            auth_type="api_key",
+            credential_fields=(
+                _field("api_key", "Kite API Key"),
+                _field("access_token", "Kite Access Token"),
+            ),
+            dependency="kiteconnect",
+            install_command='pip install "vibe-trading-ai[zerodha]" keyring',
         )
     return _BUILTIN.get(
         profile.connector,

@@ -77,7 +77,7 @@ def test_no_new_unauthenticated_read_route() -> None:
 
 def test_keyed_server_rejects_unauthenticated_proposal_apply(monkeypatch) -> None:
     monkeypatch.setenv("API_AUTH_KEY", "secret")
-    monkeypatch.setattr(api_server, "_API_KEY", "secret")
+    monkeypatch.setenv("API_AUTH_KEY", "secret")
     client = TestClient(api_server.app, client=("127.0.0.1", 50000))
     for method, path in [
         ("post", "/board/weight-proposals/x/apply"),

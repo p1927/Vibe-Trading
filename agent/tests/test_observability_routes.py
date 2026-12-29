@@ -34,7 +34,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # No module cache to clear: issues.py reads the issue ledger through `read_fold`, keyed by
     # the file path, so this test's tmp dir is read fresh (it had an `_open_cache` until Trade
     # d6998be72).
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 

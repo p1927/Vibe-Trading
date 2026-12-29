@@ -101,8 +101,8 @@ def test_watchdog_start_stop_idempotent_under_concurrent_start(monkeypatch) -> N
     monkeypatch.setattr(job_watchdog, "_hydrate_all", lambda: None)
     monkeypatch.setattr(job_watchdog, "reconcile_all_job_stores", lambda: 0)
 
+    job_watchdog.stop_job_watchdog(timeout=5.0)  # an earlier app-lifespan test may have left one running
     job_watchdog._watchdog_stop.clear()
-    job_watchdog._watchdog_thread = None
     try:
         num_callers = 8
         start_barrier = threading.Barrier(num_callers)

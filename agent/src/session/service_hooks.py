@@ -16,6 +16,7 @@ from the corresponding point in `service.py`'s attempt lifecycle.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
@@ -149,6 +150,97 @@ def emit_provenance_if_needed(
             )
     except Exception:
         logger.exception("Provenance recording failed")
+
+
+def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str, Any]]) -> Any:
+    """Narrow the tool registry to what this kind of session may call."""
+    if not session_config:
+        return registry
+    from src.session.orchestrator_profile import filter_registry_for_orchestrator, is_orchestrator_session
+    from src.session.news_scenario_profile import filter_registry_for_news_scenario, is_news_scenario_session
+
+    if is_orchestrator_session(session_config):
+        filtered = filter_registry_for_orchestrator(registry)
+    elif is_news_scenario_session(session_config):
+        filtered = filter_registry_for_news_scenario(registry)
+    else:
+        from src.session.autonomous_agent_profile import filter_registry_for_autonomous_agent
+
+        filtered = filter_registry_for_autonomous_agent(registry, session_config)
+    if filtered is not registry:
+        # The narrowed registry keeps the lifecycle hooks and background scope of the full one.
+        for name in ("hooks", "background"):
+            if hasattr(registry, name):
+                setattr(filtered, name, getattr(registry, name))
+    return filtered
+
+
+async def prefetch_with_timeout(
+    event_bus: "EventBus",
+    session_id: str,
+    content: str,
+    session_config: Optional[Dict[str, Any]],
+) -> str:
+    """Research / agent context for this turn, bounded by ``vibe_attempt_prefetch_timeout_s``.
+
+    A scheduler turn's ``[agent_context]`` is its only copy of learning/progress, so it fails on
+    timeout instead of deciding blind; a chat turn runs without the context.
+    """
+    from src.config.accessor import get_env_config
+    from src.session.autonomous_agent_profile import scheduler_turn_kind
+
+    timeout = 120.0
+    try:
+        timeout = float(get_env_config().trade.vibe_attempt_prefetch_timeout_s)
+    except ValueError:
+        pass
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(prefetch_research_for_message, event_bus, session_id, content, session_config),
+            timeout=max(5.0, timeout),
+        )
+    except asyncio.TimeoutError:
+        logger.warning("Research prefetch timed out after %.0fs for session %s", timeout, session_id)
+        if scheduler_turn_kind(session_config):
+            raise RuntimeError(f"research prefetch timed out after {timeout:.0f}s")
+        return ""
+
+
+def history_cutoff_seq(session_config: Optional[Dict[str, Any]]) -> int:
+    """Thread sequence of ``history_cutoff_message_id`` (orchestrator to agent promotion), else 0."""
+    cutoff = str((session_config or {}).get("history_cutoff_message_id") or "").strip()
+    if not cutoff:
+        return 0
+    seq = cutoff.rsplit(":", 1)[-1]
+    if ":" in cutoff and seq.isdigit():
+        return int(seq)
+    logger.warning("history cutoff %s is not a thread message id; full history kept", cutoff)
+    return 0
+
+
+async def after_attempt(service: "SessionService", session: Session, attempt: Any) -> None:
+    """Turn-end work, after the session claim is released: agent finalize, widget and resend guards."""
+    from src.session.models import AttemptStatus
+
+    agent_id = str((session.config or {}).get("autonomous_agent_id") or "").strip()
+    if agent_id:
+        try:
+            await asyncio.to_thread(clear_agent_streaming, agent_id)
+            await drain_pending_post_execution(agent_id)
+        except Exception:  # must not skip the guards or leave an unretrieved task exception
+            logger.exception("autonomous turn finalize failed for session %s", session.session_id)
+    if attempt.status != AttemptStatus.COMPLETED:
+        return
+    items = service.store.thread_log(session.session_id).turn_items(attempt.attempt_id)
+    tools_called = sorted({str(i.get("name") or "") for i in items if i.type == "tool_result"} - {""})
+    await asyncio.to_thread(
+        maybe_widget_guard, service.event_bus, session.session_id, attempt.prompt,
+        attempt.summary or "", tools_called, dict(session.config), attempt.turn_kind,
+    )
+    await run_resend_guards(
+        service, session, attempt.prompt, attempt.summary or "", tools_called,
+        turn_kind=attempt.turn_kind,
+    )
 
 
 def run_as_pace_caller(turn_kind: Optional[str], fn: Callable[[], Any]) -> Any:

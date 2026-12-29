@@ -36,7 +36,7 @@ describe("MessageBubble", () => {
 
   describe("user messages", () => {
     it("renders user content in the bounded neutral bubble without an avatar or timestamp", () => {
-      const { container } = render(
+      render(
         <MessageBubble msg={makeMsg({ type: "user", content: "Hello agent!" })} />,
       );
       const bubble = screen.getByText("Hello agent!");
@@ -53,7 +53,20 @@ describe("MessageBubble", () => {
       );
       expect(bubble).not.toHaveClass("rounded-tr-sm");
       expect(screen.queryByText("14:30")).not.toBeInTheDocument();
-      expect(container.querySelector("svg")).toBeNull();
+      expect(bubble.querySelector("svg")).toBeNull();
+    });
+
+    it("copies the prompt to the clipboard and announces success", async () => {
+      const user = userEvent.setup();
+      render(
+        <MessageBubble msg={makeMsg({ type: "user", content: "Copy this prompt" })} />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Copy" }));
+
+      expect(await navigator.clipboard.readText()).toBe("Copy this prompt");
+      expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Copied");
     });
 
     it("renders safe request metadata without exposing an attachment path", () => {
@@ -64,13 +77,13 @@ describe("MessageBubble", () => {
             content: "Analyze this",
             meta: {
               attachment: { filename: "trades.csv" },
-              swarmMode: true,
+              deskMode: true,
             },
           })}
         />,
       );
       expect(screen.getByText("trades.csv")).toBeInTheDocument();
-      expect(screen.getByText(i18n.t("agent.swarmModeChip" as never))).toBeInTheDocument();
+      expect(screen.getByText(i18n.t("agent.deskModeChip" as never))).toBeInTheDocument();
       expect(screen.queryByText(/\/private\/tmp|file_path|path:/i)).not.toBeInTheDocument();
       expect(screen.getByText("trades.csv").parentElement).toHaveClass(
         "bg-background/60",
@@ -130,6 +143,11 @@ describe("MessageBubble", () => {
 
       expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
       expect(screen.getByRole("status")).toHaveTextContent("Copied");
+    });
+
+    it("carries rounded seconds into the next minute", () => {
+      render(<MessageBubble msg={makeMsg({ type: "answer", elapsed_ms: 119850 })} />);
+      expect(screen.getByText("2m 0s")).toBeInTheDocument();
     });
 
     it("shows the total response time without exposing token counts", () => {
@@ -199,4 +217,14 @@ describe("MessageBubble", () => {
       expect(container.innerHTML).toBe("");
     });
   });
+});
+
+it("downloads only the verified output via its session, sequence and digest", async () => {
+  const file = { filename: "ledger.csv", session_id: "demo", seq: 9, sha256: "a".repeat(64) };
+  const download = vi.spyOn(await import("@/lib/api"), "downloadWrittenOutput").mockResolvedValue();
+  render(<MessageBubble msg={makeMsg({ content: "another.csv", meta: { outputs: [file] } })} />);
+  expect(screen.queryByRole("button", { name: /another.csv/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /ledger.csv/ }));
+  expect(download).toHaveBeenCalledWith(file);
+  download.mockRestore();
 });

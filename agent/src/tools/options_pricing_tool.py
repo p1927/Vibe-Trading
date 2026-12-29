@@ -79,9 +79,10 @@ class OptionsPricingTool(BaseTool):
 
     name = "options_pricing"
     description = (
-        "Options pricing: compute theoretical price and Greeks using the Black-Scholes model. "
+        "Compute an option's Black-Scholes theoretical price and Greeks. "
         "Theta is per calendar day; vega and rho are per 1 percentage point."
     )
+    catalog_summary = "Black-Scholes theoretical price and Greeks for one option; for multi-leg payoff use options_payoff."
     parameters = {
         "type": "object",
         "properties": {

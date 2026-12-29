@@ -132,8 +132,6 @@ def test_action_id_accounting_wraps_directory_failure(tmp_path, monkeypatch) -> 
     ["{not json", "[]", '{"date": "garbage", "count": 1}', '{"date": "9999-12-31", "count": 1}', '{"date": "2026-08-25", "count": "x"}'],
 )
 def test_admission_read_fails_closed_on_untrusted_counter(tmp_path, monkeypatch, content) -> None:
-    from src.live.daily_count import DailyCountUnreadable, DailyOrderLockUnavailable
-
     runtime_root = tmp_path / ".vibe-trading"
     monkeypatch.setattr(live_paths, "get_runtime_root", lambda: runtime_root)
     monkeypatch.setattr(daily_count, "_utc_today", lambda: "2026-08-25")
@@ -141,9 +139,8 @@ def test_admission_read_fails_closed_on_untrusted_counter(tmp_path, monkeypatch,
     path.parent.mkdir(parents=True)
     path.write_text(content)
 
-    with pytest.raises(DailyCountUnreadable) as exc:
+    with pytest.raises(DailyCountError):  # both order gates deny on this
         read_daily_count("alpaca")
-    assert isinstance(exc.value, DailyOrderLockUnavailable)  # the gates already deny on this
 
 
 @pytest.mark.parametrize(
@@ -162,3 +159,44 @@ def test_increment_without_action_id_never_restarts_an_untrusted_counter(tmp_pat
         increment_daily_count("alpaca")
 
     assert path.read_text() == content  # not overwritten with a fresh count of 1 (that would reset the cap)
+@pytest.mark.parametrize("raw", [
+    '{"date":"2026-08-25","count":99,"count":0}',
+    '{"date":"2026-08-25","date":"2026-08-24","count":99}',
+    "{", "null", '{"date":"9999-12-31","count":0}', '{"date":"2026-08-25","count":-1}',
+    '{"date":"2026-08-25","count":true}', '{"date":"2026-08-25","count":0,"action_ids":["a"]}',
+])
+def test_untrusted_counter_is_not_a_fresh_day(tmp_path, monkeypatch, raw):
+    monkeypatch.setattr(live_paths, "get_runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(daily_count, "_utc_today", lambda: "2026-08-25")
+    path = tmp_path / "live" / "robinhood" / "trade_counter.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(raw)
+    with pytest.raises(DailyCountError):
+        read_daily_count("robinhood")
+    with pytest.raises(DailyCountError):
+        increment_daily_count("robinhood")
+    with pytest.raises(DailyCountError):
+        daily_count.reserve_daily_slot("robinhood", 1)
+    assert path.read_text() == raw
+
+
+def test_release_only_reserved_slot_across_days(tmp_path, monkeypatch):
+    monkeypatch.setattr(live_paths, "get_runtime_root", lambda: tmp_path)
+    current = ["2026-08-25"]
+    monkeypatch.setattr(daily_count, "_utc_today", lambda: current[0])
+    with daily_order_lock("robinhood"):
+        first = daily_count.reserve_daily_slot("robinhood", 2)
+        second = daily_count.reserve_daily_slot("robinhood", 2)
+        with pytest.raises(DailyCountError):
+            daily_count.reserve_daily_slot("robinhood", 2)
+        daily_count.release_daily_slot("robinhood", second)
+        with pytest.raises(DailyCountError):
+            daily_count.release_daily_slot("robinhood", second)
+        assert read_daily_count("robinhood") == 1
+        current[0] = "2026-08-26"
+        daily_count.release_daily_slot("robinhood", first)
+        assert read_daily_count("robinhood") == 0
+        daily_count.reserve_daily_slot("robinhood", 1)
+        with pytest.raises(DailyCountError):
+            daily_count.release_daily_slot("robinhood", first)
+        assert read_daily_count("robinhood") == 1

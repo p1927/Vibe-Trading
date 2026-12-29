@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api_server
+from src.goal.store import get_goal_store
 from src.provenance.models import ProvenanceSource
 from src.provenance.store import get_provenance_store
 from src.session.models import Message
@@ -24,7 +25,6 @@ from src.session.service import SessionBusyError
 def _client(tmp_path: Path, monkeypatch) -> TestClient:
     monkeypatch.setenv("VIBE_TRADING_GOAL_DB_PATH", str(tmp_path / "goals.db"))
     monkeypatch.setenv("VIBE_TRADING_ALLOWED_RUN_ROOTS", str(tmp_path / "runs"))
-    monkeypatch.setattr(api_server, "_goal_store", None)
     monkeypatch.setattr(api_server, "_session_service", None)
     monkeypatch.setattr(api_server, "SESSIONS_DIR", tmp_path / "sessions")
     monkeypatch.setattr(api_server, "RUNS_DIR", tmp_path / "runs")
@@ -110,7 +110,7 @@ def test_delete_session_removes_it_and_its_goals(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     sid = _create_session(client)
     client.post(f"/sessions/{sid}/goal", json={"objective": "check delete cleanup"})
-    goal_store = sessions_routes._get_goal_store()
+    goal_store = get_goal_store()
     assert goal_store.get_current_snapshot(sid) is not None
 
     response = client.delete(f"/sessions/{sid}")
@@ -187,7 +187,7 @@ def test_send_message_returns_service_result(tmp_path, monkeypatch):
     sid = _create_session(client)
     service = api_server._get_session_service()
 
-    async def _fake_send_message(*, session_id, content, include_shell_tools, turn_kind=None, role="user"):
+    async def _fake_send_message(*, session_id, content, include_shell_tools, turn_kind=None, role="user", queue_if_busy=None):
         assert session_id == sid
         assert content == "do research"
         return {"message_id": "m1", "attempt_id": "a1"}
@@ -226,7 +226,7 @@ def test_send_message_returns_409_when_session_busy(tmp_path, monkeypatch):
     sid = _create_session(client)
     service = api_server._get_session_service()
 
-    async def _busy(*, session_id, content, include_shell_tools, turn_kind=None, role="user"):
+    async def _busy(*, session_id, content, include_shell_tools, turn_kind=None, role="user", queue_if_busy=None):
         raise SessionBusyError("already running")
 
     monkeypatch.setattr(service, "send_message", _busy)
@@ -322,7 +322,7 @@ def test_session_events_requires_ticket_or_bearer_once_api_key_is_configured(
     sid = _create_session(client)
 
     monkeypatch.setenv("API_AUTH_KEY", "secret-key")
-    monkeypatch.setattr(api_server, "_API_KEY", "secret-key")
+    monkeypatch.setenv("VIBE_TRADING_API_KEY", "secret-key")
     reset_env_config()
     try:
         response = client.get(f"/sessions/{sid}/events")

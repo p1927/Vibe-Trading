@@ -28,6 +28,7 @@ def runtime_root(tmp_path, monkeypatch):
 
 
 def test_dhan_missing_config_message_names_the_runtime_root(runtime_root, monkeypatch) -> None:
+    monkeypatch.setattr(dhan_sdk, "_require_dhan", lambda: None)
     with pytest.raises(dhan_sdk.DhanConfigError) as exc:
         dhan_sdk._dhan_client(dhan_sdk.DhanConfig())
     assert str(dhan_sdk.config_path()) in str(exc.value)
@@ -45,6 +46,7 @@ def test_shoonya_missing_config_message_names_the_runtime_root(runtime_root) -> 
 
 def test_connector_messages_follow_a_changed_runtime_root(tmp_path, monkeypatch) -> None:
     """Two tiers, two roots: the message is computed per call, not frozen at import."""
+    monkeypatch.setattr(dhan_sdk, "_require_dhan", lambda: None)
     messages = []
     for name in ("dev", "release"):
         root = tmp_path / name

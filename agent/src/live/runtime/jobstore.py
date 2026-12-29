@@ -16,20 +16,23 @@ stop watching the mandate's cadence. This store guarantees:
   all activity). A genuinely-missing store (first boot) loads as empty — that
   is the only blank-start path.
 
-State lives under ``live_root()/runtime/`` (see :mod:`src.live.paths`).
+Runner state lives under ``live_root()/<broker>/runtime/``; the legacy shared
+``live_root()/runtime/`` store remains readable for migration (see
+:mod:`src.live.paths`).
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 
 from src.core.atomic_write import write_json_atomic
-from src.live.paths import live_root
+from src.live.state_json import decode_state
+from src.live.paths import broker_dir, live_root
 from src.live.runtime.scheduler import Job
+from src.scheduling.job_files import extract_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -85,16 +88,20 @@ class JobStore:
         path: Absolute path of the JSON store file.
     """
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, *, broker: str | None = None) -> None:
         """Initialize the store.
 
         Args:
             path: Explicit store path. When ``None`` (default), resolves to
-                ``runtime_dir()/jobs.json``. Resolved lazily-but-once here so a
+                ``runtime_dir()/jobs.json``, or the broker's runtime directory
+                when ``broker`` is supplied. Resolved lazily-but-once here so a
                 test that monkeypatches ``get_runtime_root`` before construction
                 gets the isolated path.
+            broker: Optional broker key for an isolated job store. The legacy
+                unscoped store remains readable for migration.
         """
-        self.path = path if path is not None else runtime_dir() / _STORE_FILENAME
+        directory = broker_dir(broker) / _RUNTIME_SUBDIR if broker is not None else runtime_dir()
+        self.path = path if path is not None else directory / _STORE_FILENAME
 
     def load(self) -> list[Job]:
         """Load the persisted jobs.
@@ -115,8 +122,8 @@ class JobStore:
             return []
         try:
             raw = self.path.read_text(encoding="utf-8")
-            envelope = json.loads(raw)
-            jobs_raw = self._extract_jobs(envelope)
+            envelope = decode_state(raw)
+            jobs_raw = extract_jobs(envelope)
             return [self._job_from_dict(item) for item in jobs_raw]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             quarantined = self._quarantine(str(exc))
@@ -184,28 +191,6 @@ class JobStore:
             "schema_version": _SCHEMA_VERSION,
             "jobs": [JobStore._job_to_dict(job) for job in jobs],
         }
-
-    @staticmethod
-    def _extract_jobs(envelope: object) -> list[dict]:
-        """Validate the envelope shape and return its raw job dicts.
-
-        Args:
-            envelope: The parsed top-level JSON value.
-
-        Returns:
-            The list of raw job dicts.
-
-        Raises:
-            ValueError: If the envelope shape is unrecognized.
-        """
-        if not isinstance(envelope, dict):
-            raise ValueError("store root is not a JSON object")
-        jobs = envelope.get("jobs")
-        if not isinstance(jobs, list):
-            raise ValueError("store 'jobs' is missing or not a list")
-        if not all(isinstance(item, dict) for item in jobs):
-            raise ValueError("store 'jobs' contains a non-object entry")
-        return jobs
 
     @staticmethod
     def _job_to_dict(job: Job) -> dict[str, object]:

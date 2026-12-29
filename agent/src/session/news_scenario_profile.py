@@ -52,7 +52,7 @@ def filter_registry_for_news_scenario(registry: "ToolRegistry") -> "ToolRegistry
     """Keep pipeline read/simulate tools; block execution and refresh paths."""
     from src.agent.tools import ToolRegistry
 
-    filtered = ToolRegistry()
+    filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
         if name in _NEWS_SCENARIO_LOCAL_TOOLS:
             filtered.register(tool)

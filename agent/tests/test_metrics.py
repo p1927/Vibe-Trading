@@ -9,6 +9,9 @@ Validates:
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 import math
 
 import numpy as np
@@ -18,7 +21,7 @@ import pytest
 from backtest.metrics import (
     by_exit_reason_stats,
     by_symbol_stats,
-    calc_bars_per_year,
+    _market_bars_per_year,
     calc_metrics,
     calc_turnover_series,
     win_rate_and_stats,
@@ -56,41 +59,24 @@ def _trade(
 
 
 # ---------------------------------------------------------------------------
-# calc_bars_per_year
+# _market_bars_per_year
 # ---------------------------------------------------------------------------
 
 
-class TestBarsPerYear:
-    def test_daily_tushare(self) -> None:
-        assert calc_bars_per_year("1D", "tushare") == 252
+@pytest.mark.parametrize("market,days,minutes", [
+    ("a_share", 252, 240), ("crypto", 365, 1440), ("us_equity", 252, 390),
+    ("india_equity", 252, 375), ("hk_equity", 252, 330),
+])
+def test_market_bars_per_year(market, days, minutes):
+    for interval in ("1d", "1D", "2H"):
+        assert _market_bars_per_year(interval, market) == days
+    for interval, width in (("1m", 1), ("5m", 5), ("15m", 15), ("30m", 30),
+                            ("1H", 60), ("1h", 60), ("4H", 240), ("4h", 240)):
+        assert _market_bars_per_year(interval, market) == days * math.ceil(minutes / width)
 
-    def test_daily_okx(self) -> None:
-        assert calc_bars_per_year("1D", "okx") == 365
 
-    def test_minute_tushare(self) -> None:
-        # 252 trading days × 240 minutes/day = 60480
-        assert calc_bars_per_year("1m", "tushare") == 252 * 240
-
-    def test_hourly_okx(self) -> None:
-        # 365 days × 24 hours/day = 8760
-        assert calc_bars_per_year("1H", "okx") == 365 * 24
-
-    def test_minute_mootdx(self) -> None:
-        # mootdx is A-share: 252 trading days × 240 minutes/day (regression —
-        # previously fell back to bars_per_day=1, mis-annualising intraday vol)
-        assert calc_bars_per_year("1m", "mootdx") == 252 * 240
-
-    def test_minute_futu(self) -> None:
-        # futu is equity (HK + A-share): same equity annualisation as akshare
-        assert calc_bars_per_year("1m", "futu") == 252 * 240
-
-    def test_unknown_source(self) -> None:
-        # Falls back to 252 trading days
-        assert calc_bars_per_year("1D", "unknown") == 252
-
-    def test_unknown_interval(self) -> None:
-        # Falls back to 1 bar/day
-        assert calc_bars_per_year("2H", "tushare") == 252
+def test_default_annualisation():
+    assert _market_bars_per_year("1D", "unknown") == 252
 
 
 # ---------------------------------------------------------------------------
@@ -126,6 +112,23 @@ class TestWinRateAndStats:
         trades = [_trade(pnl=200), _trade(pnl=-100)]
         stats = win_rate_and_stats(trades)
         assert stats["profit_loss_ratio"] == pytest.approx(2.0)
+
+    def test_ratios_undefined_when_no_trade_lost(self) -> None:
+        # Both ratios divide by the losses. 0.0 here used to rank a run that
+        # never lost below one that lost money.
+        stats = win_rate_and_stats([_trade(pnl=100), _trade(pnl=200), _trade(pnl=50)])
+        assert stats["profit_factor"] is None
+        assert stats["profit_loss_ratio"] is None
+
+    def test_ratios_undefined_for_breakeven_trades(self) -> None:
+        stats = win_rate_and_stats([_trade(pnl=0.0), _trade(pnl=0.0)])
+        assert stats["profit_factor"] is None
+        assert stats["profit_loss_ratio"] is None
+
+    def test_ratios_zero_when_no_trade_won(self) -> None:
+        stats = win_rate_and_stats([_trade(pnl=-100), _trade(pnl=-200)])
+        assert stats["profit_factor"] == 0.0
+        assert stats["profit_loss_ratio"] == 0.0
 
     def test_empty_trades(self) -> None:
         stats = win_rate_and_stats([])
@@ -253,6 +256,18 @@ class TestCalcMetrics:
         assert m["trade_count"] == 2
         assert m["win_rate"] == 0.5
 
+    def test_ratios_undefined_when_no_trade_lost(self) -> None:
+        eq = self._growing_equity()
+        m = calc_metrics(eq, [_trade(pnl=100), _trade(pnl=200)], 1_000_000, 252)
+        assert m["win_rate"] == 1.0
+        assert m["profit_factor"] is None
+        assert m["profit_loss_ratio"] is None
+        # null in the runner's strict JSON, an empty cell in metrics.csv
+        json.dumps(m, allow_nan=False)
+        row = next(csv.DictReader(io.StringIO(pd.DataFrame([m]).to_csv(index=False))))
+        assert row["profit_factor"] == ""
+        assert row["profit_loss_ratio"] == ""
+
     def test_benchmark_comparison(self) -> None:
         eq = self._growing_equity()
         dates = eq.index
@@ -286,10 +301,10 @@ class TestCalcMetrics:
         m = calc_metrics(eq, [], 1_000_000, 252)
         assert m["final_value"] == pytest.approx(1_200_000, rel=0.01)
 
-    def test_sortino_positive_for_growth(self) -> None:
+    def test_sortino_growth_without_downside_is_undefined(self) -> None:
         eq = self._growing_equity()
         m = calc_metrics(eq, [], 1_000_000, 252)
-        assert m["sortino"] > 0
+        assert m["sortino"] == 0.0
 
     def test_calmar_positive_for_drawdown(self) -> None:
         """Growing equity with a dip should have positive Calmar."""
@@ -362,6 +377,13 @@ class TestCalcMetrics:
         m = calc_metrics(eq, [], 1.0, 252)
         assert m["total_return"] == pytest.approx(999_999.0)
         assert m["annual_return"] == float("inf")
+
+    def test_explosive_equity_with_drawdown_keeps_calmar_finite(self) -> None:
+        """Infinite annual_return over a real drawdown must not leak inf Calmar."""
+        eq = pd.Series([1.0, 0.5, 1_000_000.0])
+        m = calc_metrics(eq, [], 1.0, 252)
+        assert m["annual_return"] == float("inf")
+        assert math.isfinite(m["calmar"])
 
     def test_zero_crossing_equity_keeps_risk_ratios_finite(self) -> None:
         """Equity that hits exactly 0 then recovers yields inf pct_change.
@@ -461,3 +483,10 @@ class TestTurnoverMetrics:
         m = calc_metrics(pd.Series(dtype=float), [], 1_000_000, 252)
         assert m["avg_turnover"] == 0.0
         assert m["total_turnover"] == 0.0
+
+
+def test_empty_run_reports_undefined_tail_ratios_not_zero() -> None:
+    """An Omega of 0 reads as "every return was a loss"; with no sample it is undefined."""
+    m = calc_metrics(pd.Series(dtype=float), [], 1_000_000, 252)
+    assert m["omega_ratio"] is None
+    assert m["tail_ratio"] is None

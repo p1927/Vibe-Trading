@@ -18,13 +18,21 @@ never hit un-throttled.
 
 from __future__ import annotations
 
-import json
+
 import logging
+from functools import partial
 from typing import Any
 
 from backtest.loaders._http import resolve_min_interval, throttled_get_json
+from src.tools._result_paging import clamp_limit
+from src.tools.report_cells import clean_date
+from src.tools.tool_errors import tool_error as _error
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
+from src.utils.json_values import dump_market_result
+from src.utils.numeric import optional_float
 from src.config.accessor import get_env_config
+from src.config.limits import TOOL_RESULT_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +49,7 @@ _FRED_TIMEOUT_S = 15.0
 # payload. The most recent observations are kept when the cap is exceeded.
 _DEFAULT_LIMIT = 2000
 _MAX_LIMIT = 5000
-
-# FRED's sentinel for a missing value within an otherwise valid series.
-_MISSING_VALUE = "."
+_clamp_limit = partial(clamp_limit, default=_DEFAULT_LIMIT, maximum=_MAX_LIMIT)
 
 
 class FredMacroTool(BaseTool):
@@ -69,6 +75,7 @@ class FredMacroTool(BaseTool):
                     "'CPIAUCSL', 'UNRATE', 'GDPC1', 'FEDFUNDS' or 'DGS10'."
                 ),
             },
+            "vintage_date": {"type":"string","description":"FRED real-time date YYYY-MM-DD. Daily precision, never intraday."},
             "start_date": {
                 "type": "string",
                 "description": (
@@ -87,7 +94,12 @@ class FredMacroTool(BaseTool):
                 "type": "integer",
                 "description": (
                     "Maximum number of most-recent observations to return "
-                    f"(1-{_MAX_LIMIT}). Defaults to {_DEFAULT_LIMIT}."
+                    f"(1-{_MAX_LIMIT}). Defaults to {_DEFAULT_LIMIT}. A longer "
+                    "series is capped rather than refused: the envelope "
+                    "reports truncated and observations_available, plus a hint "
+                    "naming the way out (raise this where the cap allows it, "
+                    "or narrow the date window). The result character budget "
+                    "can return fewer observations than this limit."
                 ),
                 "default": _DEFAULT_LIMIT,
             },
@@ -105,6 +117,7 @@ class FredMacroTool(BaseTool):
         """
         return bool(get_env_config().data.fred_api_key)
 
+    @public_data_read(cacheable=False)
     def execute(self, **kwargs: Any) -> str:
         """Fetch one FRED series and return a JSON envelope.
 
@@ -116,8 +129,15 @@ class FredMacroTool(BaseTool):
         Returns:
             A JSON string envelope. On success:
             ``{"ok": true, "market": "US", "source": "fred",
-            "data": {"series_id", "observations": [{"date", "value"}, ...],
-            "count"}}``. On failure: ``{"ok": false, "error": str}``.
+            "data": {"series_id", "count", "observations_available",
+            "truncated", "limit", "observations": [{"date", "value"}, ...]}}``.
+            The series is capped at ``limit`` observations, keeping the most
+            recent ones; ``truncated`` says whether that cap bit,
+            ``observations_available`` is the count before capping, and a
+            ``hint`` names the way out. Whole observations also fit the shared
+            character budget, so count is the number actually delivered.
+            The hint distinguishes that budget from the row limit. On failure:
+            ``{"ok": false, "error": str}``.
         """
         api_key = get_env_config().data.fred_api_key or None
         if not api_key:
@@ -133,10 +153,19 @@ class FredMacroTool(BaseTool):
             "api_key": api_key,
             "file_type": "json",
         }
-        start_date = _clean_date(kwargs.get("start_date"))
+        vintage = kwargs.get("vintage_date")
+        if vintage is not None:
+            from datetime import date
+            try:
+                if date.fromisoformat(vintage).isoformat() != vintage:
+                    raise ValueError
+            except (TypeError,ValueError):
+                return _error("vintage_date must be YYYY-MM-DD")
+            params.update(realtime_start=vintage,realtime_end=vintage)
+        start_date = clean_date(kwargs.get("start_date"))
         if start_date is not None:
             params["observation_start"] = start_date
-        end_date = _clean_date(kwargs.get("end_date"))
+        end_date = clean_date(kwargs.get("end_date"))
         if end_date is not None:
             params["observation_end"] = end_date
 
@@ -151,31 +180,50 @@ class FredMacroTool(BaseTool):
                 timeout=_FRED_TIMEOUT_S,
             )
         except Exception as exc:  # noqa: BLE001 - surface any fetch failure as envelope
-            # an HTTPError message carries the full URL, i.e. the api_key query parameter
-            return _error(f"fred observations request failed: {str(exc).replace(api_key, '***')}")
+            # requests puts the full URL, api_key included, in HTTPError text.
+            detail = str(exc).replace(api_key, "[redacted]")
+            return _error(f"fred observations request failed: {detail}")
 
         observations = _parse_observations(payload)
         if not observations:
             return _error(f"no observations found for series '{series_id}'")
 
         limit = _clamp_limit(kwargs.get("limit", _DEFAULT_LIMIT))
-        # Keep the most recent observations when the cap is exceeded; FRED serves
-        # oldest-first, so the tail holds the newest records.
-        capped = observations[-limit:]
-
-        return json.dumps(
-            {
-                "ok": True,
-                "market": "US",
-                "source": "fred",
-                "data": {
-                    "series_id": series_id,
-                    "observations": capped,
-                    "count": len(capped),
-                },
-            },
-            ensure_ascii=False,
-        )
+        available = len(observations)
+        upstream_count = payload.get("count") if isinstance(payload, dict) else None
+        if isinstance(upstream_count, int) and upstream_count > len(payload.get("observations", [])):
+            return _error("FRED returned only part of the requested date window; narrow the date window and retry")
+        count = min(limit, available)
+        while True:
+            capped = observations[-count:]
+            truncated = count < available
+            data: dict[str, Any] = {
+                "series_id": series_id,
+                "count": count,
+                "observations_available": available,
+                "truncated": truncated,
+                "limit": limit,
+            }
+            if vintage:
+                from datetime import datetime, timezone
+                data.update(vintage_date=vintage, retrieved_at=datetime.now(timezone.utc).isoformat(),
+                            release_precision="day", intraday_eligible=False)
+            if truncated:
+                reason = "result character budget" if count < min(limit, available) else "observation limit"
+                remedy = "narrow the date window"
+                if reason == "observation limit" and limit < _MAX_LIMIT:
+                    remedy = f"raise limit (max {_MAX_LIMIT}) or {remedy}"
+                data["hint"] = (
+                    f"returned the {count} most recent of {available} observations "
+                    f"due to the {reason}; {remedy}"
+                )
+            data["observations"] = capped
+            result = dump_market_result({"ok": True, "market": "US", "source": "fred", "data": data})
+            if len(result) <= TOOL_RESULT_LIMIT:
+                return result
+            if count <= 1:
+                return _error("One observation exceeds the result budget; request another series or date window")
+            count = max(1, min(count - 1, int(count * TOOL_RESULT_LIMIT / len(result))))
 
 
 def _parse_observations(payload: Any) -> list[dict]:
@@ -219,42 +267,7 @@ def _normalize_observation(row: Any) -> dict | None:
     """
     if not isinstance(row, dict):
         return None
-    date = _clean_date(row.get("date"))
+    date = clean_date(row.get("date"))
     if date is None:
         return None
-    return {"date": date, "value": _to_number(row.get("value"))}
-
-
-def _clamp_limit(value: Any) -> int:
-    """Coerce a requested observation count into the supported range."""
-    try:
-        n = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return _DEFAULT_LIMIT
-    return max(1, min(n, _MAX_LIMIT))
-
-
-def _clean_date(value: Any) -> str | None:
-    """Trim a date cell to its ``YYYY-MM-DD`` form, or ``None`` when absent/blank."""
-    if not isinstance(value, str) or not value.strip():
-        return None
-    return value.strip().split(" ", 1)[0]
-
-
-def _to_number(value: Any) -> float | None:
-    """Coerce a FRED value cell to ``float``, or ``None`` for gaps / non-numerics.
-
-    FRED encodes a missing reading as the string ``"."``; that and any other
-    non-numeric cell map to ``None`` so downstream consumers see an explicit gap.
-    """
-    if value is None or value == "" or value == _MISSING_VALUE:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _error(message: str) -> str:
-    """Render a failure envelope as a JSON string."""
-    return json.dumps({"ok": False, "error": message}, ensure_ascii=False)
+    return {"date": date, "value": optional_float(row.get("value"))}

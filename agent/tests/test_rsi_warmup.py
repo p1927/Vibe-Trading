@@ -46,13 +46,6 @@ def test_daily_fetch_covers_the_warmup_even_for_tiny_lookback(monkeypatch, walk)
     assert (date.today() - date.fromisoformat(seen["start_date"])).days >= RSI_WARMUP_CALENDAR_DAYS
 
 
-def test_callers_use_the_one_warmup_constant():
-    from src.shadow_account import extractor, scanner
-
-    assert extractor._PRICE_LOOKBACK_DAYS == RSI_WARMUP_CALENDAR_DAYS
-    assert scanner._DEFAULT_HISTORY_DAYS == RSI_WARMUP_CALENDAR_DAYS
-
-
 def test_warmup_constant_covers_trades_warmup_sessions():
     from src.trade.hub_bridge import ensure_trade_stack_path
 

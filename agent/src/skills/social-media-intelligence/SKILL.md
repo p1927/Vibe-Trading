@@ -1,6 +1,6 @@
 ---
 name: social-media-intelligence
-description: "Social media intelligence: financial signal extraction from Twitter/X, Telegram, Discord, and Reddit for sentiment-driven trading strategies."
+description: "Collecting and scoring finance signals from X, Telegram, Discord and Reddit. Use to build social-sentiment data or factors."
 category: tool
 ---
 
@@ -85,10 +85,11 @@ category: tool
 # Option A: Official API v2 (paid, basic tier starts at $100/month)
 # Best for: production environments where compliance is the priority
 from tweepy import Client
+from src.data_gateway.reads import managed_reader
 
-client = Client(bearer_token=os.getenv("TWITTER_BEARER_TOKEN"))
 
 # Search tweets discussing a cashtag over the last 7 days
+@managed_reader
 def fetch_cashtag_tweets(ticker: str, max_results: int = 100) -> list[dict]:
     """Collect Twitter discussion data for a given ticker.
 
@@ -99,6 +100,7 @@ def fetch_cashtag_tweets(ticker: str, max_results: int = 100) -> list[dict]:
     Returns:
         List of tweets, each containing id / text / created_at / public_metrics
     """
+    client = Client(bearer_token=os.getenv("TWITTER_BEARER_TOKEN"))
     query = f"${ticker} -is:retweet lang:en"
     tweets = client.search_recent_tweets(
         query=query,
@@ -113,8 +115,11 @@ def fetch_cashtag_tweets(ticker: str, max_results: int = 100) -> list[dict]:
 # pip install ntscraper
 from ntscraper import Nitter
 
-scraper = Nitter()
-tweets = scraper.get_tweets("$AAPL", mode="term", number=50)
+@managed_reader
+def fetch_nitter_tweets():
+    return Nitter().get_tweets("$AAPL", mode="term", number=50)
+
+tweets = fetch_nitter_tweets()
 ```
 
 **Data schema (Twitter JSON Schema)**
@@ -163,11 +168,12 @@ tweets = scraper.get_tweets("$AAPL", mode="term", number=50)
 # Telethon — official MTProto client, requires API_ID + API_HASH
 # pip install telethon
 from telethon.sync import TelegramClient
-from telethon import functions
+from src.data_gateway.reads import managed_async_reader
 
 API_ID = int(os.getenv("TELEGRAM_API_ID"))
 API_HASH = os.getenv("TELEGRAM_API_HASH")
 
+@managed_async_reader
 async def fetch_channel_messages(
     channel_username: str,
     limit: int = 200,
@@ -237,7 +243,9 @@ async def fetch_channel_messages(
 # pip install discord.py
 import discord
 from discord.ext import commands
+from src.data_gateway.reads import managed_async_reader
 
+@managed_async_reader
 async def fetch_channel_history(
     channel_id: int,
     limit: int = 500,
@@ -274,8 +282,11 @@ async def fetch_channel_history(
             })
         await bot.close()
 
-    await bot.start(os.getenv("DISCORD_BOT_TOKEN"))
-    return messages
+    try:
+        await bot.start(os.getenv("DISCORD_BOT_TOKEN"))
+        return messages
+    finally:
+        await bot.close()
 ```
 
 **Data schema (Discord JSON Schema)**
@@ -321,7 +332,9 @@ async def fetch_channel_history(
 # PRAW — official Reddit Python wrapper, free API
 # pip install praw
 import praw
+from src.data_gateway.reads import managed_reader
 
+@managed_reader
 def fetch_subreddit_posts(
     subreddit_name: str,
     mode: str = "hot",
@@ -756,13 +769,17 @@ def build_sentiment_factor(
         raw_data.groupby("date")["sentiment_score"]
         .transform(lambda x: (x - x.mean()) / (x.std() + 1e-8))
     )
+    factor_data = raw_data.assign(sentiment_norm=factor)
 
     # 2. Compute period-by-period IC
     ic_list = []
-    dates = raw_data["date"].unique()
-    for date in sorted(dates)[:-forward_days]:
-        fwd_date = dates[dates > date][:forward_days][-1]
-        f = raw_data[raw_data["date"] == date].set_index("ticker")["sentiment_norm"]
+    dates = np.sort(raw_data["date"].unique())
+    for date in dates[:-forward_days]:
+        fwd_dates = dates[dates > date]
+        if len(fwd_dates) < forward_days:
+            continue
+        fwd_date = fwd_dates[forward_days - 1]
+        f = factor_data[factor_data["date"] == date].set_index("ticker")["sentiment_norm"]
         r = raw_data[raw_data["date"] == fwd_date].set_index("ticker")["return"]
         ic_list.append((date, compute_ic(f, r)))
 
@@ -808,14 +825,20 @@ def orthogonalize_sentiment(
     from sklearn.linear_model import LinearRegression
     import numpy as np
 
-    # Regress on the traditional factors and keep the residual.
-    X = traditional_factors.fillna(0).values
-    y = sentiment_factor.fillna(0).values
+    # Regress on complete observations and keep missing rows missing.
+    factors = traditional_factors.reindex(sentiment_factor.index)
+    valid = sentiment_factor.notna() & factors.notna().all(axis=1)
+    residual = pd.Series(np.nan, index=sentiment_factor.index, name="sentiment_orthogonal")
+    if not valid.any():
+        return residual
+
+    X = factors.loc[valid].values
+    y = sentiment_factor.loc[valid].values
 
     reg = LinearRegression(fit_intercept=True).fit(X, y)
-    residual = y - reg.predict(X)
+    residual.loc[valid] = y - reg.predict(X)
 
-    return pd.Series(residual, index=sentiment_factor.index)
+    return residual
 ```
 
 ---

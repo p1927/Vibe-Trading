@@ -1,4 +1,4 @@
-"""AgentLoop content-filter skip-and-continue behavior.
+"""AgentRuntime content-filter skip-and-continue behavior.
 
 When the LLM returns a content-filtered response (content_filter_triggered=True),
 the agent loop should skip that iteration and continue instead of breaking.
@@ -6,12 +6,16 @@ the agent loop should skip that iteration and continue instead of breaking.
 
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+
+
 from pathlib import Path
 from typing import Any, Callable
 
 import pytest
 
-from src.providers.chat import LLMResponse, ToolCallRequest
+from src.kernel.contracts import LLMResponse, ToolCallRequest
 from tests.message_roles_helpers import assert_system_messages_only_lead
 
 
@@ -37,6 +41,7 @@ class _ContentFilterLoopLLM:
         timeout: int | None = None,
         idle_timeout_s: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_waiting_chunk=None,
     ) -> LLMResponse:
         self.calls += 1
         self.messages_history.append(list(messages))
@@ -69,6 +74,7 @@ class _EmptyResponseLoopLLM:
         timeout: int | None = None,
         idle_timeout_s: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_waiting_chunk=None,
     ) -> LLMResponse:
         self.calls += 1
         return LLMResponse(content="", content_filter_triggered=False)
@@ -83,13 +89,13 @@ def _run(
     llm: Any,
     max_iterations: int = 5,
 ) -> dict[str, Any]:
-    from src.agent.loop import AgentLoop
-    from src.memory.persistent import PersistentMemory
+    from src.agent.runtime import AgentRuntime
+    from src.memory.store import MemoryStore
     from src.tools import build_registry
 
-    pm = PersistentMemory()
-    agent = AgentLoop(
-        registry=build_registry(persistent_memory=pm, include_shell_tools=False),
+    pm = MemoryStore()
+    agent = AgentRuntime(
+        registry=build_registry(policy=ToolPolicy.from_config(get_env_config()), persistent_memory=pm, include_shell_tools=False),
         llm=llm,
         max_iterations=max_iterations,
         persistent_memory=pm,
@@ -101,9 +107,9 @@ def _run(
 
 
 def _read_trace(run_dir: str) -> list[dict[str, Any]]:
-    from src.agent.trace import TraceWriter
+    from tests.recording_helpers import records_at
 
-    return TraceWriter.read(Path(run_dir))
+    return records_at(Path(run_dir))
 
 
 def test_content_filter_skip_and_continue(
@@ -213,6 +219,7 @@ def test_single_empty_response_recovers_with_nudge(
             timeout: int | None = None,
             idle_timeout_s: float | None = None,
             should_cancel: Callable[[], bool] | None = None,
+            on_waiting_chunk=None,
         ) -> LLMResponse:
             self.calls += 1
             self.messages_history.append(list(messages))
@@ -231,12 +238,18 @@ def test_single_empty_response_recovers_with_nudge(
     assert result["status"] == "success"
     assert result["content"] == "Finally."
     assert llm.calls == 2
-    system_msgs = [
+    nudge_msgs = [
         m for m in llm.messages_history[1]
-        if "[SYSTEM]" in str(m.get("content", ""))
+        if "<system>" in str(m.get("content", ""))
         and "empty" in str(m.get("content", "")).casefold()
     ]
-    assert len(system_msgs) == 1
+    assert len(nudge_msgs) == 1
+    # Regression for #2115: the mid-run nudge must not use the system role.
+    # langchain-anthropic rejects a second, non-leading system message with
+    # "Received multiple non-consecutive system messages", so a transient
+    # empty reply must retry through a user message, matching the steering
+    # messages moved in #1109/#1112.
+    assert nudge_msgs[0].get("role") == "user"
 
 def test_auto_compact_summary_hard_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -251,10 +264,10 @@ def test_auto_compact_summary_hard_deadline(
     """
     import time
 
-    import src.agent.loop as loop_module
-    from src.agent.loop import AgentLoop
+    import src.agent.tuning as tuning_module
+    from src.agent.runtime import AgentRuntime
     from src.agent.tools import ToolRegistry
-    from src.agent.trace import TraceWriter
+    from tests.recording_helpers import recorder_at
 
     class _HangingSummaryLLM:
         def __init__(self) -> None:
@@ -269,8 +282,8 @@ def test_auto_compact_summary_hard_deadline(
             return LLMResponse(content="late summary")
 
     llm = _HangingSummaryLLM()
-    agent = AgentLoop(registry=ToolRegistry(), llm=llm)
-    monkeypatch.setattr(loop_module, "LLM_TIMEOUT_SECONDS", 0.3, raising=False)
+    agent = AgentRuntime(registry=ToolRegistry(policy=ToolPolicy.from_config(get_env_config())), llm=llm)
+    monkeypatch.setattr(tuning_module, "LLM_TIMEOUT_SECONDS", 0.3, raising=False)
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": "sys"},
@@ -280,10 +293,10 @@ def test_auto_compact_summary_hard_deadline(
         {"role": "assistant", "content": "a2 " * 4000},
     ]
     trace_dir = tmp_path / "compact_trace"
-    trace = TraceWriter(trace_dir)
+    trace = recorder_at(trace_dir)
 
     start = time.monotonic()
-    agent._auto_compact(messages, trace_dir, trace, focus_topic="", iteration=1)
+    agent._context_compactor.auto_compact(messages, trace_dir, trace, focus_topic="", iteration=1)
     elapsed = time.monotonic() - start
 
     assert llm.chat_calls == 1, "summary thread must have started"
@@ -322,6 +335,7 @@ class _RatioFilterLoopLLM:
         timeout: int | None = None,
         idle_timeout_s: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_waiting_chunk=None,
     ) -> LLMResponse:
         self.calls += 1
         if self.calls <= self._filter_count:

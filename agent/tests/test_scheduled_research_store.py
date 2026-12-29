@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -18,7 +19,7 @@ from src.scheduled_research.models import (
     validate_schedule,
     validate_timezone,
 )
-from src.scheduled_research.store import CorruptStoreError, ScheduledResearchJobStore
+from src.scheduled_research.store import LegacyImportError, ScheduledResearchJobStore
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +173,14 @@ class TestScheduledResearchJobStore:
         store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
         assert store.load() == {}
 
+    def test_inaccessible_store_is_not_empty(self, tmp_path: Path) -> None:
+        store = ScheduledResearchJobStore(path=tmp_path / "jobs.db")
+        with patch.object(Path, "stat", side_effect=PermissionError("denied")):
+            with pytest.raises(PermissionError):
+                store.load()
+            with pytest.raises(PermissionError):
+                store.get("job")
+
     def test_upsert_then_list(self, tmp_path: Path) -> None:
         store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
         job = _make_job()
@@ -259,21 +268,24 @@ class TestScheduledResearchJobStore:
         with pytest.raises(ValueError):
             store.upsert(bad_job)
 
-    def test_corrupt_store_raises_and_quarantines(self, tmp_path: Path) -> None:
+    def test_corrupt_store_preserves_source(self, tmp_path: Path) -> None:
         store_path = tmp_path / "jobs.json"
         store_path.write_text("{{not valid json}}", encoding="utf-8")
         store = ScheduledResearchJobStore(path=store_path)
-        with pytest.raises(CorruptStoreError) as exc_info:
+        original = store_path.read_bytes()
+        with pytest.raises(LegacyImportError):
             store.load()
-        assert not store_path.exists(), "original corrupt file should be gone"
-        assert exc_info.value.quarantined.exists(), "quarantined file must exist"
+        assert store_path.read_bytes() == original
+        store_path.write_text('{"jobs":[]}', encoding="utf-8")
+        assert ScheduledResearchJobStore(path=store_path).load() == {}
 
-    def test_atomic_write_cleans_up_temp_on_success(self, tmp_path: Path) -> None:
-        store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
-        store.upsert(_make_job())
-        # Verify no leftover .tmp files after a successful write
-        tmp_files = list(tmp_path.glob("*.tmp"))
-        assert tmp_files == [], f"unexpected temp files: {tmp_files}"
+    def test_explicit_json_path_writes_only_to_sqlite(self, tmp_path: Path) -> None:
+        legacy = tmp_path / "jobs.json"
+        store = ScheduledResearchJobStore(path=legacy)
+        store.upsert(_make_job("new-job"))
+        assert not legacy.exists()
+        assert store.path == tmp_path / "jobs.db"
+        assert ScheduledResearchJobStore(store.path).get("new-job") is not None
 
     def test_persisted_data_round_trips(self, tmp_path: Path) -> None:
         store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
@@ -300,7 +312,7 @@ class TestScheduledResearchJobStore:
     def test_legacy_record_without_timezone_loads_as_none(self, tmp_path: Path) -> None:
         store_path = tmp_path / "jobs.json"
         legacy = _make_job("legacy-tz").to_dict()
-        legacy["definition"].pop("timezone")
+        legacy.pop("timezone")
         store_path.write_text(
             json.dumps({"schema_version": 1, "jobs": [legacy]}), encoding="utf-8"
         )
@@ -328,17 +340,16 @@ class TestScheduledResearchJobStore:
             store.upsert(job)
 
     def test_from_dict_degrades_non_string_timezone_to_none(self) -> None:
-        # Loading must never raise: the store quarantines the entire file when
-        # one record fails, so an unusable value falls back to UTC semantics.
+        # A malformed timezone must not block import of otherwise usable records.
         raw = _make_job("tz-type").to_dict()
-        raw["definition"]["timezone"] = 13
+        raw["timezone"] = 13
         assert ScheduledResearchJob.from_dict(raw).timezone is None
 
     def test_from_dict_normalizes_blank_timezone_to_none(self) -> None:
         # A blank string must load as None so every loaded record satisfies
         # the shape check the store re-runs on executor lifecycle writes.
         raw = _make_job("tz-blank-load").to_dict()
-        raw["definition"]["timezone"] = "   "
+        raw["timezone"] = "   "
         assert ScheduledResearchJob.from_dict(raw).timezone is None
 
     def test_retry_state_round_trips_and_legacy_jobs_get_defaults(self, tmp_path: Path) -> None:
@@ -356,9 +367,10 @@ class TestScheduledResearchJobStore:
         assert fetched.last_error == "TimeoutError: provider timed out"
         assert fetched.failure_kind == "dispatch"
 
+        store_path = tmp_path / "legacy.json"
         legacy = _make_job("legacy").to_dict()
         for field in ("consecutive_failures", "last_error", "failure_kind"):
-            legacy["state"].pop(field)
+            legacy.pop(field)
         store_path.write_text(
             json.dumps({"schema_version": 1, "jobs": [legacy]}),
             encoding="utf-8",
@@ -385,7 +397,7 @@ class TestLegacyTimezoneValues:
         store_path = tmp_path / "jobs.json"
         good = _make_job("good").to_dict()
         bad = _make_job("bad").to_dict()
-        bad["definition"]["timezone"] = 123
+        bad["timezone"] = 123
         store_path.write_text(
             json.dumps({"schema_version": 1, "jobs": [good, bad]}), encoding="utf-8"
         )
@@ -399,74 +411,19 @@ class TestLegacyTimezoneValues:
         assert not list(tmp_path.glob("*.corrupt-*"))
 
 
-class TestDefinitionStateSplitShape:
-    """`to_dict`/`from_dict`'s nested definition/state envelope."""
+class TestForkRunStateShape:
+    """The fork's run-state fields, and the nested shape its JSON store wrote."""
 
-    def test_to_dict_nests_definition_and_state(self) -> None:
-        job = _make_job("shape-1")
-        job.config = {"job_type": "index_research"}
-        job.timezone = "Asia/Kolkata"
-        job.status = JobStatus.RUNNING
-        job.paused = True
-        raw = job.to_dict()
-
-        assert set(raw) == {"id", "created_at", "definition", "state"}
-        assert raw["definition"] == {
-            "prompt": job.prompt,
-            "schedule": job.schedule,
-            "title": "",
-            "source_type": "prompt",
-            "playbook_slug": None,
-            "end_at": None,
-            "config": {"job_type": "index_research"},
-            "timezone": "Asia/Kolkata",
-            "delivery_channel": None,
-            "delivery_target": None,
-            "delivery_target_ref": None,
-            "delivery_target_label": None,
-        }
-        assert raw["state"]["status"] == "running"
-        assert raw["state"]["paused"] is True
-
-    def test_from_dict_round_trips_nested_shape(self) -> None:
-        job = _make_job("shape-2")
-        job.consecutive_failures = 3
+    def test_from_dict_accepts_the_nested_definition_state_shape(self) -> None:
+        job = _make_job("shape-nested")
         job.paused = True
         job.auto_paused_reason = "stale-recovery"
-        restored = ScheduledResearchJob.from_dict(job.to_dict())
-        assert restored == job
-
-    def test_from_dict_still_accepts_pre_split_flat_shape(self) -> None:
-        # Every record persisted before this split used a flat dict — old
-        # records on disk must keep loading exactly as they did until their
-        # next natural write rewrites them in the nested shape.
-        job = _make_job("shape-legacy")
-        nested = job.to_dict()
-        flat = {"id": nested["id"], "created_at": nested["created_at"]}
-        flat.update(nested["definition"])
-        flat.update(nested["state"])
-        assert "definition" not in flat and "state" not in flat
-
-        restored = ScheduledResearchJob.from_dict(flat)
-        assert restored == job
-
-    def test_store_upsert_self_migrates_legacy_flat_record_to_nested(self, tmp_path: Path) -> None:
-        store_path = tmp_path / "jobs.json"
-        job = _make_job("self-migrate")
-        nested = job.to_dict()
-        flat = {"id": nested["id"], "created_at": nested["created_at"]}
-        flat.update(nested["definition"])
-        flat.update(nested["state"])
-        store_path.write_text(json.dumps({"schema_version": 1, "jobs": [flat]}), encoding="utf-8")
-
-        store = ScheduledResearchJobStore(path=store_path)
-        loaded = store.get("self-migrate")
-        assert loaded is not None
-        store.upsert(loaded)
-
-        on_disk = json.loads(store_path.read_text(encoding="utf-8"))
-        assert "definition" in on_disk["jobs"][0]
-        assert "state" in on_disk["jobs"][0]
+        job.last_result_summary = {"status": "ok"}
+        job.last_stage_log = [{"stage": "x"}]
+        flat = job.to_dict()
+        nested = {"id": flat.pop("id"), "created_at": flat.pop("created_at"), "definition": {}, "state": flat}
+        assert ScheduledResearchJob.from_dict(nested) == job
+        assert ScheduledResearchJob.from_dict(job.to_dict()) == job
 
 
 class TestUpdateRunState:
@@ -519,3 +476,28 @@ class TestUpdateRunState:
     def test_returns_none_for_missing_job(self, tmp_path: Path) -> None:
         store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
         assert store.update_run_state("does-not-exist", status=JobStatus.FAILED) is None
+
+
+def test_concurrent_creation_has_one_winner(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from src.scheduled_research.store import DuplicateJobError
+
+    ready = Barrier(2)
+    path = tmp_path / "jobs.db"
+
+    def create(prompt):
+        job = _make_job("same-id")
+        job.prompt = prompt
+        ready.wait(timeout=10)
+        try:
+            ScheduledResearchJobStore(path).create(job)
+        except DuplicateJobError:
+            return None
+        return prompt
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(create, ["first", "second"]))
+    winners = [value for value in results if value is not None]
+    assert winners == [ScheduledResearchJobStore(path).get("same-id").prompt]

@@ -79,6 +79,7 @@ from src.quantlib.valuation.contracts import (
     ValuationError,
     require_inputs,
     require_positive,
+    require_finite as _require_finite,
 )
 
 __all__ = [
@@ -447,33 +448,6 @@ def check_balance_sheet(balance_sheet: BalanceSheet, tolerance: float = BALANCE_
         raise BalanceSheetError(balance_sheet.period, assets, liabilities, equity, tolerance)
 
 
-def _require_finite(value: float, name: str, model: str) -> float:
-    """Check a value is a finite number, refusing NaN and infinity.
-
-    Args:
-        value: The candidate value.
-        name: Field name for the error message.
-        model: Model name for the error message.
-
-    Returns:
-        ``value`` as a float.
-
-    Raises:
-        ValuationError: If the value is not a finite number. A non-finite
-            driver or opening figure would otherwise flow into the projection
-            and surface as a misleading "did not converge" error.
-    """
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValuationError(f"{model}: {name} must be a number, got {value!r}") from exc
-    if not math.isfinite(numeric):
-        raise ValuationError(
-            f"{model}: {name} must be a finite number, got {numeric!r}"
-        )
-    return numeric
-
-
 def _resolve_period_count(drivers: Mapping[str, Sequence[float]]) -> int:
     """Validate every driver sequence shares one non-zero length and return it.
 
@@ -521,6 +495,7 @@ def _project_period(
     minimum_cash: float,
     circularity_tolerance: float,
     max_circularity_iterations: int,
+    balance_tolerance: float = BALANCE_TOLERANCE_REL,
 ) -> PeriodResult:
     """Project one period, solving the interest/revolver circularity by iteration.
 
@@ -650,7 +625,7 @@ def _project_period(
         paid_in_capital=prior_bs.paid_in_capital,
         retained_earnings=prior_bs.retained_earnings + net_income - dividends_paid,
     )
-    check_balance_sheet(balance_sheet)
+    check_balance_sheet(balance_sheet, balance_tolerance)
 
     return PeriodResult(
         period=period,
@@ -751,10 +726,10 @@ def project_three_statement(
             minimum_cash=float(drivers["minimum_cash"][index]),
             circularity_tolerance=circularity_tolerance,
             max_circularity_iterations=max_circularity_iterations,
+            balance_tolerance=balance_tolerance,
         )
-        # Defensive re-check with the caller's tolerance: _project_period already
-        # checked with the module default, but a caller-widened balance_tolerance
-        # must not be allowed to let a period through unchecked at its own bar.
+        # Defensive re-check: the inner check already enforces the
+        # same tolerance, so this second pass is a safety net for future edits.
         check_balance_sheet(result.balance_sheet, balance_tolerance)
         results.append(result)
         prior_bs = result.balance_sheet

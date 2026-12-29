@@ -25,7 +25,7 @@ from src.live.advisory import (
     clear_advisory_providers,
     register_advisory_provider,
 )
-from src.live.advisory.mock import MockAdvisory
+from .mock_advisory import MockAdvisory
 from src.live.mandate.model import (
     MANDATE_SCHEMA_VERSION,
     AssetClass,
@@ -37,6 +37,7 @@ from src.live.mandate.model import (
 )
 from src.live.order_guard import LiveOrderGuardTool
 from src.tools.mcp import MCPRemoteToolSpec
+from tests import robinhood_mcp_helpers as rh
 
 
 @pytest.fixture
@@ -56,9 +57,9 @@ class _MockAdapter:
         self, remote_name: str, arguments: dict, *, local_name: str | None = None
     ) -> dict:
         if remote_name == "get_equity_positions":
-            return {"positions": self._positions, "status": "ok"}
+            return rh.positions(self._positions)
         if remote_name == "get_portfolio":
-            return {"equity": self._balance, "status": "ok"}
+            return rh.portfolio(total_value=str(self._balance))
         self.order_calls.append({"remote": remote_name, "arguments": arguments})
         return {"status": "ok", "order_id": "rh_test_1", "state": "accepted"}
 
@@ -101,6 +102,7 @@ def _mandate(**caps_overrides: Any) -> Mandate:
             asset_classes=(AssetClass.US_EQUITY, AssetClass.US_ETF),
             min_market_cap_usd=None,
             min_avg_daily_volume_usd=None,
+            allowed_symbols=("AAPL", "MSFT"),
             exclude_symbols=("GME",),
         ),
         consent=ConsentMeta(
@@ -130,6 +132,7 @@ def _write_mandate(live_runtime: Path, mandate: Mandate) -> None:
             "asset_classes": [a.value for a in mandate.universe.asset_classes],
             "min_market_cap_usd": mandate.universe.min_market_cap_usd,
             "min_avg_daily_volume_usd": mandate.universe.min_avg_daily_volume_usd,
+            "allowed_symbols": list(mandate.universe.allowed_symbols),
             "exclude_symbols": list(mandate.universe.exclude_symbols),
         },
         "consent": {

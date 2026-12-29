@@ -15,13 +15,12 @@ def _render(renderable) -> str:
 
 def test_rail_uses_codex_marker_and_output_branch() -> None:
     dash = RailRunDashboard("check price", 50)
-    dash.handle_event("tool_call", {"tool": "get_market_data", "arguments": {"symbol": "AAPL"}})
+    dash.handle_event('item.started', {"kind": 'tool.started', 'item': {'type': 'tool_result', 'name': 'get_market_data', 'arguments': {'symbol': 'AAPL'}}, 'live_id': "tool:" + str('')})
     dash.handle_event(
-        "tool_progress",
-        {"tool": "get_market_data", "stage": "fetch", "current": 1, "total": 2, "message": "downloaded candles"},
+        'item.delta', {"kind": 'tool.progress', 'progress': {'tool': 'get_market_data', 'stage': 'fetch', 'current': 1, 'total': 2, 'message': 'downloaded candles'}, 'heartbeat': False, 'live_id': "tool:" + str('')},
     )
-    dash.handle_event("tool_result", {"tool": "get_market_data", "status": "ok", "elapsed_ms": 1200, "preview": "AAPL 195.00"})
-    dash.finish({"status": "success", "content": "AAPL is trading near 195.00."}, 1.2)
+    dash.handle_event('item.completed', {"kind": 'tool.completed', 'item': {'type': 'tool_result', 'name': 'get_market_data', 'content': 'AAPL 195.00', 'status': 'ok', 'elapsed_ms': 1200}, 'live_id': "tool:" + str('')})
+    dash.finish({"status": "success", "content": "AAPL is trading near 195.00."})
 
     out = _render(dash.render())
 
@@ -36,24 +35,10 @@ def test_rail_uses_codex_marker_and_output_branch() -> None:
 def test_rail_renders_codex_style_shell_transcript() -> None:
     dash = RailRunDashboard("show status", 50)
     dash.handle_event(
-        "tool_call",
-        {
-            "tool": "bash",
-            "arguments": {"command": "git status --short agent\\cli\\main.py docs\\screenshots\\boot.png"},
-        },
+        'item.started', {"kind": 'tool.started', 'item': {'type': 'tool_result', 'name': 'bash', 'arguments': {'command': 'git status --short agent\\cli\\main.py docs\\screenshots\\boot.png'}}, 'live_id': "tool:" + str('')},
     )
     dash.handle_event(
-        "tool_result",
-        {
-            "tool": "bash",
-            "status": "ok",
-            "elapsed_ms": 200,
-            "preview": (
-                '{"status":"ok","stdout":"M  CHANGELOG.md\\n M agent/.env.example\\n'
-                'M  agent/cli/main.py\\nA  docs/screenshots/boot.png\\n'
-                'A  docs/screenshots/agent-run.png\\n","stderr":""}'
-            ),
-        },
+        'item.completed', {"kind": 'tool.completed', 'item': {'type': 'tool_result', 'name': 'bash', 'content': '{"status":"ok","stdout":"M  CHANGELOG.md\\n M agent/.env.example\\nM  agent/cli/main.py\\nA  docs/screenshots/boot.png\\nA  docs/screenshots/agent-run.png\\n","stderr":""}', 'status': 'ok', 'elapsed_ms': 200}, 'live_id': "tool:" + str('')},
     )
 
     out = _render(dash.render())
@@ -67,8 +52,7 @@ def test_rail_renders_codex_style_shell_transcript() -> None:
 def test_run_elapsed_is_rendered_as_last_status_line() -> None:
     dash = RailRunDashboard("long command", 50)
     dash.handle_event(
-        "tool_call",
-        {"tool": "bash", "arguments": {"command": "python slow_task.py"}},
+        'item.started', {"kind": 'tool.started', 'item': {'type': 'tool_result', 'name': 'bash', 'arguments': {'command': 'python slow_task.py'}}, 'live_id': "tool:" + str('')},
     )
     dash.start_time -= 2.2
 
@@ -94,7 +78,7 @@ def test_initial_rail_renders_status_line_without_steps() -> None:
 
 def test_banner_renders_large_logo_and_metadata() -> None:
     console = Console(record=True, force_terminal=False, color_system=None, width=100)
-    print_banner(console, model="test-model", skills=1, tools=2, sessions=0, version="9.9.9")
+    print_banner(console, model="test-model", version="9.9.9")
     out = console.export_text()
 
     assert "__      ___ _" in out
@@ -174,3 +158,61 @@ def test_answer_renderer_strips_standalone_horizontal_rules() -> None:
     # standalone lines, no run of three or more box-drawing chars should
     # appear in the rendered output (table borders are short and bracketed).
     assert "─" * 10 not in out
+
+
+def test_failed_setup_is_reported_once_without_printing_credentials(monkeypatch, capsys):
+    from cli.commands import common, execution
+    from cli.main import _print_interactive_result
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("api_key=private-test-detail")
+
+    monkeypatch.setattr("src.session.model_selection.chat_llm_for_stored_session", fail)
+    result = execution._run_agent("hello")
+    assert result["status"] == "failed"
+    assert "private-test-detail" not in str(result)
+    assert execution._result_exit_code(result) == common.EXIT_RUN_FAILED
+    console = Console(force_terminal=False, width=160)
+    monkeypatch.setattr(common, "console", console)
+    for render in (
+        lambda: execution._print_result(result, 1, no_rich=True),
+        lambda: execution._print_result(result, 1),
+        lambda: execution._print_json_result(result),
+        lambda: _print_interactive_result(console, result, 1),
+    ):
+        render()
+        text = capsys.readouterr().out
+        assert text.count("Model setup failed") == 1
+        assert "Traceback" not in text and "private-test-detail" not in text
+
+
+def test_failure_with_partial_content_is_not_reported_as_done():
+    dash = RailRunDashboard("hello", 10)
+    dash.finish({"status": "failed", "content": "partial", "reason": "request rejected"})
+    text = _render(dash.render())
+    assert "Failed" in text and "Done." not in text and "request rejected" not in text
+
+
+def test_answer_renders_unbordered_table_without_swallowing_prose() -> None:
+    from rich.table import Table
+
+    blocks = list(render_answer("Metric | Value\n---|---\nA\\|B | 42\nuse a | b | c").renderables)
+    assert isinstance(blocks[0], Table)
+    assert blocks[0].row_count == 1
+    assert "A|B" in _render(blocks[0])
+    assert "use a | b | c" in _render(blocks[1])
+
+
+def test_rail_counts_only_evicted_steps_and_keeps_failure_visible() -> None:
+    dash = RailRunDashboard("question", 15)
+    try:
+        for i in range(12):
+            item = {"name": "lookup", "tool_call_id": str(i)}
+            dash.handle_event("tool.started", {"item": item})
+        dash.handle_event("tool.failed", {"item": item})
+        assert dash.steps[-1].status == "error"
+        output = _render(dash.render())
+        assert "2 earlier steps" in output
+        assert output.count("•") == 10
+    finally:
+        dash.close()

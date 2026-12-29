@@ -4,12 +4,15 @@ import { Agent } from "../Agent";
 import { useAgentStore } from "@/stores/agent";
 import { ApiError } from "@/lib/api";
 import { useLiveStatus } from "@/hooks/useLiveStatus";
+import { threadFixture } from "./threadFixture";
 
 const apiMock = vi.hoisted(() => ({
   getGoal: vi.fn(),
   getLLMSettings: vi.fn(),
   getRun: vi.fn(),
-  getSessionMessages: vi.fn(),
+  getSessionThread: vi.fn(),
+  listPendingInputs: vi.fn(),
+  getRunPreview: vi.fn(),
   getLiveStatus: vi.fn(),
   getTradingConnectors: vi.fn(),
   checkTradingConnector: vi.fn(),
@@ -26,6 +29,11 @@ const sseMock = vi.hoisted(() => ({
   onStatusChange: vi.fn(),
 }));
 
+// The fork's research drawer reads its own endpoints; these tests are about the chat.
+vi.mock("@/components/research/ContextDrawer", async (original) => ({
+  ...(await original<object>()),
+  ContextDrawer: () => null,
+}));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return { ...actual, api: apiMock };
@@ -46,7 +54,9 @@ beforeEach(() => {
   useAgentStore.getState().reset();
   apiMock.getGoal.mockResolvedValue(null);
   apiMock.getLLMSettings.mockResolvedValue({ sse_timeout_seconds: 90, providers: [] });
-  apiMock.getSessionMessages.mockResolvedValue([]);
+  apiMock.getSessionThread.mockResolvedValue(threadFixture([]));
+  apiMock.listPendingInputs.mockResolvedValue({ items: [] });
+  apiMock.getRunPreview.mockResolvedValue(null);
   apiMock.getLiveStatus.mockResolvedValue(EMPTY_STATUS);
   apiMock.getTradingConnectors.mockResolvedValue({ selected_profile: null, profiles: [] });
   apiMock.checkTradingConnector.mockResolvedValue({ status: "ok" });
@@ -90,7 +100,7 @@ describe("useLiveStatus (the one /live/status poller)", () => {
 
 describe("Agent page", () => {
   it("adds one run_complete card per stored backtest reply (no duplicate row)", async () => {
-    apiMock.getSessionMessages.mockResolvedValue([
+    apiMock.getSessionThread.mockResolvedValue(threadFixture([
       {
         message_id: "m1",
         session_id: "s1",
@@ -100,12 +110,12 @@ describe("Agent page", () => {
         tool_trail: [],
         metadata: { run_id: "run-1", metrics: { sharpe: 1.2 } },
       },
-    ]);
+    ]));
     const router = createMemoryRouter([{ path: "/", element: <Agent /> }], { initialEntries: ["/?session=s1"] });
     render(<RouterProvider router={router} />);
-    await waitFor(() => expect(useAgentStore.getState().messages.length).toBeGreaterThan(0));
-    const cards = useAgentStore.getState().messages.filter((m) => m.type === "run_complete");
-    expect(cards).toHaveLength(1);
+    // The card travels with its turn: one turn carries it, and no separate row duplicates it.
+    await waitFor(() => expect(Object.values(useAgentStore.getState().turnMeta).filter((turn) => turn.card)).toHaveLength(1));
+    expect(useAgentStore.getState().messages.filter((m) => m.type === "run_complete").length).toBeLessThanOrEqual(1);
   });
 
   it("sends an uploaded attachment with the prompt (button disabled state and Enter alike)", async () => {

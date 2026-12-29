@@ -76,7 +76,7 @@ class TestInferMarket:
         # underlying asset is XAU / XAG / XPT / XPD (ISO 4217 metals); the
         # quote is USD. Engines (ForexEngine._METAL_SPECS) already handle the
         # correct pip / lot conventions; the classifier just has to land on
-        # ``forex`` so the forex fallback chain (mt5, tickerall, qveris,
+        # ``forex`` so the forex fallback chain (mt5,
         # yfinance) is engaged instead of the a_share chain.
         assert infer_market("XAUUSD") == "forex"
         assert infer_market("XAGUSD") == "forex"
@@ -140,6 +140,16 @@ class TestNormalizeSymbol:
         assert _normalize_symbol("300750", "a_share") == "300750.SZ"
         assert _normalize_symbol("830799", "a_share") == "830799.BJ"
 
+    def test_bare_a_share_follows_the_tushare_prefix_rule(self):
+        # Beijing's current 920xxx codes used to fall through to Shenzhen, and
+        # so did Shanghai funds (5xxxxx) and B shares (9xxxxx).
+        assert _normalize_symbol("920002", "a_share") == "920002.BJ"
+        assert _normalize_symbol("430047", "a_share") == "430047.BJ"
+        assert _normalize_symbol("510300", "a_share") == "510300.SH"
+        assert _normalize_symbol("900901", "a_share") == "900901.SH"
+        assert _normalize_symbol("200002", "a_share") == "200002.SZ"
+        assert _normalize_symbol("159915", "a_share") == "159915.SZ"
+
     def test_already_suffixed_passes_through(self):
         assert _normalize_symbol("AAPL.US", "us_equity") == "AAPL.US"
         assert _normalize_symbol("600000.SH", "a_share") == "600000.SH"
@@ -176,7 +186,7 @@ class TestFetchFallsThroughChain:
 
     def test_falls_through_to_next_loader_when_first_returns_empty(self, monkeypatch):
         from backtest.loaders import registry
-        from backtest.correlation import compute_correlation_matrix
+        from backtest.correlation import compute_correlation_analysis
 
         good_df = self._price_df()
 
@@ -210,7 +220,7 @@ class TestFetchFallsThroughChain:
             {"us_equity": ["fake_empty", "fake_good"]},
         )
 
-        result = compute_correlation_matrix(codes=["AAPL", "SPY"], days=30)
+        result = compute_correlation_analysis(codes=["AAPL", "SPY"], days=30)["correlation"]
         assert result["labels"] == ["AAPL", "SPY"]
         assert result["matrix"][0][1] == pytest.approx(1.0)  # identical series
 
@@ -295,10 +305,70 @@ class TestRollingCorrelationMatrix:
         assert -1 <= p_matrix[0][1] <= 1
         assert -1 <= s_matrix[0][1] <= 1
 
+    def test_does_not_forward_fill_missing_closes(self):
+        # Under pandas>=2,<3 a bare pct_change() forward-fills NaN closes,
+        # manufacturing a 0% return on the halted session and pairing it
+        # against the peer's real move. GAP tracks PEER exactly, so once the
+        # halted session is dropped instead of filled the two are perfectly
+        # correlated. Mirrors TestAlignedReturns in test_regime.py.
+        peer_closes = [100.0, 110.0, 115.5, 112.035, 121.0, 123.42]
+        gap_closes = [c / 2.0 for c in peer_closes]
+        gap_closes[2] = np.nan  # trading halt: no close printed
+        price_series = {
+            "GAP": self._make_price_df(gap_closes),
+            "PEER": self._make_price_df(peer_closes),
+        }
+        labels, matrix = _rolling_correlation_matrix(price_series, window=30, method="pearson")
+        i, j = labels.index("GAP"), labels.index("PEER")
+        assert matrix[i][j] == pytest.approx(1.0)
+
+    def test_weekend_bars_do_not_shift_the_return_interval(self):
+        # A 7-day crypto series paired with a weekday equity series: the
+        # equity Monday return spans Fri->Mon, so the crypto return paired
+        # with it must too. COIN closes at twice EQ on every shared date and
+        # wanders only on weekends, so on shared dates they are identical.
+        days = pd.date_range("2024-01-01", periods=56, freq="D")
+        rng = np.random.default_rng(3)
+        eq = pd.Series(100.0 * np.cumprod(1.0 + rng.normal(0, 0.01, len(days))), index=days)
+        coin = 2.0 * eq
+        coin[days.dayofweek == 5] *= 1.08
+        coin[days.dayofweek == 6] *= 0.93
+        weekdays = days[days.dayofweek < 5]
+        price_series = {
+            "COIN": pd.DataFrame({"close": coin.to_numpy()}, index=pd.Index(days, name="trade_date")),
+            "EQ": pd.DataFrame({"close": eq[weekdays].to_numpy()}, index=pd.Index(weekdays, name="trade_date")),
+        }
+        labels, matrix = _rolling_correlation_matrix(price_series, window=100, method="pearson")
+        i, j = labels.index("COIN"), labels.index("EQ")
+        assert matrix[i][j] == pytest.approx(1.0)
+
     def test_empty_dict_returns_empty(self):
         labels, matrix = _rolling_correlation_matrix({}, window=30, method="pearson")
         assert labels == []
         assert matrix == []
+
+    def test_undefined_pairs_publish_null_not_zero(self):
+        # Regression for #1932: a zero-variance leg (halted every session,
+        # pegged stablecoin, fresh listing inside the window) makes the
+        # correlation mathematically undefined. Publishing a real 0.0 claims
+        # "no linear relationship" from what is actually missing evidence,
+        # and silently drags portfolio-level "diversified" readings. The
+        # regime path (regime.py compute_edge_density) already keeps NaN as
+        # missing; the matrix must agree on what unmeasurable means.
+        moving = [100.0, 102.0, 101.0, 103.5, 99.5, 104.0, 106.0, 101.5]
+        pegged = [1.0] * len(moving)  # zero variance: correlation undefined
+        price_series = {
+            "PEGGED": self._make_price_df(pegged),
+            "MOVER": self._make_price_df(moving),
+        }
+        for method in ("pearson", "spearman"):
+            labels, matrix = _rolling_correlation_matrix(price_series, window=30, method=method)
+            i, j = labels.index("PEGGED"), labels.index("MOVER")
+            assert matrix[i][j] is None, f"{method}: undefined pair must be None, got {matrix[i][j]!r}"
+            assert matrix[j][i] is None, f"{method}: matrix must stay symmetric"
+            # Diagonal stays 1.0 — self-correlation is always defined.
+            assert matrix[i][i] == 1.0
+            assert matrix[j][j] == 1.0
 
     def test_missing_close_column_raises(self):
         df = pd.DataFrame({"open": [1, 2, 3]})

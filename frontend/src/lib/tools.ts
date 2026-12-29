@@ -16,7 +16,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_market_data: "Get market data",
   screen_market: "Screen market",
   factor_analysis: "Analyze factors",
-  run_swarm: "Run agent team",
+  run_swarm: "Start Desk",
   web_search: "Search the web",
   financial_rigor: "Verify financial analysis",
   render_shadow_report: "Create shadow report",
@@ -38,6 +38,14 @@ export const TOOL_LABELS: Record<string, string> = {
 function humanizeToolName(tool: string): string {
   const humanized = tool.replace(/_/g, " ");
   return humanized.charAt(0).toUpperCase() + humanized.slice(1);
+}
+
+export const backtestStages = ["validate", "fetch", "simulate", "finalize"] as const;
+
+export function backtestStage(tool: string, stage?: string) {
+  if (tool === "backtest" && stage === "fallback") return i18n.t("toolProgress.fallback");
+  const phase = backtestStages.find(value => value === stage);
+  return tool === "backtest" && phase ? i18n.t(`toolProgress.${phase}`) : "";
 }
 
 export function localizeToolName(tool: string, fallback?: string): string {

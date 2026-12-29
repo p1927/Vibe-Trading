@@ -25,14 +25,21 @@ shape. The ticker->CIK table is fetched once per process and memoized.
 from __future__ import annotations
 
 import logging
+import json
+from copy import deepcopy
+from pathlib import Path
+import re
 import threading
+import time
 from typing import Any, Dict, Optional
 
 from backtest.loaders._http import (
     DEFAULT_USER_AGENT,
     resolve_min_interval,
+    throttled_get,
     throttled_get_json,
 )
+from backtest.loaders.acquisition import source_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +56,11 @@ _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _MARKET_SUFFIXES = frozenset({"US"})
 _SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 _COMPANY_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+_ARCHIVE_HTML = re.compile(
+    r"https://www\.sec\.gov/Archives/edgar/data/[0-9]+/[0-9]{18}/"
+    r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,249}\.(?i:html?)"
+)
+_MAX_DOCUMENT_BYTES = 12 * 1024 * 1024
 
 _UA_ENV = "VIBE_TRADING_SEC_UA"
 # SEC's fair-access policy wants a real contact in the UA. Override via env to
@@ -94,6 +106,93 @@ def _sec_get_json(url: str) -> Any:
         min_interval=_min_interval(),
         headers={"User-Agent": _user_agent(), "Accept": "application/json"},
     )
+
+
+def get_primary_document(url: str) -> str:
+    """Read one HTML primary document from the official EDGAR Archives.
+
+    Args:
+        url: Primary-document URL resolved from an issuer's submissions index.
+
+    Returns:
+        Decoded HTML, including visible inline XBRL markup.
+
+    Raises:
+        ValueError: The document location, format or size is unsupported.
+        requests.RequestException: The SEC request failed.
+        TimeoutError: The shared source deadline expired while reading the body.
+    """
+    if not _ARCHIVE_HTML.fullmatch(url):
+        raise ValueError(
+            "Expected an HTML primary document in the official SEC Archives"
+        )
+    return _read_document(url)
+
+
+def get_ownership_document(url: str) -> tuple[str, str]:
+    """Fetch the XML behind an indexed Form 4 presentation link.
+
+    Args:
+        url: Official SEC Archives XML or ownership stylesheet URL from submissions.
+
+    Returns:
+        Raw XML URL and UTF-8 document bytes decoded as text.
+
+    Raises:
+        ValueError: The location, format, size or redirect is unsupported.
+    """
+    match = re.fullmatch(
+        r"(https://www\.sec\.gov/Archives/edgar/data/[0-9]+/[0-9]{18}/)"
+        r"(?:xslF345X[0-9]+/)?([a-zA-Z0-9][a-zA-Z0-9._-]{0,249}\.(?i:xml))",
+        url,
+    )
+    if not match:
+        raise ValueError("Expected an ownership XML document in the official SEC Archives")
+    raw = match[1] + match[2]
+    return raw, _read_document(raw, ownership=True)
+
+
+def _read_document(url: str, *, ownership: bool = False) -> str:
+    types = ("application/xml", "text/xml") if ownership else ("text/html", "application/xhtml+xml")
+    with throttled_get(
+        url,
+        host_key=_HOST_KEY,
+        min_interval=_min_interval(),
+        headers={
+            "User-Agent": _user_agent(),
+            "Accept": ", ".join(types),
+        },
+        allow_redirects=False,
+        stream=True,
+    ) as response:
+        if 300 <= response.status_code < 400:
+            raise ValueError(
+                "The SEC Archives returned a redirect for the primary document"
+            )
+        response.raise_for_status()
+        content_type = response.headers.get("Content-Type", "").lower()
+        if content_type.split(";", 1)[0].strip() not in types:
+            raise ValueError("The SEC primary document did not return " + ("XML" if ownership else "HTML"))
+        body = bytearray()
+        deadline = source_deadline.get()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("SEC primary document exceeded the request deadline")
+            if ownership and len(body) + len(chunk) > 2 * 1024 * 1024:
+                raise ValueError("SEC ownership XML exceeds 2 MiB")
+            if len(body) + len(chunk) > _MAX_DOCUMENT_BYTES:
+                raise ValueError(
+                    "SEC primary document exceeds the 12 MiB download limit"
+                )
+            body.extend(chunk)
+        if ownership:
+            return body.decode("utf-8-sig")
+        if "charset=" in content_type and response.encoding:
+            return body.decode(response.encoding)
+        try:
+            return body.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return body.decode("windows-1252")
 
 
 def _pad_cik(cik: str | int) -> str:
@@ -224,11 +323,28 @@ def get_company_facts(cik: str | int) -> Dict[str, Any]:
         ValueError: If ``cik`` contains no digits.
         requests.RequestException: On a non-2xx status or undecodable body.
     """
-    return _sec_get_json(_COMPANY_FACTS_URL.format(cik=_pad_cik(cik)))
-
-
-def _reset_ticker_cache_for_tests() -> None:
-    """Clear the memoized ticker map. Test-only hook; never called in prod."""
-    global _TICKER_CACHE
-    with _TICKER_CACHE_LOCK:
-        _TICKER_CACHE = None
+    padded = _pad_cik(cik)
+    facts = _sec_get_json(_COMPANY_FACTS_URL.format(cik=padded))
+    # Resolve current filings through the SEC table; only the facts history is
+    # extended. Never redirect submissions or discard the successor's filings.
+    lineage = json.loads(Path(__file__).with_name("sec_filer_lineage.json").read_text())
+    predecessors = lineage.get(padded, [])
+    if not predecessors:
+        return facts
+    merged = deepcopy(facts)
+    for predecessor in predecessors:
+        old = _sec_get_json(_COMPANY_FACTS_URL.format(cik=predecessor["cik"]))
+        for namespace, concepts in old.get("facts", {}).items():
+            target = merged.setdefault("facts", {}).setdefault(namespace, {})
+            for concept, node in concepts.items():
+                for unit, rows in node.get("units", {}).items():
+                    # Post-reorganization subsidiary reports need not describe
+                    # the consolidated public company. Admit pre-change filings
+                    # only; keep their original dates for PIT extraction.
+                    eligible = [row for row in rows if row.get("filed")
+                                and row["filed"] < predecessor["before"]]
+                    if not eligible:
+                        continue
+                    destination = target.setdefault(concept, {"units": {}})
+                    destination.setdefault("units", {}).setdefault(unit, []).extend(eligible)
+    return merged

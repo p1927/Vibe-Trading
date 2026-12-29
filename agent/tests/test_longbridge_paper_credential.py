@@ -41,14 +41,16 @@ def _boom(*_a, **_k):
     raise AssertionError("SDK must not be reached")
 
 
-def test_paper_with_only_live_credentials_refuses_to_order(monkeypatch):
+def test_paper_with_only_live_credentials_never_reaches_the_broker(monkeypatch, tmp_path):
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
     _set(monkeypatch, **LIVE)
-    monkeypatch.setattr(lb, "_require_openapi", lambda: MagicMock())
+    monkeypatch.setattr(lb, "_require_openapi", _boom)
     monkeypatch.setattr(lb, "_call", _boom)
     cfg = lb.build_config({"profile": "paper"}, None)
     assert cfg.access_token == ""  # the live token never reaches the paper config
     out = lb.place_order(cfg, symbol="700.HK", side="buy", quantity=100)
-    assert out["status"] == "error" and "LONGBRIDGE_PAPER_ACCESS_TOKEN" in out["error"]
+    assert out["paper_guard"] == "simulated_locally"  # a local receipt, no TradeContext
+    monkeypatch.setattr(lb, "_require_openapi", lambda: MagicMock())
     assert lb.check_status(cfg)["configured"] is False
 
 
@@ -84,11 +86,14 @@ PAPER_ISOLATION = {
     "dhan": "orders simulated locally, no broker call",
     "etoro": "demo environment keys",
     "futu": "OpenD simulate trade env",
-    "longbridge": "separate LONGBRIDGE_PAPER_ACCESS_TOKEN (this file)",
+    "longbridge": "orders simulated locally, no broker call; separate paper token for reads",
     "mt5": "paper terminal login",
+    "kis": "paper config and demo host only",
     "okx": "demo header + demo keys",
     "openalgo": "analyze (sandbox) mode",
     "shoonya": "orders simulated locally, no broker call",
+    "upbit": "orders simulated locally, no broker call",
+    "zerodha": "orders simulated locally, no broker call",
     "tiger": "paper account prefix",
 }
 

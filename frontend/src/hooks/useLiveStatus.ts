@@ -40,29 +40,33 @@ export function useLiveStatus({ refreshKey = 0, onSnapshot, alongside }: Options
   const [liveStatus, setLiveStatus] = useState<LiveStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const seqRef = useRef(0);
+  const currentRead = useRef<AbortController | null>(null);
   const onSnapshotRef = useRef(onSnapshot);
   const alongsideRef = useRef(alongside);
   onSnapshotRef.current = onSnapshot;
   alongsideRef.current = alongside;
 
   const fetchStatus = useCallback(async () => {
-    const seq = ++seqRef.current;
+    currentRead.current?.abort();
+    const controller = new AbortController();
+    currentRead.current = controller;
     try {
-      const next = await api.getLiveStatus();
-      if (seq !== seqRef.current) return;
+      const next = await api.getLiveStatus(controller.signal);
+      if (controller.signal.aborted) return;
       setLiveStatus(next);
       onSnapshotRef.current?.(next);
       setUnavailable(false);
       setError(null);
     } catch (caught) {
-      if (seq !== seqRef.current) return;
+      if (controller.signal.aborted) return;
       if (caught instanceof ApiError && (caught.status === 404 || caught.status === 501)) {
         setLiveStatus(null);
         setUnavailable(true);
       } else {
         setError(caught instanceof Error ? caught.message : "request failed");
       }
+    } finally {
+      if (currentRead.current === controller) currentRead.current = null;
     }
   }, []);
 
@@ -72,8 +76,14 @@ export function useLiveStatus({ refreshKey = 0, onSnapshot, alongside }: Options
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), LIVE_STATUS_POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
+    // A tick never aborts a slow read still in flight; only an explicit refresh supersedes it.
+    const timer = setInterval(() => {
+      if (!currentRead.current) void refresh();
+    }, LIVE_STATUS_POLL_INTERVAL_MS);
+    return () => {
+      clearInterval(timer);
+      currentRead.current?.abort();
+    };
   }, [refresh]);
 
   useEffect(() => {

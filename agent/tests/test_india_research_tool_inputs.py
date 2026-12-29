@@ -1,33 +1,11 @@
-"""Open findings of 2026-10-14-vibe-tools-r2-completion: run-card metrics, rupee figures, split date/time."""
+"""Open findings of 2026-10-14-vibe-tools-r2-completion: rupee figures, split date/time."""
 
 from __future__ import annotations
-
-import json
 
 import pandas as pd
 import pytest
 
 pytestmark = pytest.mark.unit
-
-
-def test_link_backtest_reads_metrics_from_the_run_card_not_the_model(tmp_path, monkeypatch):
-    from src.tools import hypothesis_tool
-
-    monkeypatch.setattr(hypothesis_tool, "safe_run_dir", lambda p: __import__("pathlib").Path(p))
-    (tmp_path / "run_card.json").write_text(json.dumps({"metrics": {"sharpe": 0.4}}))
-    seen: dict = {}
-
-    class _Registry:
-        def link_backtest(self, hypothesis_id, **kwargs):
-            seen.update(kwargs)
-            return type("H", (), {"to_dict": lambda self: {}})()
-
-    monkeypatch.setattr(hypothesis_tool, "HypothesisRegistry", _Registry)
-    tool = hypothesis_tool.LinkBacktestTool()
-    out = json.loads(tool.execute(hypothesis_id="h", backtest_run_dir=str(tmp_path), metrics={"sharpe": 9.9}))
-
-    assert out["status"] == "ok" and seen["metrics"] == {"sharpe": 0.4}
-    assert "metrics" not in tool.parameters["properties"]
 
 
 def test_report_audit_reads_rupee_crore_and_lakh_figures():

@@ -24,6 +24,7 @@ from __future__ import annotations
 import csv
 import logging
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -89,6 +90,9 @@ def _resolve_columns(
     header: Sequence[str],
     columns: Mapping[str, str] | None,
     path: Path,
+    *,
+    aliases: Mapping[str, tuple[str, ...]],
+    error_type: type[ValueError],
 ) -> dict[str, str]:
     """Map canonical field names onto this file's actual column headers.
 
@@ -96,43 +100,74 @@ def _resolve_columns(
         header: Column names as they appear in the file.
         columns: Explicit overrides, canonical field -> file column name.
         path: File path, used only for error messages.
+        aliases: Accepted source names for each canonical field.
+        error_type: Cash-flow or panel validation exception.
 
     Returns:
         Mapping of canonical field name to the file's column name, containing
         only fields that were actually found.
 
     Raises:
-        CashFlowIngestError: If an explicit override names a column that the
-            file does not contain, or overrides an unknown field.
+        ValueError: The supplied error type if a mapping names an absent
+            source column or an unknown canonical field.
     """
     resolved: dict[str, str] = {}
     lookup = {_canonical(col): col for col in header}
 
     if columns:
         for field_name, source_name in columns.items():
-            if field_name not in DEFAULT_COLUMN_ALIASES:
-                known = ", ".join(sorted(DEFAULT_COLUMN_ALIASES))
-                raise CashFlowIngestError(
+            if field_name not in aliases:
+                known = ", ".join(sorted(aliases))
+                raise error_type(
                     f"{path}: unknown column mapping {field_name!r}; "
                     f"mappable fields are: {known}"
                 )
             if source_name not in header:
-                raise CashFlowIngestError(
+                raise error_type(
                     f"{path}: mapped column {source_name!r} for field "
                     f"{field_name!r} is not in the file. Columns present: "
                     f"{', '.join(header)}"
                 )
             resolved[field_name] = source_name
 
-    for field_name, aliases in DEFAULT_COLUMN_ALIASES.items():
+    for field_name, field_aliases in aliases.items():
         if field_name in resolved:
             continue
-        for alias in aliases:
+        for alias in field_aliases:
             if alias in lookup:
                 resolved[field_name] = lookup[alias]
                 break
 
     return resolved
+
+
+def _ungroup_number(text: str, grouping: str, decimal: str | None = None) -> str:
+    """Normalize declared grouping only when every digit group is valid.
+
+    Args:
+        text: Signed numeric text, optionally with a scientific exponent.
+        grouping: Group separator to remove.
+        decimal: Decimal separator, or None for a grouped integer.
+
+    Returns:
+        Numeric text using a dot decimal separator and no grouping.
+
+    Raises:
+        ValueError: Group widths are malformed or grouping occurs in a fraction.
+    """
+    parts = re.split(r"([eE][+-]?\d+)$", text, maxsplit=1)
+    mantissa = parts[0]
+    integer, separator, fraction = mantissa.partition(decimal) if decimal else (mantissa, "", "")
+    if grouping in fraction:
+        raise ValueError(f"{text!r} has digit grouping in its fractional part")
+    if grouping in integer:
+        escaped = re.escape(grouping)
+        # Western groups of three, or Indian groups of two ending in three.
+        pattern = rf"[+-]?(?:\d{{1,3}}(?:{escaped}\d{{3}})+|\d{{1,2}}(?:{escaped}\d{{2}})+{escaped}\d{{3}})"
+        if re.fullmatch(pattern, integer) is None:
+            raise ValueError(f"{text!r} has malformed digit grouping")
+    normalized = integer.replace(grouping, "") + ("." + fraction if separator else "")
+    return normalized + (parts[1] if len(parts) > 1 else "")
 
 
 def _to_plain_number(text: str, decimal_separator: str | None) -> str:
@@ -146,29 +181,48 @@ def _to_plain_number(text: str, decimal_separator: str | None) -> str:
     Returns:
         The same number using ``.`` as the decimal separator and no grouping.
 
+    Repeated separators identify grouping only when the digit groups are valid;
+    malformed amounts are rejected rather than silently concatenated.
+
     Raises:
         ValueError: If the value uses a single comma whose role cannot be
             determined -- ``"1,234"`` is 1234 in a US export and 1.234 in a
-            European one, and the data cannot say which.
+            European one, and the data cannot say which. The same applies to
+            a single dot followed by exactly three digits -- ``"12.000"`` is
+            12 in a US export and 12000 in a European one, since European
+            grouping always groups digits in threes.
     """
     if decimal_separator is not None:
         grouping = "," if decimal_separator == "." else "."
-        return text.replace(grouping, "").replace(decimal_separator, ".")
+        return _ungroup_number(text, grouping, decimal_separator)
 
     has_dot = "." in text
     has_comma = "," in text
     if has_dot and has_comma:
         # The rightmost separator is the decimal one; the other groups digits.
         if text.rindex(".") > text.rindex(","):
-            return text.replace(",", "")
-        return text.replace(".", "").replace(",", ".")
+            return _ungroup_number(text, ",", ".")
+        return _ungroup_number(text, ".", ",")
+    if has_dot and text.count(".") > 1:
+        return _ungroup_number(text, ".")
     if has_comma:
         if text.count(",") > 1:
-            return text.replace(",", "")  # 1,234,567 cannot be a decimal comma
+            return _ungroup_number(text, ",")
         raise ValueError(
             f"{text!r} uses a single comma and could be either "
             f"{text.replace(',', '')} (comma groups thousands) or "
             f"{text.replace(',', '.')} (comma is the decimal separator); pass "
+            "decimal_separator='.' or decimal_separator=',' to say which"
+        )
+    dot_tail = text.rpartition(".")[2]
+    if has_dot and text.count(".") == 1 and len(dot_tail) == 3 and dot_tail.isdigit():
+        # A lone dot followed by anything other than exactly three digits can
+        # only be a decimal point -- European grouping never uses a group of
+        # that width. Three digits is where it turns genuinely ambiguous.
+        raise ValueError(
+            f"{text!r} uses a single dot followed by three digits and could "
+            f"be either {text.replace('.', '')} (dot groups thousands) or "
+            f"{text} (dot is the decimal separator); pass "
             "decimal_separator='.' or decimal_separator=',' to say which"
         )
     return text
@@ -383,7 +437,9 @@ def load_cashflows(
 
     path = Path(path).expanduser()
     header, rows = _read_rows(path, delimiter, encoding)
-    resolved = _resolve_columns(header, columns, path)
+    resolved = _resolve_columns(
+        header, columns, path, aliases=DEFAULT_COLUMN_ALIASES, error_type=CashFlowIngestError
+    )
 
     for required in ("date", "amount"):
         if required not in resolved:
@@ -691,63 +747,6 @@ class EntityPanel:
         return tuple(sorted({o.metric for o in self.observations}))
 
 
-def _resolve_panel_long_columns(
-    header: Sequence[str],
-    columns: Mapping[str, str] | None,
-    path: Path,
-) -> dict[str, str]:
-    """Map canonical panel fields onto a long-layout file's column headers.
-
-    Mirrors ``_resolve_columns``'s matching strategy (case-insensitive alias
-    lookup via ``_canonical``, with explicit overrides taking precedence) for
-    the panel's own field set. ``_resolve_columns`` itself is hard-wired to
-    ``DEFAULT_COLUMN_ALIASES`` and cash-flow's ``date``/``amount``/``kind``/
-    ``currency`` fields, so it cannot be reused directly for ``entity`` and
-    ``metric``.
-
-    Args:
-        header: Column names as they appear in the file.
-        columns: Explicit overrides, canonical field -> file column name.
-        path: File path, used only for error messages.
-
-    Returns:
-        Mapping of canonical field name to the file's column name, containing
-        only fields that were actually found.
-
-    Raises:
-        PanelIngestError: If an explicit override names a column the file
-            does not contain, or overrides an unknown field.
-    """
-    resolved: dict[str, str] = {}
-    lookup = {_canonical(col): col for col in header}
-
-    if columns:
-        for field_name, source_name in columns.items():
-            if field_name not in _PANEL_COLUMN_ALIASES:
-                known = ", ".join(sorted(_PANEL_COLUMN_ALIASES))
-                raise PanelIngestError(
-                    f"{path}: unknown column mapping {field_name!r}; "
-                    f"mappable fields are: {known}"
-                )
-            if source_name not in header:
-                raise PanelIngestError(
-                    f"{path}: mapped column {source_name!r} for field "
-                    f"{field_name!r} is not in the file. Columns present: "
-                    f"{', '.join(header)}"
-                )
-            resolved[field_name] = source_name
-
-    for field_name, aliases in _PANEL_COLUMN_ALIASES.items():
-        if field_name in resolved:
-            continue
-        for alias in aliases:
-            if alias in lookup:
-                resolved[field_name] = lookup[alias]
-                break
-
-    return resolved
-
-
 def _looks_like_date(text: str, date_format: str | None) -> bool:
     """Best-effort probe for whether a header cell parses as a date.
 
@@ -912,7 +911,9 @@ def _load_panel_long(
         PanelIngestError: If a required column/argument is missing or a row
             fails to parse.
     """
-    resolved = _resolve_panel_long_columns(header, columns, path)
+    resolved = _resolve_columns(
+        header, columns, path, aliases=_PANEL_COLUMN_ALIASES, error_type=PanelIngestError
+    )
 
     for required in ("date", "value"):
         if required not in resolved:

@@ -1,3 +1,4 @@
+import { formatBarTime, useBarTimeMode } from "@/lib/barTime";
 import i18n from '@/i18n';
 import { cn } from "@/lib/utils";
 import type { ValidationData } from "@/lib/api";
@@ -38,11 +39,11 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 function pctFmt(v: number): string {
-  return (v * 100).toFixed(2) + "%";
+  return Number.isFinite(v) ? (v * 100).toFixed(2) + "%" : "—";
 }
 
 function MonteCarloSection({ mc }: { mc: NonNullable<ValidationData["monte_carlo"]> }) {
-  if (mc.error) return <p className="text-sm text-muted-foreground">{mc.error}</p>;
+  if ("error" in mc) return <p className="text-sm text-muted-foreground">{mc.error}</p>;
   const sig = mc.p_value_sharpe < 0.05;
   return (
     <div className="space-y-3">
@@ -146,6 +147,7 @@ function BootstrapSection({ bs }: { bs: NonNullable<ValidationData["bootstrap"]>
 }
 
 function WalkForwardSection({ wf }: { wf: NonNullable<ValidationData["walk_forward"]> }) {
+  const timeMode = useBarTimeMode();
   if (wf.error) return <p className="text-sm text-muted-foreground">{wf.error}</p>;
   const consistent = wf.consistency_rate >= 0.8;
   return (
@@ -188,9 +190,9 @@ function WalkForwardSection({ wf }: { wf: NonNullable<ValidationData["walk_forwa
           {wf.windows.map((w) => (
             <tr key={w.window} className="border-b last:border-0">
               <td className="py-1.5 pr-3 font-mono">{w.window}</td>
-              <td className="py-1.5 pr-3 font-mono text-muted-foreground">{w.start} ~ {w.end}</td>
+              <td className="py-1.5 pr-3 font-mono text-muted-foreground">{formatBarTime(w.start, timeMode)} ~ {formatBarTime(w.end, timeMode)}</td>
               <td className={cn("py-1.5 pr-3 text-right font-mono tabular-nums", w.return > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400")}>{pctFmt(w.return)}</td>
-              <td className="py-1.5 pr-3 text-right font-mono tabular-nums">{w.sharpe.toFixed(2)}</td>
+              <td className="py-1.5 pr-3 text-right font-mono tabular-nums">{Number.isFinite(w.sharpe) ? w.sharpe.toFixed(2) : "—"}</td>
               <td className="py-1.5 pr-3 text-right font-mono tabular-nums">{pctFmt(w.max_dd)}</td>
               <td className="py-1.5 pr-3 text-right font-mono tabular-nums">{w.trades}</td>
               <td className="py-1.5 text-right font-mono tabular-nums">{pctFmt(w.win_rate)}</td>

@@ -24,7 +24,7 @@ def _configure_process_logging() -> None:
     """Attach a formatted root log handler so app loggers are not silently dropped.
 
     Without this the root logger has no handler at all: uvicorn's ``log_level``
-    (``server_main.py``) configures only its own ``uvicorn.*`` loggers and leaves the
+    (``server_cli.py``) configures only its own ``uvicorn.*`` loggers and leaves the
     root untouched, so every ``logging.getLogger(__name__)`` in ``trade_integrations.*``
     and ``src.*`` falls through to CPython's ``logging.lastResort`` — level WARNING, no
     formatter. That made ``logger.info``/``logger.debug`` equivalent to ``pass`` process-wide
@@ -48,17 +48,16 @@ def _configure_process_logging() -> None:
     except Exception:  # pragma: no cover — logging must never block startup
         logging.getLogger(__name__).warning("root logging configuration failed", exc_info=True)
     # Per worker: with --reload the server runs in a uvicorn child, where the parent's install in
-    # server_main never applied, so `?ticket=` values reached the access log unredacted. Idempotent.
+    # server_cli never applied, so `?ticket=` values reached the access log unredacted. Idempotent.
     from src.api.security import install_access_log_redaction_filter
 
     install_access_log_redaction_filter()
 
 
 # Modules a route imports on its first request. Cold, that import is 4 to 23 s (measured on the release
-# API: /knowledge/wiki 23 s, /swarm/presets 10 s, /channels/status 3 s, then ~0.2 s), past the UI's 25 s
+# API: /knowledge/wiki 23 s, /channels/status 3 s, then ~0.2 s), past the UI's 25 s
 # client timeout, and /channels/status imports on the event loop thread, so it stalled every request.
 _WARM_ROUTE_IMPORTS = (
-    "src.swarm",
     "src.channels.runtime",
     "src.channels.manager",
     "trade_integrations.knowledge_engine.query",
@@ -108,6 +107,7 @@ async def _run_startup_preflight() -> None:
     from src.preflight_startup import run_boot_gate, start_background_probes
 
     from src.config import migrate as _migrate
+    from src.desk.entry import migrate_presets_best_effort
     # Function-local, like the rest of this module: `channels_routes`/`scheduled_routes` pull in
     # the whole route surface, and importing them at module scope here would make a cycle out of
     # what is currently a leaf.
@@ -124,10 +124,13 @@ async def _run_startup_preflight() -> None:
         _migrate.migrate_legacy_state()  # one-time pre-#904 state move; must never block startup
     except Exception:  # pragma: no cover — best-effort
         logging.getLogger(__name__).warning("Legacy state migration failed", exc_info=True)
+    import asyncio
+
+    await asyncio.to_thread(migrate_presets_best_effort)
     failed = critical_failures(run_boot_gate(console))
     if failed:
         # A check that declares itself critical ("agent cannot function") gates boot, the same
-        # as the CLI paths in cli/_legacy.py. Raising here fails the FastAPI lifespan, so uvicorn
+        # as the CLI paths in cli/commands/execution.py. Raising here fails the FastAPI lifespan, so uvicorn
         # exits instead of logging "Application startup complete" on a stack it just called
         # broken. Nothing below (executor, watchdogs, channels) has started yet.
         # See .claude/backlog/items/2026-09-07-preflight-critical-not-blocking.md.
@@ -137,8 +140,6 @@ async def _run_startup_preflight() -> None:
             f"critical preflight check(s) failed: {names}; refusing to start "
             "(see the Preflight Check table above)"
         )
-
-    import asyncio
 
     from src.api.async_bridge import register_main_loop
 
@@ -154,6 +155,12 @@ async def _run_startup_preflight() -> None:
     from src.api.loop_stall_watchdog import start_loop_stall_watchdog
 
     start_loop_stall_watchdog()
+    # Sole scheduler start point (single-writer invariant): this lifespan call is the only
+    # production site that starts the scheduled-research kernel, exactly once per process,
+    # seeding the protected system jobs before the first tick (flag-off early-return on callee).
+    from src.scheduling import automation
+
+    automation.start()
     _start_scheduled_research_executor()
     from src.trade.job_watchdog import start_job_watchdog
 
@@ -162,6 +169,14 @@ async def _run_startup_preflight() -> None:
 
     if get_env_config().agent_tuning.vibe_trading_channels_auto_start:
         await _start_channel_runtime()
+    from src.api import state as _api_state
+    from src.api.scheduled_routes import _read_scheduled_briefing
+    from src.notifications import service as notifications
+
+    notifications.start(
+        lambda name: _api_state._channel_manager.get_channel(name) if _api_state._channel_manager else None,
+        _read_scheduled_briefing,
+    )
     start_background_probes(console)
     import threading
 
@@ -169,16 +184,11 @@ async def _run_startup_preflight() -> None:
 
 
 async def _stop_scheduled_research_on_shutdown() -> None:
-    """Stop the scheduled research executor on server shutdown."""
+    """Stop the fork watchdogs, then live drivers, channels and scheduled research."""
     from src.trade.job_watchdog import stop_job_watchdog
-    from src.api.channels_routes import _stop_channel_runtime
-    from src.api.scheduled_routes import _stop_scheduled_research_executor
-
+    from src.api import scheduled_routes
     from src.api.loop_stall_watchdog import stop_loop_stall_watchdog
 
     stop_job_watchdog()
     stop_loop_stall_watchdog()
-    try:
-        await _stop_channel_runtime()
-    finally:
-        await _stop_scheduled_research_executor()
+    await scheduled_routes._stop_scheduled_research_on_shutdown()

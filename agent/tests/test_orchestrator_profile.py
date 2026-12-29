@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from src.config.accessor import get_env_config
+from src.product.tool_policy import ToolPolicy
 from src.agent.tools import BaseTool, ToolRegistry
 from src.session.orchestrator_profile import (
     filter_registry_for_orchestrator,
@@ -56,7 +58,7 @@ def test_filter_registry_for_orchestrator() -> None:
         def execute(self, **kwargs):
             return "{}"
 
-    reg = ToolRegistry()
+    reg = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
     reg.register(_ProposeTool())
     reg.register(_SearchIndiaTool())
     reg.register(_MandateTool())

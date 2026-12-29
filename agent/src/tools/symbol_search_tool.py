@@ -24,14 +24,19 @@ recorded under ``sources`` and the surviving candidates still return.
 
 from __future__ import annotations
 
+
 import json
 import logging
 import re
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from backtest.loaders import eastmoney_client, sec_edgar_client, yahoo_client
+from src.tools._result_paging import clamp_limit
+from src.tools.tool_errors import tool_error as _error
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
-from src.market_data import FIAT_CODES, canonical_fx_pair
+from src.market_data import FIAT_CODES, canonical_fx_pair, china_delivery
 
 # Back-compat alias: the search tool's historical name for the shared
 # fiat-pair canonicalizer (search, fetch and grounding share one definition).
@@ -89,6 +94,45 @@ _CRYPTO_USD_BASES = frozenset(
         "PAXG",
     }
 )
+#: Spot precious metals. Their pairs are shaped exactly like FX (three-letter
+#: base, fiat quote) but the base is not a fiat code, so ``canonical_fx_pair``
+#: rejects them and the crypto resolver must too (``XAU-USD`` is spot gold,
+#: ``XAUT-USDT`` is the token).
+_METAL_CODES = frozenset({"XAU", "XAG", "XPT", "XPD"})
+
+
+def _metal_or_fx_legs(value: str) -> tuple[str, str] | None:
+    """Return the ``(base, quote)`` legs of a spot metal / FX pair query.
+
+    Recognizes every spelling the tool has to reconcile — ``XAUUSD``,
+    ``XAU/USD``, ``XAU-USD``, ``XAUUSD=X`` — so a candidate written in one
+    spelling can be compared with a query written in another.
+
+    Args:
+        value: A query string or a candidate symbol.
+
+    Returns:
+        The uppercased legs when the base is a metal or fiat code and the
+        quote is a fiat code, else ``None``.
+    """
+    clean = str(value or "").strip().upper()
+    if clean.endswith("=X"):
+        clean = clean[:-2]
+    if clean.endswith(".FX"):
+        clean = clean[:-3]
+    if "-" in clean or "/" in clean:
+        base, _, quote = (
+            clean.partition("-") if "-" in clean else clean.partition("/")
+        )
+    elif len(clean) == 6 and clean.isalpha():
+        base, quote = clean[:3], clean[3:]
+    else:
+        return None
+    if base in (_METAL_CODES | FIAT_CODES) and quote in FIAT_CODES:
+        return base, quote
+    return None
+
+
 _CRYPTO_PAIR_RE = re.compile(
     rf"^([A-Z0-9]{{2,15}})[-/]({'|'.join(_CRYPTO_QUOTE_ASSETS)})$",
     re.IGNORECASE,
@@ -105,18 +149,67 @@ _EASTMONEY_SUFFIX_BY_MARKET: Dict[str, str] = {
     "107": "US",  # AMEX
 }
 
-# Coarse market label for the candidate row, keyed by symbol suffix.
+# Coarse market label for the candidate row, keyed by symbol suffix. Every
+# market the data layer routes has a row, so none is labelled "global";
+# test_market_identity_parity derives that list from the backtest's table.
 _MARKET_BY_SUFFIX: Dict[str, str] = {
     "SH": "cn",
     "SZ": "cn",
     "BJ": "cn",
     "HK": "hk",
     "US": "us",
+    "NS": "in",
+    "BO": "in",
+    "T": "jp",
+    "KS": "kr",
+    "KQ": "kr",
+    "TO": "ca",
+    "V": "ca",
+    "BA": "ar",
+    "SA": "br",
+    "L": "uk",
+    "VN": "vn",
+    "TW": "tw",
+    "TWO": "tw",
+    "DE": "europe",
+    "PA": "europe",
+    "AS": "europe",
+    "MI": "europe",
+    "SW": "europe",
+    "WA": "europe",
 }
+
+# Quote types Yahoo lists under a plain US ticker (``QQQ``, ``SPY``, ``VFIAX``).
+# The data layer already treats a bare ticker as ``us_equity``; only the
+# resolver used to disagree, which is what #2084 reported.
+_US_LISTED_QUOTE_TYPES = frozenset({"EQUITY", "ETF", "MUTUALFUND"})
+
+# Yahoo exchange codes for US venues. Used only to keep a bare symbol that
+# belongs to a non-US venue on its native form; an empty exchange is treated as
+# US because Yahoo suffixes every non-US listing it lists.
+_US_YAHOO_EXCHANGES = frozenset(
+    {
+        "NMS",  # Nasdaq Global Select
+        "NGM",  # Nasdaq Global Market
+        "NCM",  # Nasdaq Capital Market
+        "NAS",  # Nasdaq (unspecified tier)
+        "NYQ",  # NYSE
+        "NYE",  # NYSE (older payload spelling)
+        "PCX",  # NYSE Arca (most ETFs)
+        "ASE",  # NYSE American
+        "BTS",  # Cboe BZX
+        "OQX",  # OTCQX
+        "OQB",  # OTCQB
+        "OBB",  # OTC Bulletin Board
+        "PNK",  # Pink Sheets
+        "OTC",  # OTC (unspecified tier)
+    }
+)
 
 # Hard caps so a broad query cannot bloat the envelope.
 _MAX_LIMIT = 25
 _DEFAULT_LIMIT = 10
+_clamp_limit = partial(clamp_limit, default=_DEFAULT_LIMIT, maximum=_MAX_LIMIT)
 # Per-source fan-out ceiling before de-dup/merge keeps each provider bounded.
 _PER_SOURCE_CAP = 25
 
@@ -143,11 +236,17 @@ class SymbolSearchTool(BaseTool):
         "with their market, in the project's symbol convention (A-shares "
         "600519.SH, Hong Kong 00700.HK, U.S. AAPL.US, Canada TD.TO/PNG.V, plus "
         "crypto/index/FX from "
-        "Yahoo). Exact crypto pairs are checked against the active Binance "
+        "Yahoo). With a KIS read-only profile, use six digits and .KS or .KQ for exact stock directory lookups. "
+        "For read-only Zerodha, mStock or Shoonya use an exact .NS or .BO ticker. "
+        "Exact crypto pairs are checked against the active Binance "
         "profile; other queries search Eastmoney (China/HK/US names and tickers) and Yahoo "
         "(global) and, for U.S. equities, attaches the SEC CIK. Use this to turn "
         "an ambiguous name into a concrete symbol before calling get_market_data "
         'or get_sec_filings. Example: search_symbol(query="apple", limit=5).'
+    )
+    catalog_summary = (
+        "Resolve a company name or ticker fragment to candidate trading symbols with market, "
+        "before calling data tools."
     )
     parameters = {
         "type": "object",
@@ -156,9 +255,14 @@ class SymbolSearchTool(BaseTool):
                 "type": "string",
                 "description": (
                     "Free-text company name or ticker fragment to resolve, e.g. "
-                    "'apple', '贵州茅台', '茅台', 'AAPL', '00700'. Chinese and "
-                    "English both accepted."
+                    "'apple', 'AAPL', '00700'. Chinese-character company names "
+                    "and English both accepted."
                 ),
+            },
+            "refresh": {
+                "type": "boolean",
+                "description": "Use the gateway-backed resolver instead of reusing a settled session identity; use for listing/issuer verification or additional metadata. Normal gateway cache/freshness policy still applies.",
+                "default": False,
             },
             "limit": {
                 "type": "integer",
@@ -172,7 +276,11 @@ class SymbolSearchTool(BaseTool):
         "required": ["query"],
     }
     repeatable = True
+    reuse_session_identity = True
 
+    # Selection and terminal catalogs can change between identical queries.
+    # The gateway key only captures explicit arguments and market routing.
+    @public_data_read(cacheable=False)
     def execute(self, **kwargs: Any) -> str:
         """Fan out across providers and return a merged candidate envelope.
 
@@ -193,6 +301,11 @@ class SymbolSearchTool(BaseTool):
             return _error("'query' is required and must be a non-empty string")
 
         limit = _clamp_limit(kwargs.get("limit", _DEFAULT_LIMIT))
+        # .US is our venue suffix, not a Yahoo/Eastmoney search spelling.
+        # Keep the asserted identity in the result, and require an observed
+        # exact match after converting the provider query (never invent a hit).
+        explicit_us = query.upper() if re.fullmatch(r"[A-Z][A-Z0-9&.\-]{0,19}\.US", query, re.I) else None
+        provider_query = explicit_us[:-3].replace(".", "-") if explicit_us else query
 
         candidates: List[Dict[str, Any]] = []
         sources: Dict[str, str] = {}
@@ -204,6 +317,24 @@ class SymbolSearchTool(BaseTool):
         if connector_source is not None and connector_status is not None:
             sources[connector_source] = connector_status
             candidates.extend(connector_hits)
+        if (connector_source in {"mt5", "upbit", "okx-paper-sdk", "okx-live-sdk-readonly",
+                                 "binance-paper-sdk", "binance-live-sdk-readonly",
+                                 "zerodha-paper-sdk", "zerodha-live-sdk-readonly", "mstock-live-rest-readonly",
+                                 "shoonya-paper-sdk", "shoonya-live-sdk-readonly", "kis-paper-sdk", "kis-live-sdk-readonly"}
+                or (connector_source == "dhan" and connector_hits)):
+            # Broker-native identities must never be substituted by web search.
+            return json.dumps({
+                "ok": True, "market": "multi", "source": "symbol_search",
+                "data": {"query": query, "count": len(connector_hits[:limit]),
+                         "candidates": connector_hits[:limit], "sources": sources},
+            }, ensure_ascii=False)
+        delivery = china_delivery(query) if not connector_hits else None
+        if delivery is not None:
+            return json.dumps({
+                "ok": True, "market": "multi", "source": "symbol_search",
+                "data": {"query": query, "count": len(delivery), "candidates": delivery,
+                         "sources": {"contract_code": "symbol only, verify dated bars"}},
+            }, ensure_ascii=False)
         if crypto_pair is not None and not connector_hits:
             # Resolving a pair must not require a broker account. The venue
             # catalogs are public, unauthenticated REST — the same connectivity
@@ -217,7 +348,8 @@ class SymbolSearchTool(BaseTool):
                 sources[public_source] = public_status or "ok"
                 candidates.extend(public_hits)
 
-        em_hits, sources["eastmoney"] = _search_eastmoney(query)
+        em_query = provider_query.replace("-", "_") if explicit_us else provider_query
+        em_hits, sources["eastmoney"] = _search_eastmoney(em_query)
         candidates.extend(em_hits)
 
         # An explicit FX pair searches Yahoo by its canonical ``XXXYYY=X``
@@ -226,7 +358,7 @@ class SymbolSearchTool(BaseTool):
         # Yahoo (the earlier "GBP/USD -> 0 candidates" failure) never turns a
         # canonical pair into nothing.
         fx_pair = _canonical_fx_pair(query)
-        yh_hits, sources["yahoo"] = _search_yahoo(fx_pair or query)
+        yh_hits, sources["yahoo"] = _search_yahoo(fx_pair or provider_query)
         candidates.extend(yh_hits)
         if fx_pair is not None:
             pair_no_x = fx_pair[:-2]
@@ -252,6 +384,42 @@ class SymbolSearchTool(BaseTool):
                 if _canonical_crypto_pair(str(candidate.get("symbol") or ""))
                 == crypto_pair
             ]
+        elif _metal_or_fx_legs(query) is not None:
+            # A spot metal / FX pair query (``XAUUSD``, ``XAU/USD``,
+            # ``XAUUSD=X``) is an exact instrument assertion, exactly like the
+            # crypto-pair branch above. Yahoo answers such a query by
+            # free-text similarity, and its top hit for spot gold is a Swedish
+            # Bitcoin ETP (``VALOUR-BTC-0-SEK.ST``) or an Aave token
+            # (``AETHUSDT-USD``) — a wrong instrument that then locks the run's
+            # identity. Keep only candidates naming the same two legs; an
+            # empty candidate list leaves the identity unresolved, which is
+            # the safe failure.
+            query_legs = _metal_or_fx_legs(query)
+            candidates = [
+                candidate
+                for candidate in candidates
+                if _metal_or_fx_legs(str(candidate.get("symbol") or "")) == query_legs
+            ]
+        elif query.strip().upper().endswith("=F"):
+            # Yahoo's continuous-front-month futures notation is likewise an
+            # exact assertion: ``GC=F`` is gold futures, and a near-string hit
+            # is a different contract.
+            candidates = [
+                candidate
+                for candidate in candidates
+                if str(candidate.get("symbol") or "").strip().upper()
+                == query.strip().upper()
+            ]
+
+        if (crypto_pair is None and _metal_or_fx_legs(query) is None
+                and not query.strip().upper().endswith("=F")
+                and not query.startswith("^") and not _is_canadian_symbol(query)):
+            from src.tools.gildata_identity import search_candidates
+
+            gildata_hits, gildata_status = search_candidates(query, limit)
+            if gildata_status is not None:
+                sources["gildata"] = gildata_status
+                candidates.extend(gildata_hits)
 
         # Canada fail-fast: a Canadian ticker must resolve to the Canadian venue
         # only. Yahoo also returns the US OTC alias of the same company (e.g.
@@ -265,6 +433,28 @@ class SymbolSearchTool(BaseTool):
                 if _is_canadian_symbol(str(c.get("symbol") or ""))
             ]
 
+        if explicit_us is not None:
+            spellings = {explicit_us, f"{provider_query}.US"}
+            candidates = [
+                {**candidate, "symbol": explicit_us} for candidate in candidates
+                if str(candidate.get("symbol") or "").upper() in spellings
+            ]
+
+        if connector_source == "dhan":
+            # A web fallback can confirm the listing, never a near match on another venue.
+            candidates = [c for c in candidates if str(c.get("symbol") or "").upper() == query.upper()]
+
+        # Eastmoney can return an unrelated HK security through a fuzzy
+        # phonetic alias for a retired US ticker. A lone suggestion would
+        # otherwise be treated as a verified identity by the caller.
+        if re.fullmatch(r"[A-Z]{2,5}", query):
+            candidates = [
+                c for c in candidates
+                if c.get("source") != "eastmoney" or c.get("market") != "hk"
+                or query in str(c.get("name") or "").upper()
+                or any(other.get("source") != "eastmoney" and other.get("symbol") == c.get("symbol")
+                       for other in candidates)
+            ]
         merged = _merge_candidates(candidates)
         merged, sources["sec_edgar"] = _enrich_us_cik(merged)
         if sources["sec_edgar"] == _NO_US:
@@ -285,15 +475,6 @@ class SymbolSearchTool(BaseTool):
             },
             ensure_ascii=False,
         )
-
-
-def _clamp_limit(value: Any) -> int:
-    """Coerce a requested count into the supported ``1.._MAX_LIMIT`` range."""
-    try:
-        n = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return _DEFAULT_LIMIT
-    return max(1, min(n, _MAX_LIMIT))
 
 
 def _is_canadian_symbol(text: str) -> bool:
@@ -436,10 +617,9 @@ def _search_selected_connector(
     query: str,
     limit: int,
 ) -> tuple[List[Dict[str, Any]], str | None, str | None]:
-    """Resolve an explicit pair against the active crypto connector, if supported."""
-    if _canonical_crypto_pair(query) is None:
-        return [], None, None
-
+    """Resolve an explicit instrument against the selected connector, if supported."""
+    crypto_pair = _canonical_crypto_pair(query)
+    mt5_pair = _metal_or_fx_legs(query)
     # Lazy imports keep the generic symbol tool usable when optional connector
     # dependencies are absent and avoid loading broker configuration at import.
     from src.trading import profiles as trading_profiles
@@ -452,7 +632,26 @@ def _search_selected_connector(
         logger.debug("selected connector lookup failed for %r: %s", query, exc)
         return [], None, None
 
-    if profile.connector != "binance":
+    equity = ((profile.connector in {"shoonya", "zerodha", "mstock"} and query.upper().endswith((".NS", ".BO")))
+              or (profile.connector == "kis" and query.upper().endswith((".KS", ".KQ"))))
+    if profile.readonly and (equity or (profile.connector in {"binance", "okx"} and crypto_pair)):
+        from src.trading.evidence import public_listing
+
+        try:
+            directory = public_listing(profile.id, query if equity else crypto_pair)
+        except ValueError:
+            return [], profile.id, "connector search failed"
+        hits = [{**row, "source": profile.connector, "profile_id": profile.id}
+                for row in directory["instruments"]]
+        return hits, profile.id, "ok"
+
+    if profile.connector == "binance" and crypto_pair is None:
+        return [], None, None
+    if profile.connector == "dhan" and not query.upper().endswith((".NS", ".BO")):
+        return [], None, None
+    if profile.connector == "upbit" and not query.upper().startswith(("KRW-", "KRW/")):
+        return [], None, None
+    if profile.connector not in {"binance", "mt5", "dhan", "upbit"}:
         return [], None, None
 
     source = profile.connector
@@ -463,8 +662,9 @@ def _search_selected_connector(
             limit=limit,
         )
     except Exception as exc:  # noqa: BLE001 - one search source is non-fatal
-        logger.debug("%s instrument search failed for %r: %s", source, query, exc)
-        return [], source, f"connector search failed: {exc}"
+        logger.debug("%s instrument search failed (%s)", source, type(exc).__name__)
+        message = "connector search failed" if source in {"mt5", "dhan", "upbit"} else f"connector search failed: {exc}"
+        return [], source, message
 
     if not isinstance(payload, dict) or str(payload.get("status")).casefold() != "ok":
         message = (
@@ -477,6 +677,49 @@ def _search_selected_connector(
     rows = payload.get("instruments")
     rows = rows if isinstance(rows, list) else []
     candidates: List[Dict[str, Any]] = []
+    if profile.connector == "upbit":
+        requested = query.strip().upper().replace("/", "-")
+        if len(rows) == 1 and isinstance(rows[0], dict) and rows[0].get("symbol") == requested and rows[0].get("exchange") == "UPBIT":
+            candidates.append({**rows[0], "source": source, "profile_id": profile.id})
+        return candidates, source, "ok"
+    if profile.connector == "dhan":
+        requested = query.strip().upper()
+        exchange = "NSE" if requested.endswith(".NS") else "BSE"
+        for row in rows:
+            if (isinstance(row, dict) and row.get("symbol") == requested
+                    and row.get("exchange") == exchange and row.get("exchange_segment") == exchange + "_EQ"):
+                candidates.append({**row, "source": source, "profile_id": profile.id})
+        return candidates, source, "ok"
+    if profile.connector == "mt5":
+        requested_base = "".join(mt5_pair) if mt5_pair else query.strip().upper()
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            native_symbol = str(
+                row.get("native_symbol") or row.get("symbol") or ""
+            ).strip()
+            resolved_base = native_symbol.upper()
+            if resolved_base.endswith(".FX"):
+                resolved_base = resolved_base[:-3]
+            if not (resolved_base.startswith(requested_base) if mt5_pair else resolved_base == requested_base):
+                continue
+            candidates.append(
+                {
+                    "symbol": query.strip().upper() if mt5_pair else native_symbol,
+                    "name": str(row.get("name") or native_symbol).strip() or None,
+                    "market": str(row.get("market") or "mt5"),
+                    "type": str(row.get("type") or "cfd"),
+                    "exchange": str(row.get("exchange") or row.get("venue") or "MT5"),
+                    "venue": str(row.get("venue") or row.get("exchange") or "MT5"),
+                    "source": source,
+                    "profile_id": profile.id,
+                    "native_symbol": native_symbol,
+                }
+            )
+        if len({candidate["native_symbol"] for candidate in candidates}) > 1:
+            return [], source, "ambiguous broker symbol; specify an exact native symbol"
+        return candidates, source, "ok"
+
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -596,12 +839,18 @@ def _eastmoney_candidate(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     code = str(row.get("Code") or "").strip()
     if isinstance(quote_id, str) and "." in quote_id:
         market, _, qid_code = quote_id.partition(".")
+        if _EASTMONEY_SUFFIX_BY_MARKET.get(market) == "US" and code and code.upper() != qid_code.strip().upper():
+            return None
         code = code or qid_code.strip()
     else:
         market = str(row.get("MktNum") or "").strip()
     suffix = _EASTMONEY_SUFFIX_BY_MARKET.get(market)
     if not suffix or not code:
         return None
+    # Market 0 also carries the Beijing exchange: 920xxx (current) and
+    # legacy 4xxxxx/8xxxxx codes. Shenzhen codes start with 0/2/3.
+    if suffix == "SZ" and len(code) == 6 and code.startswith(("4", "8", "92")):
+        suffix = "BJ"
 
     symbol = _format_symbol(code, suffix)
     if symbol is None:
@@ -635,6 +884,8 @@ def _format_symbol(code: str, suffix: str) -> Optional[str]:
         return None
     if suffix == "HK":
         return f"{code.zfill(5)}.HK"
+    if suffix == "US":
+        code = code.replace("_", "-")  # Eastmoney BRK_B and Yahoo BRK-B name one listing.
     return f"{code}.{suffix}"
 
 
@@ -715,8 +966,10 @@ def _from_yahoo_symbol(raw_symbol: str, quote: Dict[str, Any]) -> tuple[str, str
     Args:
         raw_symbol: The Yahoo-side symbol (e.g. ``AAPL``, ``0700.HK``,
             ``TD.TO``, ``PNG.V``, or ``BTC-USD``).
-        quote: The full Yahoo quote, used to distinguish a bare US equity from a
-            crypto/index instrument via ``quoteType``.
+        quote: The full Yahoo quote, used to classify the instrument via
+            ``quoteType`` (bare US equity/ETF/fund vs crypto/index/FX) and to
+            keep a bare symbol filed under a non-US venue on its native form
+            via ``exchange``.
 
     Returns:
         ``(symbol, market)`` in the project convention.
@@ -725,8 +978,6 @@ def _from_yahoo_symbol(raw_symbol: str, quote: Dict[str, Any]) -> tuple[str, str
     if upper.endswith(".HK"):
         base = raw_symbol[: -len(".HK")].lstrip("0") or "0"
         return f"{base.zfill(5)}.HK", "hk"
-    if upper.endswith((".TO", ".V")):
-        return upper, "ca"
     # Yahoo quotes Shanghai as ``.SS`` where this project (and Eastmoney) use
     # ``.SH``. Emitting both spellings published one listing as two rival
     # candidates, which the identity gate could not choose between, so every
@@ -734,8 +985,9 @@ def _from_yahoo_symbol(raw_symbol: str, quote: Dict[str, Any]) -> tuple[str, str
     # sources merge and corroborate each other via ``also_from``.
     if upper.endswith(".SS"):
         return f"{upper[: -len('.SS')]}.SH", "cn"
-    if upper.endswith((".SH", ".SZ", ".BJ")):
-        return upper, "cn"
+    suffix = upper.rsplit(".", 1)[-1] if "." in upper else ""
+    if suffix in _MARKET_BY_SUFFIX:
+        return upper, _MARKET_BY_SUFFIX[suffix]
     quote_type = str(quote.get("quoteType") or "").strip().upper()
     if quote_type == "CURRENCY":
         # FX pairs canonicalize to the ``XXXYYY=X`` form the fetch layer
@@ -747,9 +999,20 @@ def _from_yahoo_symbol(raw_symbol: str, quote: Dict[str, Any]) -> tuple[str, str
         return raw_symbol, "global"
     if raw_symbol.startswith("^"):
         return raw_symbol, "index"
-    if quote_type == "EQUITY" and "." not in raw_symbol and "-" not in raw_symbol:
+    exchange = str(quote.get("exchange") or "").strip().upper()
+    if (
+        quote_type in _US_LISTED_QUOTE_TYPES
+        and "." not in raw_symbol
+        and (not exchange or exchange in _US_YAHOO_EXCHANGES)
+    ):
+        # ETFs and mutual funds are US listings just like equities: Yahoo
+        # carries them bare (``QQQ``, ``SPY``), and the fetch layer already
+        # routes a bare ticker as ``us_equity``. Leaving them on Yahoo's
+        # native symbol with market ``global`` split the two layers — the
+        # resolver locked ``QQQ`` while ``get_market_data`` demands
+        # ``QQQ.US``, so every ETF question ended degraded (#2084).
         return f"{upper}.US", "us"
-    # Crypto, indices, FX, ETFs on non-HK exchanges: keep Yahoo's native symbol.
+    # Crypto, indices, FX, ETFs on non-US exchanges: keep Yahoo's native symbol.
     return raw_symbol, "global"
 
 
@@ -832,8 +1095,3 @@ def _enrich_us_cik(
                 continue
         out.append(candidate)
     return out, status
-
-
-def _error(message: str) -> str:
-    """Render a failure envelope as a JSON string."""
-    return json.dumps({"ok": False, "error": message}, ensure_ascii=False)

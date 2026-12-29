@@ -1,6 +1,6 @@
 /**
  * Detect whether a thrown value is an AbortError (the DOMException that
- * `fetch()` rejects with when its `AbortSignal` is triggered).
+ * a fetch rejects with when its `AbortSignal` is triggered).
  *
  * `request()` in `./api.ts` re-throws the raw DOMException when an
  * outer's signal aborts (vs the internal timeout signal). Three callers
@@ -23,7 +23,7 @@
  */
 export function isAbortError(err: unknown): boolean {
   if (!err) return false;
-  // Standard DOMException with name "AbortError" — fetch() with an aborted
+  // Standard DOMException with name "AbortError" — a fetch with an aborted
   // signal rejects with this in all evergreen browsers.
   if (typeof DOMException !== "undefined" && err instanceof DOMException) {
     return err.name === "AbortError";

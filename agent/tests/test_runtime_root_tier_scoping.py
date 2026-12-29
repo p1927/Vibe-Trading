@@ -59,12 +59,8 @@ _STRING_LITERAL_ALLOWED = {
     "src/config/schema.py",
     # LLM-facing tool `description` prose stating where a profile is persisted, for the
     # model's own understanding -- not a value the tool computes or resolves a real path from.
-    "src/tools/shadow_account_tool.py",
     # LLM-facing tool `description` example JSON (an illustrative file path, not a real one).
     "src/tools/image_vision_tool.py",
-    # Human-facing error message text naming the config file by its default-tier name; not the
-    # path this code actually reads/writes (that's `get_config_path()`, a few lines above).
-    "src/channels/feishu.py",
 }
 
 
@@ -139,11 +135,10 @@ import json, sys
 from pathlib import Path
 sys.path.insert(0, ".")
 from src.api import helpers
-from src.memory import persistent, search_index
-from src.strategy_store import sqlite_store
-from src.agent import skills
-from src.swarm import presets
-from src.providers import llm
+from src.memory import store as memory_store
+from src.product.resources import skills
+from src.desk import presets
+from src.providers import settings as llm
 from src.trading import tap_forward
 from src.config import bootstrap, schema
 from src.tools import qveris_tool
@@ -157,9 +152,7 @@ print(json.dumps({
     "oauth_config_default_cache_dir": schema.MCPOAuthConfig().cache_dir,
     "env_path": str(helpers.ENV_PATH),
     "env_display": helpers._project_relative_path(helpers.ENV_PATH),
-    "memory": str(persistent.MEMORY_BASE),
-    "memory_index": str(search_index._DEFAULT_DB_PATH),
-    "strategy_store": str(sqlite_store._DEFAULT_DB_PATH),
+    "memory": str(memory_store.MEMORY_BASE),
     "skills": str(skills.USER_SKILLS_DIR),
     "presets": str(presets.USER_PRESETS_DIR),
     "llm_env0": str(llm._ENV_CANDIDATES[0]),
@@ -195,7 +188,7 @@ def test_import_time_paths_follow_vibe_trading_home(tmp_path: Path) -> None:
 
     root = str(tier_root)
     for key in (
-        "env_path", "memory", "memory_index", "strategy_store", "skills", "presets",
+        "env_path", "memory", "skills", "presets",
         "llm_env0", "tap_env0", "qveris", "mt5", "qveris_loader", "data_bridge", "cli_env",
         "robinhood_agent_config_path", "robinhood_seed_cache_dir", "ibkr_seed_cache_dir",
         "oauth_config_default_cache_dir",
@@ -210,9 +203,7 @@ def test_import_time_paths_follow_vibe_trading_home(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "call",
     [
-        "from src.tools.autopilot_tool import _run_dir_for_hypothesis as f; print(f('h1'))",
         "from src.tools.alpha_bench_tool import _default_output_dir as f; print(f())",
-        "from src.hypotheses.registry import default_hypotheses_path as f; print(f())",
         "from src.shadow_account.fonts import fonts_dir as f; print(f())",
         "from cli.onboard import _env_path as f; print(f())",
         "from cli.input import _default_history_path as f; print(f())",
@@ -283,6 +274,7 @@ def test_file_tool_roots_never_grant_another_tiers_root(monkeypatch, tmp_path: P
     """The file-tool read/write/run allowlists used to add ~/.vibe-trading/{uploads,imports,
     runs,shadow_runs} next to the tier's own root, so release's file tools could read and
     write dev's uploads and runs."""
+    from src.config.accessor import get_env_config
     from src.tools import path_utils
 
     real_home, dev_root, tier_root = _two_tier_home(tmp_path)
@@ -290,12 +282,13 @@ def test_file_tool_roots_never_grant_another_tiers_root(monkeypatch, tmp_path: P
     monkeypatch.setenv("VIBE_TRADING_HOME", str(tier_root))
     monkeypatch.delenv("VIBE_TRADING_ALLOWED_WRITE_ROOTS", raising=False)
     dev = dev_root.resolve()
+    file_roots = path_utils.FileRoots.from_config(get_env_config().api)
     for name, roots in (
-        ("write", path_utils.allowed_write_roots()),
-        ("file", path_utils.allowed_file_roots()),
-        ("run", path_utils._default_run_roots()),
+        ("write", path_utils.allowed_write_roots(roots=file_roots)),
+        ("file", path_utils.allowed_file_roots(roots=file_roots)),
+        ("run", path_utils._default_run_roots(file_roots)),
     ):
         leaked = [r for r in roots if r.resolve().is_relative_to(dev)]
         assert not leaked, f"{name} roots grant dev's runtime root: {leaked}"
-    assert (tier_root / "uploads").resolve() in path_utils.allowed_write_roots()
-    assert (tier_root / "runs").resolve() in path_utils.allowed_file_roots()
+    assert (tier_root / "uploads").resolve() in path_utils.allowed_write_roots(roots=file_roots)
+    assert (tier_root / "runs").resolve() in path_utils.allowed_file_roots(roots=file_roots)

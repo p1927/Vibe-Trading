@@ -10,7 +10,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from src.tools import alpha_bench_tool as tool
+from src.factors.universes import nse_sectors
+from src.factors.universes.registry import BENCH_UNIVERSES
 from trade_integrations.dataflows.index_research import constituents as constituents_mod
 from trade_integrations.dataflows.index_research.alpha_bridge import india_ohlcv as india_ohlcv_mod
 from trade_integrations.dataflows.index_research.models import ConstituentRow
@@ -30,16 +31,14 @@ def _ohlcv_frame() -> pd.DataFrame:
 
 
 def test_all_sector_indices_registered_with_equity_in_market() -> None:
-    """Every NSE sectoral index resolves in UNIVERSE_REGISTRY as equity_in."""
-    for index_id in tool._NSE_SECTOR_INDICES:
-        assert index_id in tool.UNIVERSE_REGISTRY
-        spec = tool.UNIVERSE_REGISTRY[index_id]
-        assert spec.market == "equity_in"
-        assert spec.id == index_id
-        assert spec.survivorship_bias is True
+    """Every NSE sectoral index resolves in BENCH_UNIVERSES as equity_in."""
+    for index_id in nse_sectors._NSE_SECTOR_INDICES:
+        spec = BENCH_UNIVERSES[index_id]
+        assert spec.metadata_tag == "equity_in"
+        assert spec.key == index_id
 
 
-@pytest.mark.parametrize("index_id", sorted(tool._NSE_SECTOR_INDICES))
+@pytest.mark.parametrize("index_id", sorted(nse_sectors._NSE_SECTOR_INDICES))
 def test_sector_panel_loader_returns_nonempty_panel(
     monkeypatch: pytest.MonkeyPatch, index_id: str
 ) -> None:
@@ -58,7 +57,7 @@ def test_sector_panel_loader_returns_nonempty_panel(
         lambda _symbol, **_kwargs: _ohlcv_frame(),
     )
 
-    panel_loader = tool.UNIVERSE_REGISTRY[index_id].panel_loader
+    panel_loader = BENCH_UNIVERSES[index_id].load
     panel = panel_loader("2024-01-01", "2024-01-31")
 
     assert "close" in panel
@@ -79,7 +78,7 @@ def test_sector_panel_raises_when_every_constituent_source_failed(
     monkeypatch.setattr(constituents_mod, "load_nse_sector_index_constituents", lambda _method_name: [])
 
     with pytest.raises(RuntimeError, match="no constituents for niftybank_equity_list"):
-        tool._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
+        nse_sectors._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
 
 
 def test_sector_panel_propagates_internal_constituent_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,7 +90,7 @@ def test_sector_panel_propagates_internal_constituent_error(monkeypatch: pytest.
     monkeypatch.setattr(constituents_mod, "load_nse_sector_index_constituents", broken)
 
     with pytest.raises(TypeError):
-        tool._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
+        nse_sectors._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
 
 
 def test_sector_panel_drops_vendor_failed_symbol_but_propagates_bug(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -111,7 +110,7 @@ def test_sector_panel_drops_vendor_failed_symbol_but_propagates_bug(monkeypatch:
         return _ohlcv_frame()
 
     monkeypatch.setattr(india_ohlcv_mod, "load_symbol_ohlcv", vendor_down)
-    panel = tool._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
+    panel = nse_sectors._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
     assert set(panel["close"].columns) == {"FAKESYM1"}
 
     def bug(_symbol, **_kwargs):
@@ -119,11 +118,11 @@ def test_sector_panel_drops_vendor_failed_symbol_but_propagates_bug(monkeypatch:
 
     monkeypatch.setattr(india_ohlcv_mod, "load_symbol_ohlcv", bug)
     with pytest.raises(AttributeError):
-        tool._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
+        nse_sectors._load_nse_sector_panel("niftybank", "niftybank_equity_list", "2024-01-01", "2024-01-31")
 
 
 def _stub_nifty50(monkeypatch: pytest.MonkeyPatch, loader) -> None:
-    from src.tools import nifty50_universe as n50
+    from src.factors.universes import nifty50 as n50
 
     monkeypatch.setattr(
         constituents_mod,
@@ -144,7 +143,7 @@ def test_nifty50_panel_shares_the_sector_builder_and_drops_a_failed_vendor_symbo
 
     _stub_nifty50(monkeypatch, loader)
     with caplog.at_level("WARNING"):
-        panel = tool.UNIVERSE_REGISTRY["nifty50"].panel_loader("2024-01-01", "2024-01-31")
+        panel = BENCH_UNIVERSES["nifty50"].load("2024-01-01", "2024-01-31")
     assert set(panel["close"].columns) == {"AAA", "CCC"}
     assert panel["_meta"] == {
         "universe": "nifty50",
@@ -162,7 +161,7 @@ def test_nifty50_panel_raises_on_a_programming_error_not_a_thinner_universe(monk
 
     _stub_nifty50(monkeypatch, loader)
     with pytest.raises(TypeError, match="bug in the loader"):
-        tool.UNIVERSE_REGISTRY["nifty50"].panel_loader("2024-01-01", "2024-01-31")
+        BENCH_UNIVERSES["nifty50"].load("2024-01-01", "2024-01-31")
 
 
 def test_nifty50_constituent_programming_error_is_not_masked_by_the_fallback_roster(
@@ -173,4 +172,4 @@ def test_nifty50_constituent_programming_error_is_not_masked_by_the_fallback_ros
 
     monkeypatch.setattr(constituents_mod, "load_nifty50_constituents", broken)
     with pytest.raises(AttributeError, match="renamed field"):
-        tool.UNIVERSE_REGISTRY["nifty50"].panel_loader("2024-01-01", "2024-01-31")
+        BENCH_UNIVERSES["nifty50"].load("2024-01-01", "2024-01-31")

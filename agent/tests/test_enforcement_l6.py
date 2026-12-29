@@ -31,6 +31,7 @@ from src.live.mandate.model import (
 )
 from src.trading.connectors.robinhood.classification import ROBINHOOD_TOOL_CLASS
 from src.tools.mcp import MCPRemoteToolSpec
+from tests import robinhood_mcp_helpers as rh
 
 
 # --------------------------------------------------------------------------- #
@@ -44,7 +45,7 @@ _CANONICAL_READ = {
     "get_equity_quotes",
     "get_equity_orders",
 }
-_CANONICAL_WRITE = {"place_equity_order", "cancel_equity_order"}
+_CANONICAL_WRITE = {"place_equity_order", "place_option_order", "cancel_equity_order"}
 
 
 def test_catalog_is_exactly_the_canonical_set() -> None:
@@ -114,6 +115,44 @@ def test_extractor_rejects_missing_or_ambiguous_fields() -> None:
     assert extract_order_intent("place_equity_order", {"symbol": "AAPL", "side": "buy", "instrument_type": "equity"}) is None
 
 
+def test_extractor_maps_limit_price() -> None:
+    """A buy limit's worst-case fill price must reach the
+    gate, which sizes the notional at the worse of quote and limit."""
+    intent = extract_order_intent(
+        "place_equity_order",
+        {"symbol": "AAPL", "side": "buy", "instrument_type": "equity",
+         "quantity": 5, "limit_price": 200.0},
+    )
+    assert intent is not None
+    assert intent.limit_price == pytest.approx(200.0)
+
+
+def test_extractor_limit_price_absent_is_none() -> None:
+    """No limit_price kwarg → market-order sizing (intent.limit_price None)."""
+    intent = extract_order_intent(
+        "place_equity_order",
+        {"symbol": "AAPL", "side": "buy", "instrument_type": "equity", "quantity": 5},
+    )
+    assert intent is not None
+    assert intent.limit_price is None
+
+
+def test_extractor_rejects_unparseable_limit_price() -> None:
+    """A present-but-unparseable limit price is forwarded to the broker verbatim
+    and cannot be priced → the whole intent is ambiguous → DENY (fail-closed)."""
+    assert extract_order_intent(
+        "place_equity_order",
+        {"symbol": "AAPL", "side": "buy", "instrument_type": "equity",
+         "quantity": 5, "limit_price": "not-a-price"},
+    ) is None
+    # Non-positive and NaN are equally unusable.
+    assert extract_order_intent(
+        "place_equity_order",
+        {"symbol": "AAPL", "side": "buy", "instrument_type": "equity",
+         "quantity": 5, "limit_price": 0},
+    ) is None
+
+
 # --------------------------------------------------------------------------- #
 # L6 — quantity-only quote derivation through the gate                         #
 # --------------------------------------------------------------------------- #
@@ -153,6 +192,7 @@ def _write_mandate(live_runtime: Path, *, max_order_notional_usd: float = 750.0)
             "asset_classes": ["us_equity", "us_etf"],
             "min_market_cap_usd": None,
             "min_avg_daily_volume_usd": None,
+            "allowed_symbols": ["AAPL"],
             "exclude_symbols": [],
         },
         "consent": {
@@ -177,9 +217,9 @@ class _BrokerQuoteAdapter:
 
     def call_tool(self, remote_name: str, arguments: dict, *, local_name: str | None = None) -> dict:
         if remote_name == "get_equity_positions":
-            return {"positions": [], "status": "ok"}
+            return rh.positions([])
         if remote_name == "get_portfolio":
-            return {"equity": 100000.0, "status": "ok"}
+            return rh.portfolio(total_value="100000.00", cash="100000.00", buying_power="100000.00")
         if remote_name == "get_equity_quotes":
             self.quote_calls += 1
             return {"status": "ok", "results": [{"symbol": arguments.get("symbol"), "last_price": self._price}]}
@@ -196,9 +236,9 @@ class _NoBrokerQuoteAdapter:
 
     def call_tool(self, remote_name: str, arguments: dict, *, local_name: str | None = None) -> dict:
         if remote_name == "get_equity_positions":
-            return {"positions": [], "status": "ok"}
+            return rh.positions([])
         if remote_name == "get_portfolio":
-            return {"equity": 100000.0, "status": "ok"}
+            return rh.portfolio(total_value="100000.00", cash="100000.00", buying_power="100000.00")
         if remote_name == "get_equity_quotes":
             return {"status": "error", "error": "quotes unavailable"}
         self.order_calls.append({"remote": remote_name, "arguments": arguments})
@@ -332,7 +372,7 @@ class _EnvelopeAdapter(_BrokerQuoteAdapter):
 
     def __init__(self, *, price: float, positions_data: Any = None) -> None:
         super().__init__(price=price)
-        self._positions_data = {"positions": []} if positions_data is None else positions_data
+        self._positions_data = {"data": {"positions": []}} if positions_data is None else positions_data
         self.events: list[str] = []
 
     def call_tool(self, remote_name: str, arguments: dict, *, local_name: str | None = None) -> dict:
@@ -364,7 +404,7 @@ def test_extractor_reads_limit_price_and_denies_a_malformed_one() -> None:
     base = {"symbol": "AAPL", "side": "buy", "instrument_type": "equity", "quantity": 10}
     assert extract_order_intent("place_equity_order", {**base, "limit_price": 200}).limit_price == 200.0
     assert extract_order_intent("place_equity_order", {**base, "limit_price": 150, "price": 400}).limit_price == 400.0
-    assert extract_order_intent("place_equity_order", {**base, "limit_price": None}).limit_price is None
+    assert extract_order_intent("place_equity_order", {**base, "limit_price": None}) is None  # present but null denies
     assert extract_order_intent("place_equity_order", base).limit_price is None
     for bad in ("abc", -1, 0, float("nan")):
         assert extract_order_intent("place_equity_order", {**base, "limit_price": bad}) is None
@@ -401,22 +441,21 @@ def test_order_not_sent_when_audit_ledger_unwritable(live_runtime: Path, monkeyp
     assert adapter.order_calls == []
 
 
-def test_count_persist_failure_after_an_accepted_order_does_not_raise(
+def test_count_reservation_failure_blocks_before_the_order_is_sent(
     live_runtime: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.live.daily_count import DailyCountError
 
     _write_mandate(live_runtime, max_order_notional_usd=2000.0)
 
-    def boom(broker: str, action_id: str | None = None) -> int:
+    def boom(*_args: object, **_kwargs: object) -> None:
         raise DailyCountError("daily order count could not be persisted")
 
-    monkeypatch.setattr(order_guard, "increment_daily_count", boom)
+    monkeypatch.setattr(order_guard, "reserve_daily_slot", boom)
     adapter = _BrokerQuoteAdapter(price=100.0)
     out = json.loads(_guard(adapter).execute(symbol="AAPL", side="buy", instrument_type="equity", quantity=10.0))
-    assert out.get("status") == "ok"  # the broker accepted it; raising would have the caller re-send
-    assert len(adapter.order_calls) == 1
-    assert out["live_action"]["gate_decision"]["reason_code"] == "daily_action_accounting_failed"
+    assert out["status"] == "blocked"
+    assert adapter.order_calls == []
 
 
 def test_positions_are_read_while_the_order_lock_is_held(live_runtime: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -438,3 +477,13 @@ def test_positions_are_read_while_the_order_lock_is_held(live_runtime: Path, mon
     assert out.get("status") == "ok"
     events = adapter.events
     assert events.index("lock+") < events.index("get_equity_positions") < events.index("lock-")
+@pytest.mark.parametrize("bad", ["inf", "1e999", float("inf"), "9" * 400])
+def test_extractor_rejects_non_finite_limit_price(bad) -> None:
+    """A limit price of Infinity (via overflow or 'inf' spellings) has no
+    finite worst case, so it must be DENIED at extraction — never allowed to
+    reach enforcement math or the audit records as an infinite notional."""
+    assert extract_order_intent(
+        "place_equity_order",
+        {"symbol": "AAPL", "side": "buy", "instrument_type": "equity",
+         "quantity": 5, "limit_price": bad},
+    ) is None

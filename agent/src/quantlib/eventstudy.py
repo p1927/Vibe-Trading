@@ -32,9 +32,9 @@ WHY THREE TEST STATISTICS
     dominate the sample.
 
 ``patell_z``
-    Standardises each daily abnormal return by the standard error the estimation
-    window implies for it, including the prediction-error term that accounts for
-    the market return on that day sitting far from its estimation-window mean.
+    Standardises each event's CAR by the standard error the estimation window
+    implies for it, including the prediction error of the estimated parameters
+    and the covariance that error induces across the window's days.
     Corrects for cross-sectional differences in volatility, but still assumes
     event-window variance equals estimation-window variance.
 
@@ -96,6 +96,15 @@ MIN_ESTIMATION_OBSERVATIONS: int = 30
 #: ``mean_adjusted``   E[R] = mean of the estimation window. Ignores the market.
 NORMAL_RETURN_MODELS: tuple[str, ...] = ("market", "market_adjusted", "mean_adjusted")
 
+#: Parameters estimated by each normal-return model: the ``k`` in the residual
+#: degrees of freedom ``n - k`` that :func:`estimate_market_model` divides by and
+#: the Patell correction ``df / (df - 2)`` reads back. One table, both uses.
+_MODEL_PARAMETER_COUNT: dict[str, int] = {
+    "market": 2,
+    "market_adjusted": 0,
+    "mean_adjusted": 1,
+}
+
 
 @dataclass(frozen=True)
 class MarketModelFit:
@@ -135,7 +144,8 @@ class EventOutcome:
             day, ordered from the window's first day to its last.
         car: Cumulative abnormal return over the whole event window.
         car_std_error: Standard error of ``car`` implied by the estimation
-            window, including the Patell prediction-error term.
+            window, including the prediction error of the estimated parameters
+            and its covariance across the window's days.
         standardised_car: ``car / car_std_error``. This is the quantity BMP
             takes a cross-sectional variance of.
         fit: The normal-return model behind these numbers.
@@ -255,16 +265,14 @@ def estimate_market_model(
         beta = float(np.sum((market - market_mean) * (asset - asset.mean())) / market_sum_squares)
         alpha = float(asset.mean() - beta * market_mean)
         residuals = asset - (alpha + beta * market)
-        dof = n - 2
     elif model == "market_adjusted":
         alpha, beta = 0.0, 1.0
         residuals = asset - market
-        dof = n
     else:  # mean_adjusted
         alpha, beta = float(asset.mean()), 0.0
         residuals = asset - alpha
-        dof = n - 1
 
+    dof = n - _MODEL_PARAMETER_COUNT[model]
     residual_std = float(np.sqrt(np.sum(residuals**2) / dof)) if dof > 0 else float("nan")
 
     return MarketModelFit(
@@ -278,31 +286,40 @@ def estimate_market_model(
     )
 
 
-def _patell_scale(fit: MarketModelFit, market_window: np.ndarray) -> np.ndarray:
-    """Per-day standard error of an abnormal return, prediction error included.
+def _car_std_error(fit: MarketModelFit, market_window: np.ndarray) -> float:
+    """Standard error of a CAR, prediction error and its covariance included.
 
-    A forecast made far from the estimation window's average market return is
-    less certain than one made near it, and Patell's correction is exactly that
-    term. Dropping it understates the standard error and overstates significance.
+    Every day in the window is forecast with the same estimated parameters, so
+    one estimation error moves all of them the same way: the daily abnormal
+    returns are positively correlated, and a CAR's variance is not the sum of
+    the daily ones. With ``L`` window days, ``n`` estimation observations and
+    ``d_t`` the window market return minus its estimation mean, the variance
+    in units of the residual variance is ``L + L**2 / n + (sum d_t)**2 / S_mm``
+    for the market model and ``L + L**2 / n`` for the mean-adjusted model.
+    Summing daily variances gives ``L + L / n + sum(d_t**2) / S_mm``, which
+    left z-statistics about 8% too wide at ``n=120`` and 36% at ``n=30`` under
+    the null (#1466). The market-adjusted model estimates nothing, so its
+    variance is ``L``.
 
     Args:
         fit: The fitted normal-return model.
         market_window: Market returns over the event window.
 
     Returns:
-        Array of standard errors, one per event-window day.
+        The standard error of the event's CAR.
     """
+    days = market_window.size
     if fit.model == "market" and fit.market_sum_squares > 0.0:
-        prediction_error = (
-            1.0
-            + 1.0 / fit.observations
-            + (market_window - fit.market_mean) ** 2 / fit.market_sum_squares
+        units = (
+            days
+            + days**2 / fit.observations
+            + float(np.sum(market_window - fit.market_mean)) ** 2 / fit.market_sum_squares
         )
     elif fit.model == "mean_adjusted":
-        prediction_error = np.full(market_window.shape, 1.0 + 1.0 / fit.observations)
+        units = days + days**2 / fit.observations
     else:  # market_adjusted has no estimated parameter to project
-        prediction_error = np.ones(market_window.shape)
-    return fit.residual_std * np.sqrt(prediction_error)
+        units = float(days)
+    return float(fit.residual_std * np.sqrt(units))
 
 
 def event_study(
@@ -317,18 +334,21 @@ def event_study(
     """Measure the abnormal return around a set of dated events.
 
     Args:
-        returns: Simple returns, rows indexed by date, one column per symbol.
+        returns: Simple returns, rows indexed by parseable dates, one column per
+            symbol. Rows are stably ordered by observation time before analysis.
         market_returns: Market returns on the same index. Extra index labels are
             allowed; missing ones are not.
         events: ``(symbol, event_date)`` pairs. ``event_date`` must be present in
             the frame's index, or the nearest earlier row is used and the event
-            is reported with the row it snapped to.
+            is reported with the row it snapped to. A timezone-free event uses
+            the timezone of the observations when one is available.
         event_window: Inclusive ``(start, end)`` in relative rows, e.g.
             ``(-5, 5)``. ``start`` may be positive if the window opens after the
             event, but must not exceed ``end``.
         estimation_window: Rows used to fit the normal-return model.
         estimation_gap: Rows left between the estimation window and the event
-            window so the model cannot see the event.
+            window (or the event row, when the window opens after it) so the
+            model cannot see the event.
         model: One of :data:`NORMAL_RETURN_MODELS`.
 
     Returns:
@@ -342,6 +362,17 @@ def event_study(
             negative, ``model`` is unknown, the market series does not cover the
             frame's index, or no event at all could be measured.
     """
+    if not isinstance(returns, pd.DataFrame):
+        raise ValueError(
+            "returns must be a DataFrame with a date index and one column per security. "
+            "For quantlib_call use __dataframe__ with index, columns and row-wise data; "
+            "a __series__ or a plain dict is not a return panel."
+        )
+    if not isinstance(market_returns, pd.Series):
+        raise ValueError(
+            "market_returns must be an indexed Series. For quantlib_call use "
+            "__series__ with the same index and values."
+        )
     start, end = event_window
     if start > end:
         raise ValueError(f"event_window start must be <= end, got {event_window}")
@@ -358,6 +389,12 @@ def event_study(
         raise ValueError("events is empty")
 
     index = returns.index
+    try:
+        observation_dates = pd.DatetimeIndex(pd.to_datetime(index, format="mixed", errors="raise"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("returns index must contain parseable dates") from exc
+    if observation_dates.hasnans:
+        raise ValueError("returns index must not contain missing dates")
     missing_market = index.difference(market_returns.index)
     if len(missing_market):
         raise ValueError(
@@ -365,9 +402,14 @@ def event_study(
             "returns; align them before calling"
         )
     market_aligned = market_returns.reindex(index)
+    if not observation_dates.is_monotonic_increasing:
+        order = np.argsort(observation_dates.asi8, kind="stable")
+        returns = returns.iloc[order]
+        market_aligned = market_aligned.iloc[order]
+        index = returns.index
+        observation_dates = observation_dates.take(order)
 
     relative_days = list(range(start, end + 1))
-    window_len = len(relative_days)
 
     outcomes: list[EventOutcome] = []
     dropped: list[tuple[str, object, str]] = []
@@ -377,17 +419,35 @@ def event_study(
             dropped.append((symbol, event_date, "symbol not in returns frame"))
             continue
 
-        position = int(index.searchsorted(event_date, side="right")) - 1
+        try:
+            event_time = pd.Timestamp(event_date)
+        except (TypeError, ValueError):
+            dropped.append((symbol, event_date, "event date is not parseable"))
+            continue
+        if event_time.tzinfo is None and observation_dates.tz is not None:
+            event_time = event_time.tz_localize(
+                observation_dates.tz, ambiguous="NaT", nonexistent="NaT"
+            )
+        elif event_time.tzinfo is not None and observation_dates.tz is None:
+            dropped.append((symbol, event_date, "event timezone has no observation timezone"))
+            continue
+        if pd.isna(event_time):
+            dropped.append((symbol, event_date, "event date is not parseable"))
+            continue
+        position = int(observation_dates.searchsorted(event_time, side="right")) - 1
         if position < 0:
             dropped.append((symbol, event_date, "event date is before the frame starts"))
             continue
-        if event_date > index[-1]:
+        if event_time > observation_dates[-1]:
             dropped.append((symbol, event_date, "event date is after the frame ends"))
             continue
 
         event_start = position + start
         event_end = position + end
-        estimation_end = position + start - estimation_gap
+        # Anchor the estimation window before the event row as well as the
+        # event window: a window opening after the event (start > 0) must not
+        # pull the event row, or the rows after it, into the fitting sample.
+        estimation_end = position + min(start, 0) - estimation_gap
         estimation_start = estimation_end - estimation_window
 
         if estimation_start < 0:
@@ -417,8 +477,7 @@ def event_study(
         abnormal = asset_window - expected
         car = float(abnormal.sum())
 
-        daily_se = _patell_scale(fit, market_window)
-        car_se = float(np.sqrt(np.sum(daily_se**2)))
+        car_se = _car_std_error(fit, market_window)
         standardised = car / car_se if car_se > 0 else float("nan")
 
         asset_est_arr = asset_estimation.to_numpy(dtype=float)
@@ -470,15 +529,14 @@ def event_study(
     # Patell: the standardised CARs are unit-variance under the null, up to the
     # t-distribution correction for having estimated the residual variance.
     if finite_scar.size:
-        corrections = np.array(
-            [
-                (o.fit.observations - 2) / (o.fit.observations - 4)
-                if o.fit.observations > 4
-                else np.nan
-                for o in event_outcomes
-                if np.isfinite(o.standardised_car)
-            ]
-        )
+        corrections = []
+        for o in event_outcomes:
+            if not np.isfinite(o.standardised_car):
+                continue
+            k = _MODEL_PARAMETER_COUNT[o.fit.model]
+            df = o.fit.observations - k
+            corrections.append(df / (df - 2) if df > 2 else np.nan)
+        corrections = np.array(corrections)
         variance = float(np.nansum(corrections))
         patell_z = float(finite_scar.sum() / np.sqrt(variance)) if variance > 0 else float("nan")
     else:
@@ -534,11 +592,13 @@ def event_study(
         and len(rank_dev_est_list[0]) > 0
         and all(len(r) == len(rank_dev_est_list[0]) for r in rank_dev_est_list)
     ):
-        est_rank_matrix = np.vstack(rank_dev_est_list)  # (n_events, T_est)
-        mean_est_ranks = est_rank_matrix.mean(axis=0)  # mean rank dev per estimation day
-        s_k = float(np.sqrt(np.mean(mean_est_ranks**2)))
-
         evt_rank_matrix = np.vstack(rank_dev_evt_list)  # (n_events, L2)
+        # Corrado (1989): S(K) averages the squared mean rank deviation over
+        # every day of the combined estimation + event period.
+        all_rank_matrix = np.hstack([np.vstack(rank_dev_est_list), evt_rank_matrix])
+        mean_all_ranks = all_rank_matrix.mean(axis=0)  # mean rank dev per day
+        s_k = float(np.sqrt(np.mean(mean_all_ranks**2)))
+
         mean_evt_ranks = evt_rank_matrix.mean(axis=0)  # mean rank dev per event day
         cum_evt_rank_dev = float(np.sum(mean_evt_ranks))
 

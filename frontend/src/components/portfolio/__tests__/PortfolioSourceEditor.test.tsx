@@ -31,10 +31,11 @@ describe("PortfolioSourceEditor unsaved edits", () => {
 
   it("a parent refresh with a new settings object does not wipe an in-progress edit", () => {
     const { rerender } = render(ui(a));
-    const label = screen.getByLabelText("Account label") as HTMLInputElement;
+    const label = screen.getByDisplayValue("Alpha") as HTMLInputElement;
     fireEvent.change(label, { target: { value: "Renamed" } });
     rerender(ui(refreshed));
-    expect((screen.getByLabelText("Account label") as HTMLInputElement).value).toBe("Renamed");
+    expect(label.value).toBe("Renamed");
+    expect(label).toBeInTheDocument();
   });
 
   it("a backdrop click asks before discarding an edit, and closes at once when nothing changed", async () => {
@@ -45,7 +46,7 @@ describe("PortfolioSourceEditor unsaved edits", () => {
     await act(async () => {});
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    fireEvent.change(screen.getByLabelText("Account label"), { target: { value: "Renamed" } });
+    fireEvent.change(screen.getByDisplayValue("Alpha"), { target: { value: "Renamed" } });
     rerender(ui(a, onClose));
     fireEvent.mouseDown(backdrop);
     const dialog = await screen.findByRole("alertdialog");

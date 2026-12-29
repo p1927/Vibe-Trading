@@ -59,7 +59,8 @@ _QUANTITY_KEYS = ("quantity", "qty", "shares", "units")
 
 #: Price keys of a limit/stop order. A quantity-sized buy is capped at the LARGEST one present (a limit buy
 #: fills anywhere up to its limit), so the notional cap is not sized at the quote alone.
-_LIMIT_PRICE_KEYS = ("limit_price", "price", "limit", "stop_price")
+_LIMIT_PRICE_KEY = "limit_price"
+_LIMIT_PRICE_KEYS = (_LIMIT_PRICE_KEY, "price", "limit", "stop_price")
 
 
 def extract_order_intent(remote_name: str, kwargs: dict) -> OrderIntent | None:
@@ -101,8 +102,11 @@ def extract_order_intent(remote_name: str, kwargs: dict) -> OrderIntent | None:
     if notional is None and quantity is None:
         return None
 
+    # Fail closed: a present-but-unparseable ``limit_price``, a malformed price alias or an infinite
+    # price has no finite worst case, and must never reach enforcement math or the audit records.
     limit_price = _limit_price(kwargs)
-    if limit_price is _INVALID:
+    if (limit_price is _INVALID or limit_price == float("inf")
+            or (_LIMIT_PRICE_KEY in kwargs and _first_positive_float(kwargs, (_LIMIT_PRICE_KEY,)) is None)):
         return None
 
     return OrderIntent(
@@ -195,3 +199,4 @@ def _first_positive_float(kwargs: dict, keys: tuple[str, ...]) -> float | None:
                 return None
             values.append(value)
     return max(values) if values else None
+

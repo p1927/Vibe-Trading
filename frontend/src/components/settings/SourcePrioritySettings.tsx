@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ListOrdered, Loader2, RotateCcw, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { api, type SourceOrderEntry, type SourceOrderUpdate } from "@/lib/api";
+import { api, type DataSourceSettings, type SourceOrderEntry, type SourceOrderUpdate } from "@/lib/api";
 
 type Drafts = Record<string, string[]>;
 
@@ -21,40 +21,33 @@ function draftsFromEntries(entries: SourceOrderEntry[]): Drafts {
  * differs from the default, null otherwise so a reset also clears residue in
  * ~/.vibe-trading/.env); the backend hot-applies without a restart.
  */
-export function SourcePrioritySettings() {
+export function SourcePrioritySettings({ settings, onChanged }: { settings?: DataSourceSettings; onChanged?: (saved: DataSourceSettings) => void }) {
   const { t } = useTranslation();
   const idPrefix = useId();
-  // Literal keys per market (typed i18n rejects interpolated keys); unknown
-  // markets from a newer backend fall back to their raw key.
-  const labels: Record<string, string> = {
-    a_share: t("settings.sourcePriority.markets.a_share"),
-    us_equity: t("settings.sourcePriority.markets.us_equity"),
-    hk_equity: t("settings.sourcePriority.markets.hk_equity"),
-    india_equity: t("settings.sourcePriority.markets.india_equity"),
-    kr_equity: t("settings.sourcePriority.markets.kr_equity"),
-    ca_equity: t("settings.sourcePriority.markets.ca_equity"),
-    vietnam_equity: t("settings.sourcePriority.markets.vietnam_equity"),
-    crypto: t("settings.sourcePriority.markets.crypto"),
-    futures: t("settings.sourcePriority.markets.futures"),
-    fund: t("settings.sourcePriority.markets.fund"),
-    macro: t("settings.sourcePriority.markets.macro"),
-    forex: t("settings.sourcePriority.markets.forex"),
-  };
+  const labels: Record<string, string> = t("settings.sourcePriority.markets", { returnObjects: true });
   const [entries, setEntries] = useState<SourceOrderEntry[] | null>(null);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [activeMarket, setActiveMarket] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
+  const savedOrders = useRef<string | undefined>(undefined);
   useEffect(() => {
+    // A token-only save returns a new settings object with the same orders.
+    // Keep unfinished edits until the server's orders actually change.
+    const orders = settings && JSON.stringify(settings.source_orders ?? []);
+    if (orders !== undefined && orders === savedOrders.current) return;
     let alive = true;
     setLoading(true);
+    setLoadFailed(false);
     setError(null);
 
-    api.getDataSourceSettings()
+    (settings ? Promise.resolve(settings) : api.getDataSourceSettings())
       .then((settings) => {
         if (!alive) return;
+        savedOrders.current = orders;
         const nextEntries = settings.source_orders ?? [];
         setEntries(nextEntries);
         setDrafts(draftsFromEntries(nextEntries));
@@ -64,13 +57,9 @@ export function SourcePrioritySettings() {
             : (nextEntries[0]?.market ?? ""),
         );
       })
-      .catch((loadError) => {
+      .catch(() => {
         if (!alive) return;
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : t("settings.loadDataSourceSettingsFailed", { message: "" }),
-        );
+        setLoadFailed(true);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -79,7 +68,7 @@ export function SourcePrioritySettings() {
     return () => {
       alive = false;
     };
-  }, [t]);
+  }, [settings]);
 
   const activeEntry = entries?.find((entry) => entry.market === activeMarket) ?? null;
   const activeDraft = drafts[activeMarket] ?? [];
@@ -122,6 +111,7 @@ export function SourcePrioritySettings() {
     });
     try {
       const next = await api.updateDataSourceSettings({ source_orders: sourceOrders });
+      onChanged?.(next);
       const nextEntries = next.source_orders ?? [];
       setEntries(nextEntries);
       setDrafts(draftsFromEntries(nextEntries));
@@ -154,9 +144,9 @@ export function SourcePrioritySettings() {
         </p>
       </div>
 
-      {error ? (
-        <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {error}
+      {error || loadFailed ? (
+        <div role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {error || t("settings.unavailable")}
         </div>
       ) : null}
 
@@ -209,6 +199,12 @@ export function SourcePrioritySettings() {
                 >
                   <span className="w-5 text-right text-xs text-muted-foreground">{index + 1}</span>
                   <span className="min-w-0 flex-1 truncate font-mono text-sm">{source}</span>
+                  {settings && source === "tushare" && <span className="text-xs text-muted-foreground">
+                    {t(settings.tushare_token_configured ? "setup.configured" : "setup.missing")}
+                  </span>}
+                  {settings && source === "baostock" && <span className="text-xs text-muted-foreground">
+                    {t(settings.baostock_supported && settings.baostock_installed ? "settings.loaderAvailable" : "setup.dependency")}
+                  </span>}
                   <div className="flex gap-1">
                     <button
                       type="button"
