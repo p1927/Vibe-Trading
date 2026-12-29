@@ -166,18 +166,21 @@ export function AdvisoryBoard() {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  const beginPrepare = useLatestRequest();
+
   const handleApprove = useCallback(async (ticker: string, candidate: AdvisoryCandidate) => {
     setDetailTarget(null);
     setPreparing(candidate.name);
+    const current = beginPrepare(); // two quick Approve clicks: only the last one may be confirmed
     try {
       const res = await api.prepareAdvisoryWidget({ ticker, strategyName: candidate.name });
-      setPending({ ticker, candidate, widgetId: res.widget_id, orders: res.orders });
+      if (current()) setPending({ ticker, candidate, widgetId: res.widget_id, orders: res.orders });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to prepare order");
+      if (current()) toast.error(err instanceof Error ? err.message : "Failed to prepare order");
     } finally {
-      setPreparing(null);
+      if (current()) setPreparing(null);
     }
-  }, []);
+  }, [beginPrepare]);
 
   const { mode: execMode } = useExecutionMode(pending);
 
