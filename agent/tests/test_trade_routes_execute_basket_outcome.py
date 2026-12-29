@@ -119,6 +119,23 @@ def test_agent_attributed_widget_gets_tagged_vibe_basket():
 
 
 @pytest.mark.unit
+def test_basket_with_every_leg_refused_is_not_booked_as_placed():
+    """OpenAlgo answers 200 "success" although no leg was placed."""
+
+    def _refused(endpoint, payload, timeout=45):
+        return {"status": "success", "results": [{"status": "error", "message": "Insufficient funds"}]}
+
+    with pytest.raises(HTTPException) as exc, patch(
+        "trade_integrations.monitor.manual_basket.record_manual_execution"
+    ) as record:
+        _run_execute_basket(_widget(), post=_refused)
+
+    assert exc.value.status_code == 502
+    assert "Insufficient funds" in exc.value.detail
+    record.assert_not_called()
+
+
+@pytest.mark.unit
 def test_basket_queued_for_approval_is_not_booked_as_placed():
     """Semi-auto OpenAlgo only queues the basket: no execution record, no ENTER outcome."""
     from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
