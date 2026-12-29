@@ -15,6 +15,7 @@ from src.config.paths import get_runtime_root
 from src.scheduling._queue_db import open_queue
 from src.scheduling.kernel import SchedulerKernel
 from src.core.atomic_write import strict_dumps
+from src.tools.redaction import redact_text
 
 log = logging.getLogger(__name__)
 HEARTBEAT = 30
@@ -530,5 +531,5 @@ def cli(operation, key):
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except ValueError as exc:
-        print(json.dumps({"error": str(exc)}))
+        print(json.dumps({"error": redact_text(exc)}))
         return 1

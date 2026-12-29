@@ -181,6 +181,12 @@ export function IndiaPopOverlayPanel({ underlying, source }: Props) {
 
           <PopOverlayChart rows={data.overlay} underlyingLtp={data.underlying_ltp} />
 
+          {data.events_checked === false && (
+            <div className="mt-2 mb-2 text-[11px] text-amber-600 dark:text-amber-400">
+              {t("options.india.selector.eventsUnchecked", { defaultValue: "Events before expiry were not checked: no index data yet." })}
+            </div>
+          )}
+
           {data.event_risks.length > 0 && (
             <div className="mt-2 mb-2 text-[11px] text-amber-600 dark:text-amber-400">
               {t("options.india.selector.eventRisk", { defaultValue: "Event risk in window:" })}{" "}

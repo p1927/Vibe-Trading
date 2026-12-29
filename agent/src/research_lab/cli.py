@@ -6,6 +6,7 @@ import argparse
 import itertools
 import json
 from pathlib import Path
+from src.tools.redaction import redact_text
 
 
 def parameter_candidates(specs: list[str]) -> list[dict]:
@@ -106,7 +107,7 @@ def dispatch(args: argparse.Namespace) -> int:
                     sys.stdout.buffer.write(service.consolidated_csv(args.job_id, digest, args.accounts_csv))
                     return 0
                 except (ValueError, OSError) as exc:
-                    print(str(exc), file=sys.stderr)
+                    print(redact_text(exc), file=sys.stderr)
                     return 2
             result = service.review_job(args.job_id, digest)
         elif args.lab_command == "costs":
@@ -168,5 +169,5 @@ def dispatch(args: argparse.Namespace) -> int:
             return 2
         return 1 if report.get("passed") is False else 0
     except (ValueError, OSError) as exc:
-        print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"status": "error", "error": redact_text(exc)}, ensure_ascii=False))
         return 2

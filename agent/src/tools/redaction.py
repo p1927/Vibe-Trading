@@ -497,7 +497,46 @@ _TEXT_KV_PATTERN = re.compile(
 #: Applied before :data:`_TEXT_KV_PATTERN`; the value class excludes ``[`` so a
 #: second pass cannot match ``Bearer [redacted]``.
 _TEXT_BEARER_PATTERN = re.compile(
-    r"\b(?P<scheme>bearer)\s+(?P<value>[A-Za-z0-9._~+/-]+=*)",
+    r"(?P<label>\bauthorization[\"']?\s*[:=]\s*[\"']?)?"
+    r"\b(?P<scheme>bearer)\s+(?P<run>[A-Za-z0-9._~+/=-]+(?:[: \t][A-Za-z0-9._~+/=-]+){0,2})",
+    re.IGNORECASE,
+)
+
+
+def _looks_secret(word: str, first: bool) -> bool:
+    """Whether a word after "bearer" is a credential rather than prose."""
+    word = word.rstrip(".")
+    if len(word) >= 16:
+        return True
+    if first:  # anything but an ordinary word: digits, ALLCAPS, mIxEd, punctuation inside
+        return bool(word) and not re.fullmatch(r"[A-Za-z][a-z]*(?:['-][A-Za-z][a-z]*)*", word)
+    mixed = re.search(r"[a-z]", word) and re.search(r".[A-Z]", word)
+    return len(word) >= 6 and bool(re.search(r"\d", word) or mixed)
+
+
+def _sub_bearer(match: re.Match[str]) -> str:
+    """After an Authorization label the next word is always a credential; in prose
+    ("bearer bonds rose") only a credential-shaped one is. Up to two further
+    credential-shaped words go with it (``Bearer <user_id> <session_id>``).
+    ponytail: an unlabelled all-lowercase token under 16 letters is read as prose."""
+    run = match["run"]
+    words = list(re.finditer(r"[^: \t]+", run))
+    ends = [w.end() for i, w in enumerate(words) if _looks_secret(w[0], i == 0)]
+    if match["label"]:
+        ends.append(words[0].end())
+    if not ends:
+        return match[0]
+    return f"{match['label'] or ''}{match['scheme']} {_REDACTED}{run[max(ends):]}"
+
+#: A credential in a URL query ends where the next ``&name=`` starts, so the other
+#: parameters stay readable. Names are matched whole (``pad_token`` stays); the
+#: short ones were only ever masked because the key pattern below took the rest of
+#: the query with it.
+_TEXT_QUERY_PATTERN = re.compile(
+    r"(?P<head>[?&](?:" + _TEXT_CREDENTIAL_KEYS
+    + r"|api[_-]?token|request[_-]?token|auth[_-]?code|totp|otp|m?pin|pwd|checksum"
+    r"|signature|sig|jwt|jkey|key|sid|session[_-]?id|hash)=)"
+    r"(?!\[redacted\])(?:(?!&[\w.\-\[\]%]*=)[^\s,;{}\[\]()\"'])+",
     re.IGNORECASE,
 )
 
@@ -659,15 +698,183 @@ def redact_text(text: object) -> str:
         r"\g<quote>\g<head>\g<sp>" + _REDACTED + r"\g<quote>", s,
     )
     s = _TEXT_COOKIE_HEADER_PATTERN.sub(r"\g<head>\g<sp>" + _REDACTED, s)
-    s = _TEXT_BEARER_PATTERN.sub(r"\g<scheme> " + _REDACTED, s)
+    s = _TEXT_BEARER_PATTERN.sub(_sub_bearer, s)
     s = _TEXT_AUTH_SCHEME_PATTERN.sub(r"\g<head>\g<scheme> " + _REDACTED, s)
     s = _TEXT_URL_USERINFO_PATTERN.sub(_REDACTED + "@", s)
+    s = _TEXT_QUERY_PATTERN.sub(r"\g<head>" + _REDACTED, s)
     s = _TEXT_KV_PATTERN.sub(_sub_credential_pair, s)
     s = _TEXT_URL_PARAM_PATTERN.sub(r"\g<head>" + _REDACTED, s)
     s = _TEXT_WEBHOOK_URL_PATTERN.sub(r"\g<head>" + _REDACTED, s)
     s = _TEXT_TELEGRAM_BOT_TOKEN_PATTERN.sub(_REDACTED, s)
     # Bare tokens with no key label in front of them.
     return _TEXT_TOKEN_PATTERN.sub(_REDACTED, s)
+
+
+_ERROR_PROSE_KEYS = frozenset({"message", "detail", "reason", "text"})
+#: An object whose ``status``/``type``/``level``... says it failed: stream events are shaped this way.
+_FAILED_KEYS = ("status", "type", "level", "severity")
+_FAILED_VALUES = ("error", "failed")
+_MAYBE_ERROR = re.compile(r"err|fail", re.IGNORECASE)  # cheap skip for the frames that carry no error
+
+
+def _redact_error_strings(node: object, tainted: bool) -> object:
+    """``node`` with its error text redacted: every string when ``tainted``, else only what sits under an
+    ``*error``/``*errors`` key, or the message of a ``status: error`` object."""
+    if isinstance(node, str):
+        return redact_text(node) if tainted else node
+    if isinstance(node, list):
+        return [_redact_error_strings(item, tainted) for item in node]
+    if not isinstance(node, dict):
+        return node
+    failed = any(node.get(k) in _FAILED_VALUES for k in _FAILED_KEYS)
+    out = {}
+    for key, value in node.items():
+        mine = tainted or str(key).lower().endswith(("error", "errors")) or (failed and key in _ERROR_PROSE_KEYS)
+        if mine and isinstance(value, str):
+            # Read with its name, so `{"api_key": "..."}` echoed back is masked too.
+            head = f"{key}: "
+            masked = redact_text(head + value)
+            out[key] = masked[len(head):] if masked.startswith(head) else _REDACTED
+        else:
+            out[key] = _redact_error_strings(value, mine)
+    return out
+
+
+def redact_error_body(status: int, body: bytes) -> bytes:
+    """An HTTP response body with credentials in its error text masked; the same object when nothing changes."""
+    if status < 400 and b"error" not in body:
+        return body
+    try:
+        data = json.loads(body)
+    except ValueError:
+        if status < 400:
+            return body
+        text = body.decode("utf-8", "replace")
+        masked = redact_text(text)
+        return body if masked == text else masked.encode()
+    cleaned = _redact_error_strings(data, status >= 400)
+    return body if cleaned == data else json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def redact_frame(text: str, *, tainted: bool = False) -> str:
+    """One websocket text frame or SSE data payload with its error text masked, by the rule for a 2xx body.
+
+    ``tainted`` (an error-named SSE event) masks every string. Returns the same object when nothing changes.
+    """
+    if not tainted and not _MAYBE_ERROR.search(text):
+        return text
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return redact_text(text) if tainted else text
+    cleaned = _redact_error_strings(data, tainted)
+    return text if cleaned == data else json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
+
+
+_SSE_BOUNDARY = re.compile(rb"(\r\n\r\n|\n\n|\r\r)")
+
+
+def _redact_sse_event(block: bytes) -> bytes:
+    lines = block.decode("utf-8", "replace").splitlines()
+    name, data, at = "", [], None
+    for i, line in enumerate(lines):
+        field, _, value = line.partition(":")
+        value = value.removeprefix(" ")
+        if field == "event":
+            name = value.lower()
+        elif field == "data":
+            at = i if at is None else at
+            data.append(value)
+    if at is None:
+        return block
+    payload = "\n".join(data)
+    masked = redact_frame(payload, tainted="error" in name or name.endswith("failed"))
+    if masked == payload:
+        return block
+    rest = [line for line in lines[at:] if line.partition(":")[0] != "data"]
+    return "\n".join([*lines[:at], *(f"data: {part}" for part in masked.split("\n")), *rest]).encode()
+
+
+class SSERedactor:
+    """Masks an event stream chunk by chunk, holding back only the unfinished event.
+
+    A client cannot act on an event before its blank line, so holding it adds no delay.
+    """
+
+    def __init__(self) -> None:
+        self._held = b""
+
+    def feed(self, chunk: bytes, *, last: bool = False) -> bytes:
+        parts = _SSE_BOUNDARY.split(self._held + chunk)
+        self._held = b"" if last else parts.pop()
+        return b"".join(part if i % 2 else _redact_sse_event(part) for i, part in enumerate(parts))
+
+
+class RedactErrorResponses:
+    """ASGI middleware: the one place the API's error text is redacted, so no route has to.
+
+    Covers error statuses, JSON error fields of 2xx answers, event-stream events and websocket frames.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "websocket":
+
+            async def redacting_frames(message: Any) -> None:
+                if message["type"] == "websocket.send" and message.get("text"):
+                    message = {**message, "text": redact_frame(message["text"])}
+                elif message["type"] == "websocket.close" and message.get("reason"):
+                    message = {**message, "reason": redact_text(message["reason"])}
+                await send(message)
+
+            await self.app(scope, receive, redacting_frames)
+            return
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        stream = None
+        start = None
+        chunks: list[bytes] = []
+
+        async def redacting_send(message: Any) -> None:
+            nonlocal start, stream
+            if message["type"] == "http.response.start":
+                headers = {k.lower(): v for k, v in message.get("headers", [])}
+                kind = headers.get(b"content-type", b"")
+                if b"event-stream" in kind and b"content-encoding" not in headers:
+                    stream = SSERedactor()
+                    await send(message)
+                elif (
+                    b"content-encoding" in headers
+                    or (message["status"] < 400 and b"json" not in kind)
+                ):
+                    await send(message)
+                else:
+                    start = message
+                return
+            if stream is not None and message["type"] == "http.response.body":
+                more = message.get("more_body", False)
+                body = stream.feed(message.get("body", b""), last=not more)
+                if body or not more:
+                    await send({**message, "body": body})
+                return
+            if start is None or message["type"] != "http.response.body":
+                await send(message)
+                return
+            chunks.append(message.get("body", b""))
+            if message.get("more_body"):
+                return
+            body = b"".join(chunks)
+            cleaned = redact_error_body(start["status"], body)
+            if cleaned is not body:
+                headers = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"]
+                start = {**start, "headers": [*headers, (b"content-length", str(len(cleaned)).encode())]}
+            await send(start)
+            await send({"type": "http.response.body", "body": cleaned})
+
+        await self.app(scope, receive, redacting_send)
 
 
 def redact_tool_result(result: object, *, preserve_format: bool = False) -> str:
