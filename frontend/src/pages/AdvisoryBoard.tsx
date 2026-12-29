@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { api, ApiError, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
+import { api, orderOutcomeUnknown, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { MiniPayoffChart } from "@/components/charts/MiniPayoffChart";
@@ -205,11 +205,9 @@ export function AdvisoryBoard() {
         toast.success((result.message || "Basket order submitted") + mode);
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        toast.error(
-          "No response from the server — the order status is unknown. Check your positions before retrying.",
-          { duration: 10000 },
-        );
+      const unknown = orderOutcomeUnknown(err);
+      if (unknown) {
+        toast.error(unknown, { duration: Infinity, closeButton: true });
       } else {
         toast.error(err instanceof Error ? err.message : "Execution failed");
       }
@@ -316,7 +314,15 @@ export function AdvisoryBoard() {
       >
         {pending ? (
           <div className="text-xs text-muted-foreground">
-            Net EV {fmtInr(pending.candidate.net_ev_inr)} · Max loss {fmtInr(pending.candidate.max_loss_inr)}
+            {/* the orders that will be sent, which may be newer than the card the figures come from */}
+            <ul className="mb-1 font-mono">
+              {pending.orders.map((o, i) => (
+                <li key={i}>
+                  {String(o.action ?? "")} {String(o.quantity ?? "")} {String(o.symbol ?? "")}
+                </li>
+              ))}
+            </ul>
+            Card figures: Net EV {fmtInr(pending.candidate.net_ev_inr)} · Max loss {fmtInr(pending.candidate.max_loss_inr)}
           </div>
         ) : null}
       </ConfirmDialog>

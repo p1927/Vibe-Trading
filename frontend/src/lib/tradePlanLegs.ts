@@ -123,7 +123,7 @@ export function formatLegLine(leg: TradePlanLeg | StrategyLeg): string {
       : "lots" in leg && "lotSize" in leg
         ? leg.lots * leg.lotSize
         : undefined;
-  const parts = [side, qty ? `${qty}×` : null, opt, strike, symbol, price != null ? `@ ₹${price}` : null]
+  const parts = [side, qty ? `${qty}×` : null, opt, strike, symbol, price != null && price > 0 ? `@ ₹${price}` : null] // 0 is "unknown" (a dragged leg)
     .filter(Boolean)
     .join(" ");
   return parts.trim();

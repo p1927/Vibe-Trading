@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { api, ApiError } from "@/lib/api";
+import { api, orderOutcomeUnknown } from "@/lib/api";
 import type { SelectorCandidate, SelectorRankBy, SelectorResponseData } from "@/lib/options";
 import { formatCurrency } from "@/lib/marketConfig";
 import { formatIst } from "@/lib/istTime";
@@ -246,11 +246,9 @@ export function IndiaSelectorPanel({ underlying }: Props) {
         toast.success((result.message || "Basket order submitted") + mode);
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        toast.error(
-          "No response from the server — the order status is unknown. Check your positions before retrying.",
-          { duration: 10000 },
-        );
+      const unknown = orderOutcomeUnknown(err);
+      if (unknown) {
+        toast.error(unknown, { duration: Infinity, closeButton: true });
       } else {
         toast.error(err instanceof Error ? err.message : "Execution failed");
       }

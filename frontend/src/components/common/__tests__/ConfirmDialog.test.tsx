@@ -87,3 +87,12 @@ describe("ConfirmDialog one confirm = one action", () => {
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 });
+
+it("cannot be cancelled while its action is running", async () => {
+  const onCancel = vi.fn();
+  render(<ConfirmDialog open title="t" confirmLabel="Go" cancelLabel="Cancel" onCancel={onCancel} onConfirm={() => new Promise<void>(() => {})} />);
+  await userEvent.click(screen.getByRole("button", { name: "Go" }));
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await userEvent.keyboard("{Escape}");
+  expect(onCancel).not.toHaveBeenCalled();
+});

@@ -12,7 +12,7 @@ import {
 import { toast } from "sonner";
 import {
   api,
-  ApiError,
+  orderOutcomeUnknown,
   type TradePlanLeg,
   type TradePlanRecommended,
   type TradePlanScenario,
@@ -140,6 +140,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [executed, setExecuted] = useState(false);
   const [partlyPlaced, setPartlyPlaced] = useState<string | null>(null);
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
   const [legs, setLegs] = useState<StrategyLeg[]>([]);
   const baselineLegsRef = useRef<TradePlanLeg[]>([]);
   const widgetIdRef = useRef(widget.widget_id);
@@ -152,6 +153,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   // A basket submitted for one plan is not "Submitted" for the next plan this card is given.
   useEffect(() => {
     setExecuted(false);
+    setOutcomeUnknown(false);
     setPartlyPlaced(null);
     setExecuting(false);
     setConfirmOpen(false);
@@ -465,11 +467,12 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       // OpenAlgo and landed. Saying "Execution failed" here would be a lie
       // that could send the trader retrying into a double order; tell them
       // the outcome is unknown and to verify instead of guessing either way.
-      if (err instanceof ApiError && err.status === 0) {
-        toast.error(
-          "No response from the server — the order status is unknown. Check your positions before retrying.",
-          { duration: 10000 },
-        );
+      const unknown = orderOutcomeUnknown(err);
+      if (unknown) {
+        setOutcomeUnknown(true);
+        setPartlyPlaced(unknown);
+        setExecuted(true); // it may be live: Execute stays off
+        toast.error(unknown, { duration: Infinity, closeButton: true });
       } else {
         toast.error(err instanceof Error ? err.message : "Execution failed");
       }
@@ -1116,7 +1119,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
           >
             {executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : executed ? <Check className="h-3.5 w-3.5" /> : null}
-            {partlyPlaced ? "Partly placed" : executed ? "Submitted" : executeLabel}
+            {outcomeUnknown ? "Check order book" : partlyPlaced ? "Partly placed" : executed ? "Submitted" : executeLabel}
           </button>
           ) : isWatcherRevision ? (
             <p className="text-[11px] text-muted-foreground italic">
