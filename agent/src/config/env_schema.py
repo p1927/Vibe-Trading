@@ -79,21 +79,29 @@ ResponsesApiBool = Annotated[bool, BeforeValidator(_parse_responses_api_bool)]
 
 
 
-def _tier_openalgo_host() -> str:
-    """The OpenAlgo base URL of the tier this process runs in, from the Trade stack's port registry.
+def trade_integrations_on_path() -> bool:
+    """Make the co-located Trade repo's `integrations` importable; False outside the Trade repo.
 
-    Runs while the env config is being built, so it must not call `get_env_config` (a re-entrant lock wait):
-    the co-located repo root is found from this file's own path, and an unset OPENALGO_HOST outside the Trade
-    repo fails loud instead of guessing a dev port."""
+    Found from this file's own path, so it is safe while the env config is still being built."""
     import sys
     from pathlib import Path
 
     root = next((p for p in Path(__file__).resolve().parents if (p / "integrations" / "trade_integrations").is_dir()), None)
     if root is None:
-        raise RuntimeError("OPENALGO_HOST is unset and the Trade stack is not co-located: set OPENALGO_HOST")
+        return False
     integrations = str(root / "integrations")
     if integrations not in sys.path:
         sys.path.append(integrations)
+    return True
+
+
+def _tier_openalgo_host() -> str:
+    """The OpenAlgo base URL of the tier this process runs in, from the Trade stack's port registry.
+
+    Runs while the env config is being built, so it must not call `get_env_config` (a re-entrant lock wait).
+    An unset OPENALGO_HOST outside the Trade repo fails loud instead of guessing a dev port."""
+    if not trade_integrations_on_path():
+        raise RuntimeError("OPENALGO_HOST is unset and the Trade stack is not co-located: set OPENALGO_HOST")
     from trade_integrations.stack_ports import openalgo_host
 
     return openalgo_host()

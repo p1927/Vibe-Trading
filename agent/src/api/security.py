@@ -21,34 +21,37 @@ from src.session.models import AuthMethod, Principal
 
 from src.api._compat import host_attr as _host_attr
 from src.config.accessor import get_env_config
+from src.config.env_schema import trade_integrations_on_path
 
 
 # ============================================================================
 # Constants
 # ============================================================================
 
-# Both tiers' UI origins. The release pair (5909 UI / 8909 API, and the 8090 release
-# gateway) must be listed alongside dev's: the frontend resolves an absolute API origin per
-# UI port (`apiBase.ts`, mirroring stack/ports.yaml), so a release UI call is genuinely
-# cross-origin and CORS-gated, where dev's had been allowed since this list was written.
-# Omitting them makes every release-tier API call fail with an opaque browser CORS error
-# rather than anything the server logs.
-_DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
-    "http://localhost:3000",
-    "http://localhost:5173",
-    "http://localhost:5899",
-    "http://localhost:5909",
-    "http://localhost:8000",
-    "http://localhost:8080",
-    "http://localhost:8090",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:5173",
-    "http://127.0.0.1:5899",
-    "http://127.0.0.1:5909",
-    "http://127.0.0.1:8000",
-    "http://127.0.0.1:8080",
-    "http://127.0.0.1:8090",
-)
+def _ui_ports() -> list[int]:
+    """Both tiers' UI ports (Vibe UI and UI gateway) from the Trade port registry.
+
+    The frontend resolves an absolute API origin per UI port (`apiBase.ts`), so these calls are
+    cross-origin and CORS-gated: a port missing here fails every API call with a browser error the
+    server never logs. Both tiers are listed, as the release UI must reach the release API.
+    """
+    if not trade_integrations_on_path():
+        return [5899]  # standalone checkout: the Vite UI's own port
+    from trade_integrations.stack_ports import load_ports_registry
+
+    return sorted({
+        load_ports_registry(profile=profile)["services"][service]["host_port"]
+        for profile in ("dev", "release")
+        for service in ("vibe_frontend", "ui_gateway")
+    })
+
+
+def _default_cors_origins() -> tuple[str, ...]:
+    ports = sorted({3000, 5173, 8000, *_ui_ports()})
+    return tuple(f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in ports)
+
+
+_DEFAULT_CORS_ORIGINS: tuple[str, ...] = _default_cors_origins()
 
 _DEFAULT_LOOPBACK_HOSTS = frozenset({
     "localhost",
