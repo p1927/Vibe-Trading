@@ -251,7 +251,7 @@ export function PredictionScheduledJobsPanel() {
                       failed || staleRunning ? "text-red-600 dark:text-red-400" : "text-muted-foreground",
                     )}
                   >
-                    {job.schedule} · next {fmtNextRun(job.next_run_at)} · {statusLabel}
+                    {job.schedule} · {paused ? "no next run" : `next ${fmtNextRun(job.next_run_at)}`} · {statusLabel}
                     {paused ? (job.auto_paused_reason ? " — auto-paused (restart)" : " — paused") : ""}
                     {failed ? " — click Run now to retry" : ""}
                     {staleRunning ? " — stuck RUNNING; reload API or wait for stale recovery" : ""}
