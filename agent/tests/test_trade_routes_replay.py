@@ -196,3 +196,27 @@ def test_ledger_misses_route_passes_the_reader_payload_and_clamps_limit() -> Non
     assert res.status_code == 200 and res.json()["status"] == "empty" and seen == [1000]
     with patch("trade_integrations.dataflows.prediction_ledger_bridge.read_ledger_misses", side_effect=OSError("x")):
         assert _client().get("/trade/index-prediction/ledger-misses").status_code == 502
+
+
+def test_a_company_event_outcome_is_that_companys_move_not_the_index() -> None:
+    """A constituent row is measured on its own symbol; a macro row stays on the requested index."""
+    rows = [
+        {"date": "2024-04-15", "event_type": "corporate", "label": "RELIANCE results", "symbol": "RELIANCE",
+         "category": "constituent"},
+        {"date": "2024-04-16", "event_type": "rbi", "label": "RBI policy", "category": "macro"},
+    ]
+    seen: list[tuple] = []
+
+    def fake_outcome(event_date, **kwargs):
+        seen.append((event_date, kwargs.get("symbol"), kwargs.get("category")))
+        return None
+
+    with patch(
+        "trade_integrations.dataflows.index_research.snapshots.list_historical_upcoming_events", return_value=rows
+    ), patch(
+        "trade_integrations.dataflows.index_research.event_outcomes.compute_event_market_outcome",
+        side_effect=fake_outcome,
+    ):
+        assert _client().get("/trade/index-prediction/upcoming-events/history").status_code == 200
+
+    assert seen == [("2024-04-15", "RELIANCE", "constituent"), ("2024-04-16", "NIFTY", "macro")]

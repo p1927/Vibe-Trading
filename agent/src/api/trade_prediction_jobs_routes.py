@@ -166,7 +166,9 @@ def get_index_prediction_upcoming_events_history(
             outcome = None
             event_date = row.get("date")
             if event_date and event_date < today:
-                result = compute_event_market_outcome(event_date, symbol=key)
+                category = row.get("category")
+                symbol = row.get("symbol") if category == "constituent" else key  # a company event is its own move
+                result = compute_event_market_outcome(event_date, symbol=symbol or key, category=category if symbol else None)
                 if result:
                     outcome = IndexUpcomingEventOutcome(**result)
             filtered = {k: v for k, v in row.items() if k in _HISTORICAL_UPCOMING_EVENT_FIELDS}
