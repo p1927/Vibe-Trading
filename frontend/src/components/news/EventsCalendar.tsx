@@ -302,7 +302,7 @@ export function EventsCalendar({
           ))
         ) : (
           <p className="rounded-lg border border-dashed bg-muted/20 px-4 py-6 text-center text-[12px] text-muted-foreground">
-            {loading ? "Loading events…" : "No events for this date."}
+            {loading ? "Loading events…" : error ? "Events could not be loaded." : "No events for this date."}
           </p>
         )}
       </div>

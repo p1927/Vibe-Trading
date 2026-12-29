@@ -74,7 +74,7 @@ function noForecast(predicted?: {
   nifty_points?: number | null;
   forecast_available?: boolean;
 } | null): boolean {
-  if (!predicted) return false;
+  if (!predicted || Object.keys(predicted).length === 0) return false;
   if (predicted.forecast_available === false) return true;
   return predicted.return_pct == null && predicted.nifty_points == null;
 }
@@ -602,7 +602,9 @@ export function NewsImpactPanel({
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   <div className="rounded-lg bg-muted/40 px-3 py-2">
                     <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Model predicted</p>
-                    {noForecast(predicted) ? (
+                    {!predicted || Object.keys(predicted).length === 0 ? (
+                      <p className="text-[14px] font-semibold text-muted-foreground">Pending</p>
+                    ) : noForecast(predicted) ? (
                       // Decision 14 of 2026-09-06-news-impact-constant: when the engine has
                       // no calibrated number for this story's bucket it emits an explicit
                       // null forecast with a reason instead of inventing one. Rendering that

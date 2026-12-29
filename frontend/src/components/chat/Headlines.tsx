@@ -59,9 +59,10 @@ function Channel({ symbol, hidden = false, reader, selected, initial }: {
     const date = new Date(article.published ?? "");
     if (!Number.isFinite(date.getTime())) return <span>—</span>;
     const sameDay = istTodayIso(date) === today;
-    return <time dateTime={date.toISOString()} title={date.toLocaleString(i18n.language)}
+    return <time dateTime={date.toISOString()} title={date.toLocaleString(i18n.language, { timeZone: "Asia/Kolkata" })}
       className="shrink-0 text-xs tabular-nums text-muted-foreground">
       {date.toLocaleString(i18n.language, {
+        timeZone: "Asia/Kolkata",
         ...(!sameDay || full ? { month: "numeric", day: "numeric" } : {}),
         ...(sameDay || full || reader ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
       })}
