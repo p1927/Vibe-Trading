@@ -21,7 +21,7 @@ import pandas as pd
 # number (Schwab/IBKR "$1,234.56", JP/CN "¥1000"). Commas are already stripped;
 # without stripping these tokens float() fails and we silently store 0.0.
 _CURRENCY_TOKEN_RE = re.compile(
-    r"(?i)(?<![A-Za-z])(?:USDT|USDC|USD|EUR|GBP|JPY|CNY|HKD)(?![A-Za-z])|[$€£¥￥]"
+    r"(?i)(?<![A-Za-z])(?:USDT|USDC|USD|EUR|GBP|JPY|CNY|HKD|INR|Rs\.?)(?![A-Za-z])|[$€£¥￥₹]"
 )
 
 FormatName = str  # "tonghuashun" | "eastmoney" | "futu" | "generic" | "unknown"
@@ -467,7 +467,9 @@ def parse_generic(df: pd.DataFrame) -> list[TradeRecord]:
     for _, row in df.iterrows():
         if sym_col and _is_empty_code(row.get(sym_col)):
             continue
-        if dt_col:
+        if dt_col and date_col and str(dt_col).strip().lower() == "time":
+            dt = _date_and_time_cell(row.get(date_col, ""), row.get(dt_col, ""))
+        elif dt_col:
             raw_dt = row.get(dt_col, "")
             dt = _generic_datetime_cell(raw_dt)
         elif date_col:
@@ -520,6 +522,19 @@ def _generic_datetime_cell(val: Any) -> str:
     if pd.notna(ts):
         return ts.strftime("%Y-%m-%d %H:%M:%S")
     return text
+
+
+def _date_and_time_cell(date_val: Any, time_val: Any) -> str:
+    """Join separate date and time columns; a ``time`` cell that carries its own date stands alone."""
+    time_text = "" if time_val is None or (isinstance(time_val, float) and pd.isna(time_val)) else str(time_val).strip()
+    day = _generic_datetime_cell(date_val)
+    if not time_text or not day:
+        return _generic_datetime_cell(time_val) or day
+    if "-" in time_text or "/" in time_text:
+        return _generic_datetime_cell(time_val)
+    if pd.api.types.is_number(time_val) and 0 <= float(time_val) < 1:  # Excel: a fraction of a day
+        time_text = str(pd.to_timedelta(float(time_val), unit="D").round("s")).split()[-1]
+    return _generic_datetime_cell(f"{day[:10]} {time_text}")
 
 
 def _infer_market_from_symbol(symbol: str) -> str:
