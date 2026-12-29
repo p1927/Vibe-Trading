@@ -41,10 +41,13 @@ def _live_context_from_report(report: Any) -> dict[str, Any]:
 
 def _count_verified_headlines_since(ticker: str, since: datetime) -> int:
     """Canonical verified hub stories ingested or published since analysis as_of."""
-    from trade_integrations.dataflows.news_hub_bridge import now_instant, query_verified_news
+    from trade_integrations.dataflows.news_hub_bridge import query_verified_news
+    from trade_integrations.dataflows.news_hub_bridge.replay_gate import resolve_current_as_of
+    from trade_integrations.market_registry import market_for_ticker
 
     since_day = since.astimezone(timezone.utc).strftime("%Y-%m-%d")
-    records = query_verified_news(as_of=now_instant(), ticker=ticker, since=since_day, limit=200)
+    as_of = resolve_current_as_of(market_for_ticker(ticker)).isoformat()
+    records = query_verified_news(as_of=as_of, ticker=ticker, since=since_day, limit=200)
     if not records:
         return 0
 
