@@ -302,3 +302,34 @@ def test_redact_text_covers_vendor_and_broker_key_spellings(raw: str) -> None:
     once = redact_text(raw)
     assert "FAKEsentinel" not in once
     assert redact_text(once) == once
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["bearer bonds rose today", "The bearer of bad news.", "Bearer authentication failed"],
+)
+def test_redact_text_leaves_prose_after_bearer(text: str) -> None:
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bearer FAKEsentinel0secret",
+        "bearer SENTINEL",
+        "Bearer token FAKEsentinel0secret",
+        "Authorization: Bearer USER1234 FAKEsentinel0secret",
+        "password=abc&FAKEsentinel",
+        "https://h/q?password=abc&FAKEsentinel",
+        "https://h/q?api_key=x&totp=FAKEsentinel&api_token=FAKEsentinel",
+    ],
+)
+def test_redact_text_still_masks_credentials(text: str) -> None:
+    out = redact_text(text)
+    assert "FAKEsentinel" not in out and "SENTINEL" not in out
+
+
+def test_redact_text_keeps_the_rest_of_a_query_string() -> None:
+    out = redact_text("GET /q?apikey=FAKEsentinel&symbol=NIFTY&pad_token=0")
+    assert out == "GET /q?apikey=[redacted]&symbol=NIFTY&pad_token=0"
+    assert redact_text(out) == out

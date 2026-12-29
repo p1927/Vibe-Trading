@@ -497,7 +497,46 @@ _TEXT_KV_PATTERN = re.compile(
 #: Applied before :data:`_TEXT_KV_PATTERN`; the value class excludes ``[`` so a
 #: second pass cannot match ``Bearer [redacted]``.
 _TEXT_BEARER_PATTERN = re.compile(
-    r"\b(?P<scheme>bearer)\s+(?P<value>[A-Za-z0-9._~+/-]+=*)",
+    r"(?P<label>\bauthorization[\"']?\s*[:=]\s*[\"']?)?"
+    r"\b(?P<scheme>bearer)\s+(?P<run>[A-Za-z0-9._~+/=-]+(?:[: \t][A-Za-z0-9._~+/=-]+){0,2})",
+    re.IGNORECASE,
+)
+
+
+def _looks_secret(word: str, first: bool) -> bool:
+    """Whether a word after "bearer" is a credential rather than prose."""
+    word = word.rstrip(".")
+    if len(word) >= 16:
+        return True
+    if first:  # anything but an ordinary word: digits, ALLCAPS, mIxEd, punctuation inside
+        return bool(word) and not re.fullmatch(r"[A-Za-z][a-z]*(?:['-][A-Za-z][a-z]*)*", word)
+    mixed = re.search(r"[a-z]", word) and re.search(r".[A-Z]", word)
+    return len(word) >= 6 and bool(re.search(r"\d", word) or mixed)
+
+
+def _sub_bearer(match: re.Match[str]) -> str:
+    """After an Authorization label the next word is always a credential; in prose
+    ("bearer bonds rose") only a credential-shaped one is. Up to two further
+    credential-shaped words go with it (``Bearer <user_id> <session_id>``).
+    ponytail: an unlabelled all-lowercase token under 16 letters is read as prose."""
+    run = match["run"]
+    words = list(re.finditer(r"[^: \t]+", run))
+    ends = [w.end() for i, w in enumerate(words) if _looks_secret(w[0], i == 0)]
+    if match["label"]:
+        ends.append(words[0].end())
+    if not ends:
+        return match[0]
+    return f"{match['label'] or ''}{match['scheme']} {_REDACTED}{run[max(ends):]}"
+
+#: A credential in a URL query ends where the next ``&name=`` starts, so the other
+#: parameters stay readable. Names are matched whole (``pad_token`` stays); the
+#: short ones were only ever masked because the key pattern below took the rest of
+#: the query with it.
+_TEXT_QUERY_PATTERN = re.compile(
+    r"(?P<head>[?&](?:" + _TEXT_CREDENTIAL_KEYS
+    + r"|api[_-]?token|request[_-]?token|auth[_-]?code|totp|otp|m?pin|pwd|checksum"
+    r"|signature|sig|jwt|jkey|key|sid|session[_-]?id|hash)=)"
+    r"(?!\[redacted\])(?:(?!&[\w.\-\[\]%]*=)[^\s,;{}\[\]()\"'])+",
     re.IGNORECASE,
 )
 
@@ -659,9 +698,10 @@ def redact_text(text: object) -> str:
         r"\g<quote>\g<head>\g<sp>" + _REDACTED + r"\g<quote>", s,
     )
     s = _TEXT_COOKIE_HEADER_PATTERN.sub(r"\g<head>\g<sp>" + _REDACTED, s)
-    s = _TEXT_BEARER_PATTERN.sub(r"\g<scheme> " + _REDACTED, s)
+    s = _TEXT_BEARER_PATTERN.sub(_sub_bearer, s)
     s = _TEXT_AUTH_SCHEME_PATTERN.sub(r"\g<head>\g<scheme> " + _REDACTED, s)
     s = _TEXT_URL_USERINFO_PATTERN.sub(_REDACTED + "@", s)
+    s = _TEXT_QUERY_PATTERN.sub(r"\g<head>" + _REDACTED, s)
     s = _TEXT_KV_PATTERN.sub(_sub_credential_pair, s)
     s = _TEXT_URL_PARAM_PATTERN.sub(r"\g<head>" + _REDACTED, s)
     s = _TEXT_WEBHOOK_URL_PATTERN.sub(r"\g<head>" + _REDACTED, s)
