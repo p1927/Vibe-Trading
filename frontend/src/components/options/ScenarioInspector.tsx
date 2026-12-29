@@ -16,7 +16,8 @@ export function ScenarioInspector({ grid }: { grid: ScenarioGrid }) {
   const col = index(spot, price), row = index(iv, vol);
   const number = (value?: number, style: "decimal" | "percent" = "decimal") =>
     value != null && Number.isFinite(value)
-      ? value.toLocaleString(i18n.language, { style, maximumSignificantDigits: 10 }) : "—";
+      ? value.toLocaleString(i18n.language, style === "percent"
+        ? { style, maximumSignificantDigits: 10 } : { maximumFractionDigits: 2 }) : "—";
   return <div className="grid gap-3 rounded-lg bg-muted/40 p-3 text-sm tabular-nums sm:grid-cols-2">
     {[
       { axis: spot, pos: col, set: setPrice, name: t("options.scenario.spotAxis"), text: number(spot[col]) },

@@ -61,5 +61,8 @@ export function formatCurrency(
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "–";
   const { locale, currencySymbol } = MARKETS[market];
-  return `${currencySymbol}${value.toLocaleString(locale, opts)}`;
+  const digits = Math.abs(value).toLocaleString(locale, opts);
+  // the sign leads the symbol, and a value that rounds to zero carries none
+  const sign = value < 0 && /[1-9]/.test(digits) ? "-" : "";
+  return `${sign}${currencySymbol}${digits}`;
 }
