@@ -499,7 +499,7 @@ class TestRelayOptIn:
 
     (An equivalent "openrouter" case previously lived here — removed 2026-09-05:
     Trade policy now disables OpenRouter as an LLM provider entirely, see
-    src/providers/openrouter_gate.py. Requesty shares the identical
+    src/providers/provider_gate.py. Requesty shares the identical
     capability shape, so it alone still covers this relay-opt-in behavior.)
     """
 

@@ -945,7 +945,7 @@ class TestReasoningEffortPassthrough:
     def test_effort_medium_forwarded_as_extra_body(self) -> None:
         # Uses "requesty" rather than "openrouter" as the test vehicle — Trade
         # policy (2026-09-05) disables OpenRouter as an LLM provider entirely
-        # (see openrouter_gate.py); "requesty" shares the identical
+        # (see provider_gate.py); "requesty" shares the identical
         # openrouter_reasoning_body capability shape in capabilities.py, so
         # this still exercises the same extra_body.reasoning passthrough path.
         captured = self._capture(

@@ -161,7 +161,7 @@ def test_build_rejects_non_ascii_openrouter_api_key_before_transport() -> None:
 
     Uses "requesty" rather than "openrouter" as the test vehicle — Trade
     policy (2026-09-05) disables OpenRouter as an LLM provider entirely (see
-    src/providers/openrouter_gate.py); "requesty" shares the identical
+    src/providers/provider_gate.py); "requesty" shares the identical
     OpenAI-compatible-relay capability shape, so this still exercises the
     same credential-validation path via build_llm().
     """
