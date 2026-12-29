@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from fastapi import Depends
+from fastapi import Depends, Query
 from pydantic import BaseModel
 from src.api.helpers import redacted_error_detail
 from src.api.security import require_local_or_auth
@@ -628,9 +628,10 @@ def hub_replay_day_overview(
 def hub_constituents_panel(
     start: str | None = None,
     end: str | None = None,
-    limit: int = 1000,
+    limit: int = Query(1000, ge=1),
     _auth: None = Depends(require_local_or_auth),
 ) -> HubConstituentsPanelResponse:
+    """The newest `limit` rows of the `[start, end]` window, oldest first."""
     # Constituents live under stock_history.api, reached through the stock_simulator facade
     # (StockSimulatorClient) rather than StockHistory() directly — see
     # .claude/backlog/items/2026-08-23-india-dedicated-methods-retirement.md, Tier 4.
@@ -638,7 +639,7 @@ def hub_constituents_panel(
 
     try:
         resp = StockSimulatorClient().get_constituents_history(start=start, end=end)
-        rows = resp["data"][:limit]
+        rows = resp["data"][-limit:]
         return HubConstituentsPanelResponse(status="ok", rows=rows)
     except StockSimulatorClientError as exc:
         logger.exception("hub constituents panel failed")

@@ -72,7 +72,7 @@ def test_hub_constituents_panel_respects_limit() -> None:
         res = _client().get("/trade/hub/constituents/panel", params={"limit": 2})
 
     assert res.status_code == 200
-    assert len(res.json()["rows"]) == 2
+    assert res.json()["rows"] == rows[-2:]  # the newest rows, not the oldest of the whole history
 
 
 def test_hub_constituents_panel_degrades_to_error_status_on_client_failure() -> None:
