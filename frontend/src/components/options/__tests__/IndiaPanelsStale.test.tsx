@@ -55,6 +55,20 @@ describe("IndiaSelectorPanel", () => {
   });
 });
 
+describe("IndiaSelectorPanel uncapped sides", () => {
+  it("names an unlimited side instead of printing the chart window's edge figure", async () => {
+    vi.spyOn(api, "getIndiaOptionsSelector").mockResolvedValue({
+      ...selectorData("NIFTY", "Long call"),
+      candidates: [{ ...candidate("Long call"), meets_target: false, unlimited_profit: true, unlimited_loss: true }],
+    } as never);
+    render(<IndiaSelectorPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    await screen.findByText("Long call");
+    expect(screen.getAllByText("Unlimited")).toHaveLength(2);
+    expect(screen.getByText("Target needs a bigger move")).toBeInTheDocument();
+  });
+});
+
 describe("IndiaPopOverlayPanel", () => {
   it("clears the previous result while the next load runs", async () => {
     const second = deferred<never>();

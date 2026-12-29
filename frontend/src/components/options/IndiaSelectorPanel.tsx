@@ -73,20 +73,26 @@ function CandidateCard({
         >
           {candidate.meets_target
             ? t("options.india.selector.meetsTarget", { defaultValue: "Meets target" })
-            : t("options.india.selector.belowTarget", { defaultValue: "Below target" })}
+            : candidate.unlimited_profit
+              ? t("options.india.selector.needsBiggerMove", { defaultValue: "Target needs a bigger move" })
+              : t("options.india.selector.belowTarget", { defaultValue: "Below target" })}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground sm:grid-cols-3">
         <div>
           {t("options.metrics.maxProfit")}{" "}
           <span className="font-medium text-foreground">
-            {formatCurrency("india_equity", candidate.max_profit)}
+            {candidate.unlimited_profit
+              ? t("options.india.selector.unlimited", { defaultValue: "Unlimited" })
+              : formatCurrency("india_equity", candidate.max_profit)}
           </span>
         </div>
         <div>
           {t("options.metrics.maxLoss")}{" "}
           <span className="font-medium text-foreground">
-            {formatCurrency("india_equity", candidate.max_loss)}
+            {candidate.unlimited_loss
+              ? t("options.india.selector.unlimited", { defaultValue: "Unlimited" })
+              : formatCurrency("india_equity", candidate.max_loss)}
           </span>
         </div>
         <div>
@@ -383,7 +389,11 @@ export function IndiaSelectorPanel({ underlying }: Props) {
                 count: pending.orders.length,
                 ticker: pending.ticker,
                 strategy: pending.candidate.name,
-              })} ${orderModeNotice(execMode)}`
+              })}${
+                pending.candidate.unlimited_loss
+                  ? ` ${t("options.india.selector.unlimitedLossWarning", { defaultValue: "Its loss is unlimited." })}`
+                  : ""
+              } ${orderModeNotice(execMode)}`
             : undefined
         }
         confirmLabel={

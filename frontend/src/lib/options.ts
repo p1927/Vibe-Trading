@@ -239,6 +239,9 @@ export interface SelectorCandidate {
   risk_reward_ratio: number | null;
   pop_per_risk: number | null;
   meets_target: boolean;
+  /** An uncapped side: the matching max figure is only the chart window's edge. */
+  unlimited_loss?: boolean;
+  unlimited_profit?: boolean;
   event_risks: SelectorEventRisk[];
   rationale?: string | null;
 }
