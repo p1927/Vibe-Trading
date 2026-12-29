@@ -5806,6 +5806,8 @@ export interface HubNewsPipelineStatus {
   relevance_gate_enabled?: boolean;
   distilled_event_count?: number;
   worker_last?: Record<string, unknown>;
+  /** Tickers whose last drains deferred every ref: the model is down. */
+  drain_stalled?: string[];
   market_context?: Record<string, unknown>;
   migration?: { needed?: boolean; state?: Record<string, unknown> };
   factor_registry_gaps?: {
@@ -7238,6 +7240,9 @@ export interface HubStatusPayload {
       created?: number;
       updated?: number;
       finished_at?: string;
+      deferred?: number;
+      error?: string;
+      defer_error?: string;
     };
   };
   news_inventory?: {

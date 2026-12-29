@@ -1491,6 +1491,20 @@ export function Hub() {
                 {(staging.worker_last.errors ?? 0) > 0 ? t("hub.workerErrors", { n: staging.worker_last.errors }) : ""}
               </p>
             ) : null}
+            {hub.news_pipeline?.drain_stalled?.length ? (
+              <p role="alert" className="text-[11px] font-medium text-destructive">
+                {t("hub.drainStalled", {
+                  tickers: hub.news_pipeline.drain_stalled.join(", "),
+                  deferred: staging?.worker_last?.deferred ?? "—",
+                  at: staging?.worker_last?.finished_at ? formatIst(staging.worker_last.finished_at) : "—",
+                })}
+                {staging?.worker_last?.defer_error ?? staging?.worker_last?.error ? (
+                  <span className="block break-words font-normal">
+                    {staging.worker_last.defer_error ?? staging.worker_last.error}
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
           </div>
           {(staging?.by_ticker?.length ?? 0) > 0 ? (
             <ul className="mt-3 space-y-1 text-[11px]">
