@@ -156,7 +156,7 @@ def get_index_prediction_backtest(
                 lambda: run_and_save_backtest(**backtest_kwargs),
             )
         else:
-            report = load_backtest_report(key)
+            report = load_backtest_report(key, horizon_days)
             if report is None:
                 flight_key = (
                     f"backtest:{key}:{days}:{horizon_days}:{include_bottom_up}:cold"
