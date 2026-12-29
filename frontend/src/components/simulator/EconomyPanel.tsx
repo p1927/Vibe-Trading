@@ -64,6 +64,27 @@ function periodSortKey(period: string): number {
   return Number.isFinite(year) ? year * 100 + month : 0;
 }
 
+// The server stamps `period_status` on every row that is not history ("projected"/"partial": an
+// IMF forecast year, or the year still running). An unstamped row is a realised value.
+function isForecast(row: EconomyFactorRow): boolean {
+  return !!row.period_status && row.period_status !== "actual";
+}
+
+const FORECAST_SUFFIX = "_forecast";
+
+// Splits one line into a solid history key and a dashed forecast key, the forecast one starting at
+// the last realised point so the two read as one line.
+function joinForecast(points: Record<string, string | number | null>[], key: string) {
+  const fc = key + FORECAST_SUFFIX;
+  const first = points.findIndex((p) => p[fc] != null);
+  for (let i = first - 1; i >= 0; i--) {
+    if (points[i][key] != null) {
+      points[i][fc] = points[i][key];
+      break;
+    }
+  }
+}
+
 type ViewMode = "cross-market" | "per-market";
 
 /** Cross-market comparison view for `FactorCategory.ECONOMY` — GDP growth, fiscal balance,
@@ -148,14 +169,19 @@ export function EconomyPanel() {
       }
     }
     const sortedPeriods = [...periods].sort((a, b) => periodSortKey(a) - periodSortKey(b));
-    return sortedPeriods.map((period) => {
+    const points = sortedPeriods.map((period) => {
       const point: Record<string, string | number | null> = { period };
       for (const market of MARKETS) {
         const row = (byMarket[market]?.rows ?? []).find((r) => periodOf(r) === period);
-        point[market] = row ? parseValue(row.value) : null;
+        const value = row ? parseValue(row.value) : null;
+        const forecast = !!row && isForecast(row);
+        point[market] = forecast ? null : value;
+        point[market + FORECAST_SUFFIX] = forecast ? value : null;
       }
       return point;
     });
+    for (const market of MARKETS) joinForecast(points, market);
+    return points;
   }, [byMarket]);
 
   const activeFactor = FACTORS.find((f) => f.key === factor) ?? FACTORS[0];
@@ -171,14 +197,14 @@ export function EconomyPanel() {
             <code className="rounded bg-muted px-1 py-0.5">FactorCategory.ECONOMY</code> series —
             IMF/World Bank annual data or FRED monthly data, mixed cadence per market. A market
             with no confirmed source for the selected factor shows "Not sourced" instead of a
-            blank line.
+            blank line. Dashed segments are forecasts or the period still running.
           </>
         ) : (
           <>
             All {" "}
             <code className="rounded bg-muted px-1 py-0.5">FactorCategory.ECONOMY</code> series for
             one market. Each factor has its own unit, so each gets its own chart rather than a
-            shared axis.
+            shared axis. Dashed segments are forecasts or the period still running.
           </>
         )}
       </p>
@@ -242,9 +268,14 @@ export function EconomyPanel() {
           {FACTORS.map((f) => {
             const state = byFactor[f.key] ?? EMPTY_STATE;
             const rows = [...state.rows].sort((a, b) => periodSortKey(periodOf(a)) - periodSortKey(periodOf(b)));
-            const data = rows
+            const data: Record<string, string | number | null>[] = rows
               .filter((r) => parseValue(r.value) != null)
-              .map((r) => ({ period: periodOf(r), value: parseValue(r.value) }));
+              .map((r) => ({
+                period: periodOf(r),
+                value: isForecast(r) ? null : parseValue(r.value),
+                ["value" + FORECAST_SUFFIX]: isForecast(r) ? parseValue(r.value) : null,
+              }));
+            joinForecast(data, "value");
             return (
               <div key={f.key} className="rounded-lg border bg-background/60 p-2">
                 <p className="text-xs font-semibold">{f.label}</p>
@@ -280,6 +311,16 @@ export function EconomyPanel() {
                           dot={false}
                           isAnimationActive={false}
                         />
+                        <Line
+                          type="monotone"
+                          dataKey={"value" + FORECAST_SUFFIX}
+                          name="forecast"
+                          stroke={MARKET_COLOR[detailMarket] ?? "#2563eb"}
+                          strokeWidth={1.75}
+                          strokeDasharray="4 3"
+                          dot={false}
+                          isAnimationActive={false}
+                        />
                       </LineChart>
                     </ResponsiveContainer>
                   ) : (
@@ -305,7 +346,12 @@ export function EconomyPanel() {
               <YAxis tick={{ fontSize: 10 }} width={48} />
               <Tooltip
                 contentStyle={{ fontSize: 11 }}
-                formatter={(value, name) => [value ?? "—", COUNTRY_LABELS[String(name)] ?? String(name)]}
+                formatter={(value, name) => {
+                  const key = String(name);
+                  const market = key.replace(FORECAST_SUFFIX, "");
+                  const label = COUNTRY_LABELS[market] ?? market;
+                  return [value ?? "—", key === market ? label : `${label} (forecast)`];
+                }}
               />
               <Legend
                 formatter={(value: string) => COUNTRY_LABELS[value] ?? value}
@@ -323,6 +369,20 @@ export function EconomyPanel() {
                   isAnimationActive={false}
                 />
               ))}
+              {MARKETS.map((market) => (
+                <Line
+                  key={market + FORECAST_SUFFIX}
+                  type="monotone"
+                  dataKey={market + FORECAST_SUFFIX}
+                  stroke={MARKET_COLOR[market]}
+                  strokeWidth={1.75}
+                  strokeDasharray="4 3"
+                  legendType="none"
+                  dot={false}
+                  connectNulls={false}
+                  isAnimationActive={false}
+                />
+              ))}
             </LineChart>
           </ResponsiveContainer>
         ) : (
@@ -335,9 +395,11 @@ export function EconomyPanel() {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="economy-market-status">
         {MARKETS.map((market) => {
           const state = byMarket[market] ?? EMPTY_STATE;
-          const latest = [...state.rows]
+          // The headline number is the newest realised one; a forecast shows only if that is all there is.
+          const newestFirst = [...state.rows]
             .filter((r) => parseValue(r.value) != null)
-            .sort((a, b) => periodSortKey(periodOf(b)) - periodSortKey(periodOf(a)))[0];
+            .sort((a, b) => periodSortKey(periodOf(b)) - periodSortKey(periodOf(a)));
+          const latest = newestFirst.find((r) => !isForecast(r)) ?? newestFirst[0];
           return (
             <div key={market} className="rounded-lg border bg-card p-2.5">
               <p className="text-xs font-semibold">{COUNTRY_LABELS[market] ?? market}</p>
@@ -352,7 +414,10 @@ export function EconomyPanel() {
               ) : latest ? (
                 <p className="mt-1 text-sm tabular-nums">
                   {parseValue(latest.value)?.toLocaleString("en-US", { maximumFractionDigits: 2 })}
-                  <span className="ml-1 text-[11px] font-normal text-muted-foreground">@ {periodOf(latest)}</span>
+                  <span className="ml-1 text-[11px] font-normal text-muted-foreground">
+                    @ {periodOf(latest)}
+                    {isForecast(latest) ? " (forecast)" : ""}
+                  </span>
                 </p>
               ) : (
                 <p className="mt-1 text-[11px] text-muted-foreground">No data points.</p>

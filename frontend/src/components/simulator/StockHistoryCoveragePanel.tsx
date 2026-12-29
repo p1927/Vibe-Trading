@@ -55,7 +55,6 @@ import {
 } from "@/lib/api";
 import { LiveLogTail } from "@/components/scheduler/LiveLogTail";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const YEAR_WEEKS = 52;
 
 function mondayOf(d: Date): Date {
@@ -69,8 +68,11 @@ function mondayOf(d: Date): Date {
 
 const isoDate = localIsoDate;
 
+/** Calendar days, not 24 h steps: across a DST change those repeat or skip a date. */
 function addDays(d: Date, n: number): Date {
-  return new Date(d.getTime() + n * DAY_MS);
+  const out = new Date(d);
+  out.setDate(out.getDate() + n);
+  return out;
 }
 
 function parseIsoDate(iso: string): Date {
