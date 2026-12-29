@@ -419,10 +419,9 @@ def get_quote(
     }
 
 
-#: Periods Dhan can serve without silently remapping to a different bar size.
-#: ``intraday_daily_candle_data`` returns ONE-minute candles only, so 5m/15m/30m are not served
-#: (aggregating them here would be a second bar builder, D306; request 1m and aggregate upstream).
-_SUPPORTED_PERIODS = frozenset({"1m", "1d", "1D"})
+#: Periods Dhan can serve without silently remapping to a different bar size: ``intraday_minute_data``
+#: takes the minute interval (1, 5, 15, 25, 60). There is no 30, so ``30m`` is refused.
+_SUPPORTED_PERIODS = frozenset({"1m", "5m", "15m", "1d", "1D"})
 
 
 def _directory_location(location: str, segment: str) -> bool:
@@ -569,7 +568,7 @@ def get_historical_bars(
 ) -> dict[str, Any]:
     """Fetch historical OHLCV bars.
 
-    ``period`` tokens: ``1m`` → intraday (one-minute) candles.
+    ``period`` tokens: ``1m``, ``5m``, ``15m`` → intraday candles.
     ``1d`` / ``1D`` → daily candles. Dhan's intraday data is limited to last 5
     trading days; daily goes back much further. Unsupported periods (including
     ``1H`` / ``4H``) fail closed instead of silently substituting daily bars.
@@ -588,7 +587,7 @@ def get_historical_bars(
             ),
             "symbol": symbol,
         }
-    intraday = token == "1m"
+    intraday = token.endswith("m")
 
     from datetime import datetime, timedelta
     from zoneinfo import ZoneInfo

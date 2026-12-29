@@ -19,12 +19,12 @@ pin a ``trade release update`` rollback lands on. The distinction lives in ``las
 from __future__ import annotations
 
 import json
-import os
 
 from typing import Any
 
 from src.tools.redaction import redact_payload
 from src.scheduled_research.models import ScheduledResearchJob
+from src.config.accessor import get_env_value
 
 #: The kind a recovered (never-completed) run is recorded under. See the module docstring.
 RECOVERED_FAILURE_KIND = "dispatch"
@@ -49,7 +49,7 @@ class JobRunHadErrorsError(RuntimeError):
 
 #: Largest ``last_result_summary`` persisted per run (bytes of JSON). It is served whole in every
 #: ``/scheduled-runs`` list call, so one handler's 995 KB step result made the list unreadable.
-RESULT_SUMMARY_MAX_BYTES = int(os.environ.get("SCHEDULED_RESEARCH_RESULT_SUMMARY_MAX_BYTES", "49152"))
+RESULT_SUMMARY_MAX_BYTES = int(get_env_value("SCHEDULED_RESEARCH_RESULT_SUMMARY_MAX_BYTES", "49152"))
 
 
 def cap_result_summary(summary: dict[str, Any], max_bytes: int | None = None) -> dict[str, Any]:
@@ -77,7 +77,7 @@ def _json_size(value: Any) -> int:
 
 
 #: What says why a part failed or declined: never cut away with the bulk around it.
-_WHY_KEYS = ("error", "errors", "reason", "refused")
+_WHY_KEYS = ("error", "errors", "reason", "message", "refused")
 
 
 def _bounded(value: Any, depth: int = 0) -> Any:
@@ -182,6 +182,8 @@ def run_error_detail(summary: Any) -> str:
         errors = node.get("errors")
         if not text and isinstance(errors, list) and errors:
             text = "; ".join(str(e)[:200] for e in errors[:2])
+        if not text and failed:  # calibration and backtest steps say why under "message"
+            text = node.get("message")
         if text:
             parts.append(f"{path}: {text}" if path else str(text))
         for key, child in node.items():

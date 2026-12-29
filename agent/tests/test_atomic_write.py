@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from src.core import atomic_write as aw
+from tests.module_os_helpers import patch_module_os
 from src.core.atomic_write import (
     SECRET_WRITE,
     NonFiniteJSONError,
@@ -79,7 +80,7 @@ def test_failed_replace_keeps_the_old_file_and_no_temp(tmp_path: Path, monkeypat
     def boom(*_a, **_k):
         raise OSError("disk")
 
-    monkeypatch.setattr(aw.os, "replace", boom)
+    patch_module_os(monkeypatch, aw, replace=boom)
     with pytest.raises(OSError):
         atomic_write_text(target, "new")
     assert target.read_text() == "old" and _temps(tmp_path) == []
@@ -95,7 +96,7 @@ def test_short_writes_are_completed(tmp_path: Path, monkeypatch) -> None:
             return real_write(fd, bytes(data[:16]))
         return real_write(fd, data)
 
-    monkeypatch.setattr(aw.os, "write", short)
+    patch_module_os(monkeypatch, aw, write=short)
     body = "x" * 5000
     atomic_write_text(tmp_path / "f", body)
     assert (tmp_path / "f").read_text() == body
@@ -123,7 +124,7 @@ def test_fsync_failure_is_reported_not_fatal_only_when_asked(tmp_path: Path, mon
     def no_fsync(_fd):
         raise OSError("fsync unsupported")
 
-    monkeypatch.setattr(aw.os, "fsync", no_fsync)
+    patch_module_os(monkeypatch, aw, fsync=no_fsync)
     with pytest.raises(OSError):
         atomic_write_text(tmp_path / "a", "x")
     assert not (tmp_path / "a").exists() and _temps(tmp_path) == []
@@ -160,7 +161,7 @@ def test_windows_replace_race_is_retried_and_bounded(tmp_path: Path, monkeypatch
             raise err
         real(src, dst)
 
-    monkeypatch.setattr(aw.os, "replace", flaky)
+    patch_module_os(monkeypatch, aw, replace=flaky)
     atomic_write_text(tmp_path / "f", "ok")
     assert (tmp_path / "f").read_text() == "ok" and calls["n"] == 3
 

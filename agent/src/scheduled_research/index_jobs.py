@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from src.config.accessor import get_env_config, get_env_or
+from src.config.accessor import get_env_config, get_env_or, get_env_value
 from src.scheduled_research.child_dispatch import on_research_clock
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob, validate_schedule, DEFAULT_JOB_TIMEZONE
 from src.scheduled_research.run_outcome import (
@@ -2398,7 +2398,7 @@ def register_default_index_jobs(store: ScheduledResearchJobStore) -> int:
     # simultaneously due, cutting worst-case queue depth ahead of any one run to a
     # third of what it was. Still far denser than -light's default 4-hour cadence, so
     # the tight job still serves its per-market timeline-density purpose.
-    tight_cron = os.environ.get("HUB_NEWS_TIGHT_INGEST_CRON", "*/15 * * * *").strip() or "*/15 * * * *"
+    tight_cron = get_env_value("HUB_NEWS_TIGHT_INGEST_CRON", "*/15 * * * *").strip() or "*/15 * * * *"
     validate_schedule(tight_cron)
     tight_jobs = []
     for job in defaults:

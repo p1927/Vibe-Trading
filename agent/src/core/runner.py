@@ -230,7 +230,9 @@ def _sandbox_reexpose_source(real_home: Path | None) -> Path | None:
     2026-09-06-vibe-home-bypassed). With no ``VIBE_TRADING_HOME`` the two are the
     same directory, so the HOME-relative path is kept.
     """
-    if os.environ.get("VIBE_TRADING_HOME", "").strip():
+    from src.config.accessor import get_env_value
+
+    if get_env_value("VIBE_TRADING_HOME").strip():
         from src.config.paths import get_runtime_root
 
         return get_runtime_root()

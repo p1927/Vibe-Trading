@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.module_os_helpers import patch_module_os
 from src.tools.skill_writer_tool import (
     SaveSkillTool,
     PatchSkillTool,
@@ -337,7 +338,7 @@ def test_atomic_replace_failure_preserves_existing_skill(monkeypatch, tmp_path, 
     def fail(*args):
         raise OSError("replace unavailable")
 
-    monkeypatch.setattr(atomic_write.os, "replace", fail)
+    patch_module_os(monkeypatch, atomic_write, replace=fail)
     with pytest.raises(OSError, match="replace unavailable"):
         if operation == "save":
             SaveSkillTool().execute(name="sample", content="new body")

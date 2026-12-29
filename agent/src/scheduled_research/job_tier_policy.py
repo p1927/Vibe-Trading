@@ -30,7 +30,6 @@ same boundary as OpenAlgo.
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 
@@ -83,6 +82,7 @@ from src.scheduled_research.trade_data_jobs import (
     JOB_TYPE_NSE_REPO_CONSISTENCY,
     JOB_TYPE_RESEARCH_HISTORY_ARCHIVE,
 )
+from src.config.accessor import get_env_value
 
 # External-vendor/LLM data-collection and archival work — same category stock_simulator's live
 # capture loops already exclusively run under `trade release`. Never dispatched outside
@@ -146,10 +146,10 @@ def current_stack_profile() -> str:
     test pins the two answers together). A value that is neither ``dev`` nor ``release`` raises, as
     ``stack_tier()`` does: a typo (``releasee``) used to read as "not release" here, so a release tier
     quietly stopped dispatching its collection jobs."""
-    raw = os.environ.get("STACK_PROFILE", "").strip().lower()
+    raw = get_env_value("STACK_PROFILE", "").strip().lower()
     if raw in ("", "dev", "release"):
         return raw or "dev"
-    raise ValueError(f"STACK_PROFILE={os.environ['STACK_PROFILE']!r} is not a stack tier; use 'dev' or 'release'")
+    raise ValueError(f"STACK_PROFILE={get_env_value('STACK_PROFILE')!r} is not a stack tier; use 'dev' or 'release'")
 
 
 def collection_job_dispatch_enabled(stack_profile: str) -> bool:

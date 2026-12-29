@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from src.tools.redaction import redact_text
+
 
 # Optional OutboundMessage.metadata key for structured, channel-agnostic UI
 # payloads. Value is JSON-serializable with at least ``kind``; rich clients may
@@ -46,6 +48,10 @@ class OutboundMessage:
     media: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
     buttons: list[list[str]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # The one outbound boundary (Trade D733): every channel send, queued or direct, is built here.
+        self.content = redact_text(self.content) if self.content else self.content
 
 
 @dataclass(frozen=True)

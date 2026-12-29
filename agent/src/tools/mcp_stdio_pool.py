@@ -31,10 +31,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import os
 import threading
 from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any, TypeVar
+from src.config.accessor import get_env_value
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ def _background_loop() -> asyncio.AbstractEventLoop:
 
 
 def _pool_size() -> int:
-    raw = os.environ.get("VIBE_MCP_STDIO_POOL_SIZE", "")
+    raw = get_env_value("VIBE_MCP_STDIO_POOL_SIZE", "")
     return max(1, int(raw)) if raw.strip() else _DEFAULT_POOL_SIZE
 
 
