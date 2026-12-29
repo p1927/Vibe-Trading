@@ -72,6 +72,14 @@ describe("overlayRecord target date (QA3 7d report)", () => {
   });
 });
 
+describe("overlayRecord horizon", () => {
+  it("never draws a 14d artifact forecast on the 30d view", () => {
+    const o = { asOf: "2026-10-09T10:00:00Z", spot: 100, expectedReturnPct: 1, horizonDays: 14 };
+    expect(overlayRecord(o, [rec("headline", "2026-10-09", 30, "2026-11-24")], 30)).toBeNull();
+    expect(overlayChip(o, 30)).toBe("Live forecast: +1.00% over 14d — not drawn on the 30d view");
+  });
+});
+
 describe("labels come from the server, never guessed in the browser", () => {
   it("falls back to the raw id", () => {
     expect(trackDisplayLabel("combiner:equal_weight_2")).toBe("combiner:equal_weight_2");

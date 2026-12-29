@@ -74,6 +74,8 @@ export function rollingMean(values: number[], window: number): (number | null)[]
 
 export interface LiveOverlay {
   asOf?: string;
+  /** The artifact's own horizon; its return and band are drawn at no other. Unset on a legacy artifact. */
+  horizonDays?: number;
   spot: number;
   expectedReturnPct: number;
   rangeLow?: number | null;
@@ -100,7 +102,7 @@ export function overlayRecord(o: LiveOverlay, records: ReplayRecord[], horizon: 
   const latest = anchorDays(records).pop();
   const ref = records.find((r) => r.issue_day === latest && pointAt(r, horizon));
   const refPoint = ref && pointAt(ref, horizon);
-  if (!ref || !refPoint || !(o.spot > 0)) return null;
+  if (!ref || !refPoint || !(o.spot > 0) || (o.horizonDays != null && o.horizonDays !== horizon)) return null;
   const { ret, simulated } = overlayReturn(o);
   const day = (o.asOf ?? ref.issue_day).slice(0, 10);
   if (refPoint.target_date <= day) return null;
@@ -127,7 +129,9 @@ export function overlayRecord(o: LiveOverlay, records: ReplayRecord[], horizon: 
 export function overlayChip(o: LiveOverlay, horizon: number): string | null {
   const { ret, simulated } = overlayReturn(o);
   if (!(o.spot > 0) || !Number.isFinite(ret)) return null;
-  return `${simulated ? "Live forecast (what-if)" : "Live forecast"}: ${ret >= 0 ? "+" : ""}${ret.toFixed(2)}% over ${horizon}d — no recorded date for this horizon`;
+  const days = o.horizonDays ?? horizon;
+  const why = days !== horizon ? `not drawn on the ${horizon}d view` : "no recorded date for this horizon";
+  return `${simulated ? "Live forecast (what-if)" : "Live forecast"}: ${ret >= 0 ? "+" : ""}${ret.toFixed(2)}% over ${days}d — ${why}`;
 }
 
 /** Source ids grouped by family, keeping server order. */
