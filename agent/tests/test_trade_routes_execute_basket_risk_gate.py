@@ -71,7 +71,7 @@ def env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("nautilus_openalgo_bridge.risk_state.risk_poll_failing", lambda agent_id: None)
     monkeypatch.setattr(capital, "committed_capital_inr", lambda agent_id: e.committed)
     monkeypatch.setattr(capital, "open_position_count", lambda agent_id: e.open_positions)
-    monkeypatch.setattr(daily_pnl, "daily_running_loss_inr", lambda agent_id, **_: e.daily_loss)
+    monkeypatch.setattr(daily_pnl, "daily_running_loss_inr", lambda agent_id, *, market="IN": e.daily_loss)
     monkeypatch.setattr(
         "trade_integrations.autonomous_agents.replay_clock.current_utc", lambda market="IN", **_: e.now
     )

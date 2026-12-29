@@ -2159,6 +2159,8 @@ export const api = {
   /** The live ledger's reconciled misses: RCA + counterfactual + surprise_flag (same row shape as the backtest miss report). */
   getIndexLedgerMisses: (limit = 200) =>
     request<IndexLedgerMissesResponse>(`/trade/index-prediction/ledger-misses?limit=${limit}`),
+  getOptionsLedgerMisses: (underlying: string) =>
+    request<OptionsLedgerMissesResponse>(`/trade/index-prediction/options-ledger-misses?underlying=${encodeURIComponent(underlying)}`),
   getIndexFanDelta: () => request<IndexReportResponse<FanDeltaReport>>(`/trade/index-prediction/fan-delta`),
   getIndexExecutionBacktest: (refresh = false) =>
     request<IndexReportResponse<ExecutionBacktestReport>>(`/trade/index-prediction/execution-backtest?refresh=${refresh}`),
@@ -6758,6 +6760,25 @@ export interface IndexCounterfactualReport {
   misses?: IndexCounterfactualRow[];
 }
 
+export interface OptionsLedgerMiss {
+  predicted_at: string;
+  expiry_date: string;
+  strategy_name: string;
+  prediction_view: string;
+  expected_move_pct: number | null;
+  actual_return_pct: number;
+  miss_category: string;
+  surprise_flag: boolean;
+}
+
+export interface OptionsLedgerMissesResponse {
+  status: string;
+  report: {
+    misses: OptionsLedgerMiss[];
+    summary: { miss_count: number; surprise_count: number; miss_categories: Record<string, number> };
+  } | null;
+}
+
 export interface IndexLedgerMissesResponse {
   status: string;
   ticker?: string;
@@ -7596,6 +7617,13 @@ export interface AgentDecisionQualityMetrics {
   confidence_sample_count: number | null;
   reliability_bins?: unknown[];
   by_decision_kind?: Record<string, number>;
+  /** Market track (the calls scored against the market's own drift), one row per decision over all horizons. */
+  market_decisions?: number;
+  market_hit_rate?: number | null;
+  /** Hit rate above the drift baseline, as a fraction. */
+  market_alpha?: number | null;
+  /** false until there are enough decisions and the market moved both ways: do not read as skill. */
+  market_readable?: boolean;
 }
 
 export interface AgentDecisionQualityResponse {
@@ -7677,10 +7705,31 @@ export interface AgentBoardAlignment {
   };
 }
 
+export interface AgentBoardTrackPerformance {
+  trade_count: number;
+  win_rate: number | null;
+  expectancy: number | null;
+  net_pnl: number;
+}
+
+export interface AgentBoardStrategySnapshot {
+  snapshot_at: string;
+  ticker: string | null;
+  decision: string | null;
+  rationale: string | null;
+  confidence: number | null;
+  direction: string | null;
+  strategy: string | null;
+}
+
 export interface AgentBoardSummary {
   agent_id: string;
   pnl_summary: AgentBoardPnlSummary;
   alignment: AgentBoardAlignment;
+  performance?: { shadow: AgentBoardTrackPerformance; agent_actual: AgentBoardTrackPerformance };
+  strategy_review_state?: { last_decision?: string; last_reviewed_at?: string; auto_tuned?: boolean };
+  /** Oldest first, newest 100. */
+  strategy_evolution?: AgentBoardStrategySnapshot[];
 }
 
 export interface AgentBoardWealthCurvePoint {

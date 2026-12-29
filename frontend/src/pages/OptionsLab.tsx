@@ -20,6 +20,7 @@ import { IndiaSelectorPanel } from "@/components/options/IndiaSelectorPanel";
 import { IndiaPopOverlayPanel } from "@/components/options/IndiaPopOverlayPanel";
 import { IndiaStrategyPanel } from "@/components/options/IndiaStrategyPanel";
 import { IndiaUnderlyingSelect } from "@/components/options/IndiaUnderlyingSelect";
+import { OptionsLedgerMissesPanel } from "@/components/options/OptionsLedgerMissesPanel";
 import { OptionsPayoffChart } from "@/components/charts/OptionsPayoffChart";
 import { OptionsScenarioMatrix } from "@/components/charts/OptionsScenarioMatrix";
 import { formatCurrency, MARKETS, type MarketId } from "@/lib/marketConfig";
@@ -326,6 +327,7 @@ export function OptionsLab() {
       )}
 
       {market === "india_equity" && <IndiaSelectorPanel underlying={underlying} />}
+      {market === "india_equity" && <OptionsLedgerMissesPanel underlying={underlying} />}
 
       <p className="pb-2 text-xs text-muted-foreground">{t("options.disclaimer")}</p>
     </div>

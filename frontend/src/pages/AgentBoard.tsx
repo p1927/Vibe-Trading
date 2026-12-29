@@ -711,6 +711,88 @@ export function AgentBoard() {
             />
           </div>
 
+          {summary?.performance ? (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium text-muted-foreground">Track performance — actual vs. shadow</h2>
+              <div className="overflow-x-auto rounded-xl border bg-card">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b bg-muted/40 text-[11px] uppercase text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2">Track</th>
+                      <th className="px-3 py-2">Trades</th>
+                      <th className="px-3 py-2">Win rate</th>
+                      <th className="px-3 py-2">Expectancy / trade</th>
+                      <th className="px-3 py-2">Net P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(
+                      [
+                        ["Agent actual", summary.performance.agent_actual],
+                        ["Shadow", summary.performance.shadow],
+                      ] as const
+                    ).map(([name, perf]) => (
+                      <tr key={name} className="border-b last:border-0">
+                        <td className="px-3 py-2 font-medium">{name}</td>
+                        <td className="px-3 py-2">{perf.trade_count}</td>
+                        <td className="px-3 py-2">{formatFractionPercent(perf.win_rate)}</td>
+                        <td className="px-3 py-2">{fmtInr(perf.expectancy)}</td>
+                        <td className="px-3 py-2">{perf.trade_count > 0 ? fmtInr(perf.net_pnl) : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          {summary?.strategy_review_state?.last_decision || summary?.strategy_evolution?.length ? (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium text-muted-foreground">Strategy evolution</h2>
+              {summary.strategy_review_state?.last_decision ? (
+                <p className="text-xs text-muted-foreground">
+                  Last review: {summary.strategy_review_state.last_decision}
+                  {summary.strategy_review_state.last_reviewed_at
+                    ? ` at ${formatIst(summary.strategy_review_state.last_reviewed_at)}`
+                    : ""}
+                  {summary.strategy_review_state.auto_tuned ? " (parameters auto-tuned)" : ""}
+                </p>
+              ) : null}
+              {summary.strategy_evolution?.length ? (
+                <div className="max-h-96 overflow-x-auto overflow-y-auto rounded-xl border bg-card">
+                  <table className="w-full text-left text-sm">
+                    <thead className="sticky top-0 border-b bg-muted/40 text-[11px] uppercase text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2">When</th>
+                        <th className="px-3 py-2">Ticker</th>
+                        <th className="px-3 py-2">Decision</th>
+                        <th className="px-3 py-2">Strategy</th>
+                        <th className="px-3 py-2">Direction</th>
+                        <th className="px-3 py-2">Conf.</th>
+                        <th className="px-3 py-2">Thesis</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...summary.strategy_evolution].reverse().map((row, i) => (
+                        <tr key={`${row.snapshot_at}-${i}`} className="border-b last:border-0 align-top">
+                          <td className="px-3 py-2 whitespace-nowrap text-[11px] text-muted-foreground">
+                            {formatIst(row.snapshot_at)}
+                          </td>
+                          <td className="px-3 py-2">{row.ticker ?? "—"}</td>
+                          <td className="px-3 py-2 font-medium">{row.decision ?? "—"}</td>
+                          <td className="px-3 py-2">{row.strategy ?? "—"}</td>
+                          <td className="px-3 py-2">{row.direction ?? "—"}</td>
+                          <td className="px-3 py-2">{row.confidence == null ? "—" : `${row.confidence}%`}</td>
+                          <td className="px-3 py-2 max-w-md text-xs text-muted-foreground">{row.rationale ?? "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
           <section className="space-y-2">
             <h2 className="text-sm font-medium text-muted-foreground">Wealth curve</h2>
             {carriedForwardActual > 0 ? (
@@ -813,6 +895,27 @@ export function AgentBoard() {
                     }
                   />
                 </div>
+                {decisionQuality.market_decisions ? (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <StatCard
+                        label="Market hit rate (all horizons)"
+                        value={formatFractionPercent(decisionQuality.market_hit_rate)}
+                      />
+                      <StatCard
+                        label="Market alpha vs. drift"
+                        value={formatFractionPercent(decisionQuality.market_alpha)}
+                        tone={decisionQuality.market_readable ? toneFor(decisionQuality.market_alpha) : "neutral"}
+                      />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {decisionQuality.market_decisions} decisions scored against the market.
+                      {decisionQuality.market_readable
+                        ? ""
+                        : " Too few decisions, or a one-way market so far: do not read this as skill yet."}
+                    </p>
+                  </>
+                ) : null}
                 {decisionQuality.unscored_coverage != null &&
                 decisionQuality.unscored_coverage > 0 ? (
                   <p className="text-[11px] text-muted-foreground">
