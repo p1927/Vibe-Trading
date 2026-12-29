@@ -127,3 +127,10 @@ describe("accuracy split by headline basis", () => {
     expect(text(withBasis({ model: { sample_count: 3 } }))).not.toContain("Ledger by basis");
   });
 });
+
+describe("an old stored forecast", () => {
+  it("says its spot and target are not current", () => {
+    expect(text(base)).toContain("d old: its spot and target are not current"); // as_of 2026-10-12 is long past
+    expect(text({ ...base, as_of: new Date().toISOString() } as IndexPredictionArtifact)).not.toContain("not current");
+  });
+});

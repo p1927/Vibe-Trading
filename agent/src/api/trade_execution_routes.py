@@ -218,6 +218,28 @@ def _assert_basket_passes_risk_gate(
         raise HTTPException(status_code=503, detail=f"Risk gate unavailable: {redacted_error_detail(exc)}") from exc
 
 
+def _settle_queued_first(host: str, api_key: str, orders: list[dict], agent_id: str) -> None:
+    """Book the principal's earlier approved baskets before the gate reads the ledger, and refuse (409) a repeat of
+    one that is still waiting for approval."""
+    from nautilus_openalgo_bridge.execute import settle_orphan_sends
+    from nautilus_openalgo_bridge.openalgo_client import BridgeOpenAlgoClient
+    from nautilus_openalgo_bridge.queued_orders import waiting_conflict
+    from trade_integrations.risk.manual_operator import MANUAL_OPERATOR_ID
+
+    principal = agent_id or MANUAL_OPERATOR_ID
+    try:
+        settle_orphan_sends(BridgeOpenAlgoClient(host=host, api_key=api_key), principal)
+    except Exception as exc:  # what stays unsettled still counts as waiting in the gate
+        logger.warning("could not settle queued orders of %s: %s", principal, exc)
+    waiting = waiting_conflict(principal, orders)
+    if waiting:
+        pending = (waiting.get("queued") or {}).get("pending_order_id")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Pending order {pending} for the same contract is still waiting for approval. Nothing was sent.",
+        )
+
+
 @trade_router.post("/execute-basket", response_model=ExecuteBasketResponse)
 def execute_basket(
     body: ExecuteBasketRequest,
@@ -282,11 +304,17 @@ def execute_basket(
             status_code=409,
             detail=f"Order mode is now {execution_mode.upper()}, not {body.confirmed_mode.upper()} as confirmed. Nothing was sent; confirm again.",
         )
+    _settle_queued_first(host, api_key, orders, agent_id)
     manual_principal_id = _assert_basket_passes_risk_gate(host, api_key, orders, widget, body.widget_id, agent_id)
 
     payload = {"apikey": api_key, "strategy": body.strategy, "orders": orders}
     if execution_mode == "paper":
         payload["require_analyze"] = True  # closes the window between the check above and the send
+    from trade_integrations.monitor.manual_basket import (
+        after_manual_order,
+        queue_manual_order,
+        record_manual_execution,
+    )
     from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
 
     try:
@@ -298,7 +326,15 @@ def execute_basket(
             timeout=45,
         )
     except OrderQueuedForApproval as exc:
-        # Semi-auto OpenAlgo: nothing is placed until a human approves, so nothing is booked.
+        # Semi-auto OpenAlgo: nothing is placed until a human approves. Kept, so it is booked once filled.
+        queue_manual_order(
+            orders,
+            pending_order_id=exc.pending_order_id,
+            strategy=body.strategy,
+            widget_id=body.widget_id,
+            execution_mode=execution_mode,
+            principal_id=manual_principal_id,
+        )
         return ExecuteBasketResponse(status="queued", message=str(exc), execution_mode=execution_mode)
     except RuntimeError as exc:
         logger.warning("OpenAlgo basket order failed: %s", exc)
@@ -321,142 +357,28 @@ def execute_basket(
     if body.widget_id:
         widget = load_trade_widget(body.widget_id)
         if widget:
-            just_recorded_execution_id: str | None = None
+            execution_id: str | None = None
             try:
                 from src.trade.hub_bridge import ensure_trade_stack_path
 
                 ensure_trade_stack_path()
-                from trade_integrations.monitor.execution_ledger import record_execution_from_widget
-
-                recorded_entry = record_execution_from_widget(
-                    widget,
-                    results,
-                    execution_mode=execution_mode,
-                    agent_id=manual_principal_id,
+                execution_id = record_manual_execution(
+                    widget, results, execution_mode=execution_mode, principal_id=manual_principal_id
                 )
-                just_recorded_execution_id = str(recorded_entry.get("execution_id") or "") or None
             except Exception:
                 logger.warning(
                     "Failed to record execution ledger for widget %s",
                     body.widget_id,
                     exc_info=True,
                 )
-
-            # Tag every order placed through this route in outcome_ledger.py so
-            # Board 1 (Advisory) has *any* downstream analytics at all — see
-            # 2026-08-25-manual-recommendation-to-order-path-audit: before this,
-            # a manual order placed from the selector/chat-widget UI never wrote
-            # an ENTER row here, so its eventual CLOSE (if ever detected via
-            # `execution_ledger.py`'s stale-position reconciliation) had no
-            # matching ENTER to pair with. `intent_source="manual_ui"` is a new,
-            # distinct tag — deliberately not `"execution_ledger"` (that tag
-            # means "closed via reconciliation," not "opened by a human," and
-            # is a mixed bag that also fires for some agent-opened positions;
-            # see that audit item for the evidence). A widget carrying a
-            # non-bridge agent's `agent_id` (any bridge agent's widget was
-            # already 403'd above) is tagged `"vibe_basket"` instead — the
-            # same tag the dedicated MCP execution path
-            # (`autonomous_agents/execution_actions.py`) uses for agent-placed
-            # ENTERs — rather than being left completely untagged, see
-            # 2026-08-25-non-bridge-agent-widget-execute-basket-untagged.
-            agent_id_on_widget = str(widget.get("autonomous_agent_id") or widget.get("agent_id") or "").strip()
-            underlying = str(widget.get("underlying") or "").strip()
-
-            # Persist this strategy's risk/profit-at-entry to OpenAlgo's portfolio ledger
-            # (StrategyRiskProfile) now that its basket order has actually gone in — see
-            # .claude/backlog/items/2026-08-26-selector-not-writing-strategy-risk-profile.md.
-            # `set_strategy_risk_profile`'s own `/riskprofile` REST endpoint had zero
-            # production callers before this: module 5's selector computes max_loss/max_profit
-            # per candidate already (carried on the widget's `recommended` block by
-            # `/options/india/selector/prepare-widget`), but nothing downstream ever wrote it
-            # to the ledger — so module 9's capital-at-risk rollup only ever reflected manually
-            # entered sandbox trades. `max_loss` is a PnL figure (negative), `max_risk` the
-            # ledger's own convention is a non-negative magnitude — same `abs()` the payoff
-            # engine's own callers already apply. Best-effort: a failure here must not undo an
-            # order that has already been placed, so it's caught and logged like every other
-            # post-execution side effect in this block.
-            recommended = widget.get("recommended") or {}
-            max_loss = recommended.get("max_loss")
-            if body.strategy and max_loss is not None:
-                try:
-                    from trade_integrations.openalgo.rest_client import get_rest_client
-
-                    get_rest_client(host=host, api_key=api_key).post(
-                        "riskprofile",
-                        {
-                            "apikey": api_key,
-                            "strategy": body.strategy,
-                            "max_risk": abs(float(max_loss)),
-                            "max_profit": recommended.get("max_profit"),
-                        },
-                        timeout=15,
-                    )
-                except Exception:
-                    logger.warning(
-                        "Failed to record strategy risk profile for widget %s",
-                        body.widget_id,
-                        exc_info=True,
-                    )
-
-            if underlying:
-                try:
-                    from trade_integrations.autonomous_agents.outcome_ledger import append_outcome
-
-                    append_outcome(
-                        symbol=underlying,
-                        strategy=(widget.get("recommended") or {}).get("name"),
-                        action="ENTER",
-                        intent_source="vibe_basket" if agent_id_on_widget else "manual_ui",
-                        widget_id=body.widget_id,
-                        agent_id=agent_id_on_widget or None,
-                    )
-                except Exception:
-                    logger.warning(
-                        "Failed to record manual outcome_ledger entry for widget %s",
-                        body.widget_id,
-                        exc_info=True,
-                    )
-                try:
-                    # Did the human's choice agree with the prediction ledger
-                    # ([[2026-08-25-manual-trades-no-shadow-alignment-check]]); this route is the one
-                    # manual order path (the agent tool `execute_basket` refuses agent-less widgets),
-                    # so the check lives here. An agent-less comparison row carries agent_id "".
-                    from trade_integrations.autonomous_agents.shadow_strategy import record_shadow_alignment
-
-                    record_shadow_alignment(
-                        agent_id=agent_id_on_widget,
-                        symbol=underlying,
-                        decision="ENTER",
-                        agent_strategy=(widget.get("recommended") or {}).get("name"),
-                        agent_confidence=None,
-                    )
-                except Exception:
-                    logger.warning(
-                        "Failed to record shadow alignment for widget %s", body.widget_id, exc_info=True
-                    )
-
-            # Reconcile this underlying's open ledger entries right now, agent
-            # or not — see
-            # 2026-08-25-manual-widget-close-reconciliation-depends-on-agent-tick:
-            # `close_ledger_entry` (and the outcome_ledger EXIT row it writes)
-            # was previously only ever reached from an autonomous agent's own
-            # status check or review tick, so with zero agents running a
-            # manually-executed widget's position was never marked closed —
-            # this call makes reconciliation happen off the human's own
-            # action instead of depending on an agent tick that may never
-            # fire. Narrowly scoped to this underlying (not a repo-wide
-            # sweep) so it's cheap enough to run synchronously here.
-            if underlying:
-                try:
-                    from trade_integrations.monitor.execution_ledger import reconcile_underlying
-
-                    reconcile_underlying(underlying, exclude_execution_id=just_recorded_execution_id)
-                except Exception:
-                    logger.warning(
-                        "Failed to reconcile execution ledger for %s",
-                        underlying,
-                        exc_info=True,
-                    )
+            after_manual_order(
+                widget,
+                body.widget_id,
+                strategy=body.strategy,
+                execution_id=execution_id,
+                host=host,
+                api_key=api_key,
+            )
 
     mode_label = "Paper" if execution_mode == "paper" else "Live"
     return ExecuteBasketResponse(
