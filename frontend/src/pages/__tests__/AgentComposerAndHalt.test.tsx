@@ -23,6 +23,7 @@ const apiMock = vi.hoisted(() => ({
   cancelSession: vi.fn(),
   resumeLive: vi.fn(),
   haltLive: vi.fn(),
+  updateGoalStatus: vi.fn(),
   sseUrl: vi.fn((sid: string) => `/sessions/${sid}/events`),
 }));
 
@@ -41,8 +42,8 @@ const HALTED = {
   brokers: [],
 };
 
-function mountAgent() {
-  const router = createMemoryRouter([{ path: "/", element: <Agent /> }], { initialEntries: ["/"] });
+function mountAgent(url = "/") {
+  const router = createMemoryRouter([{ path: "/", element: <Agent /> }], { initialEntries: [url] });
   return render(<RouterProvider router={router} />);
 }
 
@@ -102,6 +103,27 @@ describe("Agent composer (the extracted Composer is the only composer)", () => {
     const stop = await screen.findByTitle("Stop generation");
     fireEvent.click(stop);
     await waitFor(() => expect(useAgentStore.getState().status).toBe("idle"));
+  });
+});
+
+describe("Agent research goal (the extracted GoalPanel is the only goal panel)", () => {
+  it("Cancel goal asks first; only the confirm cancels, and the panel goes away", async () => {
+    apiMock.getGoal.mockResolvedValue({
+      goal: { goal_id: "g1", objective: "Rank unusual volume", ui_summary: "" },
+      claims: [],
+      criteria: [],
+      evidence: [],
+      evidence_count: 0,
+    });
+    apiMock.updateGoalStatus.mockResolvedValue({});
+    mountAgent("/?session=s1");
+    fireEvent.click(await screen.findByRole("button", { name: "Active research goal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel goal" }));
+    expect(apiMock.updateGoalStatus).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(dialog.querySelectorAll("button")[1] as HTMLButtonElement);
+    await waitFor(() => expect(apiMock.updateGoalStatus).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Active research goal" })).toBeNull());
   });
 });
 

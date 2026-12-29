@@ -187,7 +187,7 @@ export async function installBaselineApiMock(page: Page): Promise<void> {
     // Agent.tsx's `loadGoalSnapshot` fetches `GET /sessions/:id/goal` on
     // every session mount and treats a 404 as "no goal attached to this
     // session" (its own explicit, already-handled empty state — see
-    // `getGoalProgress`'s `snapshot?.criteria.length` in src/pages/Agent.tsx,
+    // <GoalPanel> in src/pages/Agent.tsx renders only for a real snapshot,
     // which needs `snapshot` itself to be null/absent, not a truthy object
     // missing the `GoalSnapshot` shape). A real backend never returns
     // `{status:"ok"}` without the full shape for this endpoint, so answering
