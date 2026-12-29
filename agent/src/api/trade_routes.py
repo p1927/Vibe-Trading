@@ -1038,12 +1038,13 @@ def _external_prediction_source_health(snapshot: Any) -> list[dict[str, Any]]:
                 "display_name": (source.display_name if source else record.source_id),
                 "kind": (source.kind if source else None),
                 "fetch_strategy": (getattr(source, "fetch_strategy", None) if source else None),
+                # `last_refresh_attempt` is written only for a failed attempt on a kept forecast.
                 "last_success_at": (
-                    last_attempt.get("at") if fetch_status == "ok" else provenance.get("last_success_at")
+                    getattr(record, "as_of", "") if fetch_status == "ok" else provenance.get("last_success_at")
                 )
-                or (getattr(record, "as_of", "") if fetch_status == "ok" else ""),
+                or "",
                 "status": status,
-                "last_error_code": getattr(record, "error_message", "") or None,
+                "last_error_code": getattr(record, "error_message", "") or last_attempt.get("error_message") or None,
             }
         )
     return rows
