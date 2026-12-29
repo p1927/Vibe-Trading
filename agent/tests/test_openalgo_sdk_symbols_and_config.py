@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.trading.connectors.openalgo import trade_sdk as oa
+from src.trading.connectors.openalgo import sdk as oa
 
 
 @pytest.fixture(autouse=True)
@@ -53,50 +53,57 @@ def test_us_symbol_detection(symbol: str, expected: bool) -> None:
 
 
 def test_unmappable_symbol_is_an_error_envelope_not_a_raise() -> None:
-    cfg = oa.OpenAlgoConfig(api_key="k", profile="paper")
+    cfg = _paper()
     assert oa.get_quote("^NOSUCHINDEX", config=cfg)["status"] == "error"
     assert oa.get_historical_bars("^NOSUCHINDEX", config=cfg)["status"] == "error"
     assert oa.place_order(cfg, symbol="^NOSUCHINDEX", side="buy", quantity=1)["status"] == "error"
 
 
+def _paper():
+    return oa.OpenAlgoConfig.from_mapping({"profile": "paper", "api_key": "k", "host_url": "http://127.0.0.1:5001"})
+
+
 def test_us_history_uses_the_config_it_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[oa.OpenAlgoConfig] = []
+    seen: list = []
 
-    class _Client:
-        def __init__(self, cfg):
-            seen.append(cfg)
+    def post(cfg, endpoint, params=None):
+        seen.append((cfg, endpoint, params["exchange"]))
+        return {"data": [{"timestamp": 1767225600, "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 10}]}
 
-        def post(self, path, payload):
-            return {"data": [{"timestamp": "2026-01-01", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 10}]}
-
-    monkeypatch.setattr(oa, "_client", lambda cfg: _Client(cfg))
+    monkeypatch.setattr(oa, "_post", post)
     monkeypatch.setattr(oa, "load_config", lambda: pytest.fail("must not re-load the saved config"))
-    cfg = oa.OpenAlgoConfig(host="http://example.invalid:1", api_key="k", profile="paper")
+    cfg = _paper()
 
     out = oa.get_historical_bars("AAPL", config=cfg, period="1d", limit=5)
 
-    assert out["status"] == "ok" and out["market"] == "US" and len(out["bars"]) == 1
-    assert seen == [cfg]
+    assert out["status"] == "ok" and len(out["bars"]) == 1
+    assert seen == [(cfg, "history", "NASDAQ")]
 
 
 @pytest.mark.parametrize("data", [None, {}, "oops", {"message": "x"}])
 def test_unrecognised_book_reply_is_an_error_not_an_empty_book(monkeypatch: pytest.MonkeyPatch, data) -> None:
     """A positionbook/orderbook reply with no records list used to read as a flat, order-free account."""
-    from src.trading.types import ConnectorVendorError
-
-    cfg = oa.OpenAlgoConfig(api_key="k", host="http://127.0.0.1:5001")
-    client = oa._RestClient(cfg)
-    monkeypatch.setattr(client, "post", lambda path, payload: {"status": "success", "data": data})
-    with pytest.raises(ConnectorVendorError):
-        client.positions()
-    with pytest.raises(ConnectorVendorError):
-        client.orders()
+    monkeypatch.setattr(oa, "_post", lambda *a, **k: {"status": "success", "data": data, "mode": "analyze"})
+    with pytest.raises(oa.OpenAlgoAPIError):
+        oa.get_positions(_paper())
+    with pytest.raises(oa.OpenAlgoAPIError):
+        oa.get_open_orders(_paper())
 
 
 def test_recognised_book_replies_still_parse(monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg = oa.OpenAlgoConfig(api_key="k", host="http://127.0.0.1:5001")
-    client = oa._RestClient(cfg)
-    monkeypatch.setattr(client, "post", lambda path, payload: {"status": "success", "data": [{"symbol": "X"}]})
-    assert client.positions() == [{"symbol": "X"}]
-    monkeypatch.setattr(client, "post", lambda path, payload: {"status": "success", "data": {"orders": []}})
-    assert client.orders() == []
+    books = {
+        "positionbook": [{"symbol": "X", "exchange": "NSE", "quantity": 1}],
+        "holdings": {"holdings": []},
+        "orderbook": {"orders": []},
+    }
+    monkeypatch.setattr(oa, "_post", lambda cfg, endpoint, params=None: {"data": books[endpoint], "mode": "analyze"})
+    positions = oa.get_positions(_paper())
+    assert positions["profile"] == "paper" and positions["net_positions"][0]["symbol"] == "X"
+    assert oa.get_open_orders(_paper())["open_orders"] == []
+
+
+def test_a_profile_refuses_the_other_modes_book(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A paper profile never presents a live broker book, even with no analyzer pre-check."""
+    monkeypatch.setattr(oa, "_post", lambda cfg, endpoint, params=None: {"data": {"availablecash": "1"}})
+    result = oa.get_account_snapshot(_paper())
+    assert result["status"] == "error" and "Analyze mode is OFF" in result["error"] and "funds" not in result

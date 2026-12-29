@@ -58,6 +58,24 @@ describe("buildTranscript", () => {
     });
   });
 
+  it("keeps a failed turn's tool trail in the timeline", () => {
+    const view: ThreadView = {
+      ...emptyThreadView(),
+      loaded: true,
+      entries: [
+        { key: "start", seq: 1, turnId: "turn-1", type: "turn_start", state: "recorded", item: item({ seq: 1 }), receivedAt: 100_000 },
+        { key: "result", seq: 2, turnId: "turn-1", type: "tool_result", state: "recorded",
+          item: item({ seq: 2, type: "tool_result", name: "backtest", status: "ok", content: "{}" }), receivedAt: 100_500 },
+        { key: "end", seq: 3, turnId: "turn-1", type: "turn_end", state: "recorded",
+          item: item({ seq: 3, type: "turn_end", status: "failed", error: "boom" }), receivedAt: 101_000 },
+      ],
+    };
+    const rows = buildTranscript(view, {}, {
+      displayUser: content => ({ content }), interruptedLabel: "Interrupted", failedLabel: "Failed",
+    });
+    expect(rows.find(row => row.type === "thinking")?.meta?.activity?.steps.map(step => step.tool)).toEqual(["backtest"]);
+  });
+
   it("shows a failed turn's retained answer once and its reason in the error row after a reload", () => {
     const end = item({
       seq: 3, ts: 102, type: "turn_end", status: "failed",

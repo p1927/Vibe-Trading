@@ -502,3 +502,10 @@ def test_explicit_unavailable_qveris_does_not_fallback_to_network():
     with pytest.raises(NoAvailableSourceError) as excinfo:
         get_loader_cls_with_fallback("qveris")
     assert "qveris" in str(excinfo.value).lower()
+
+
+def test_intraday_requests_are_rejected() -> None:
+    from backtest.loaders.qveris_loader import DataLoader
+
+    with pytest.raises(ValueError, match="daily-only"):
+        DataLoader().fetch(["AAPL.US"], "2026-01-01", "2026-01-05", interval="5m")

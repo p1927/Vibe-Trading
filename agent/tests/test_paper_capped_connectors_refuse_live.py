@@ -38,12 +38,10 @@ _PAPER_CAPPED = frozenset(
         "upbit",
         "toss",
         "mstock",
+        # Saved connections never write; the Trade paper profile writes analyzer orders only.
+        "openalgo",
     }
 )
-
-# OpenAlgo's own order entry points unconditionally refuse writes. The fork's paper/live profiles route
-# to `openalgo/trade_sdk.py` (Analyze-toggle discriminator + mandate gate), covered by test_openalgo_*.
-_READONLY_ONLY = frozenset({"openalgo"})
 
 # Brokers with a structural discriminator (host separation, demo flag, account
 # id format, trade environment). Live placement is allowed here, but only
@@ -108,12 +106,11 @@ def test_every_connector_is_classified() -> None:
     a runtime paper/live discriminator and add it to exactly one set above.
     """
     assert not (_PAPER_CAPPED & _LIVE_CAPABLE)
-    assert not (_READONLY_ONLY & (_PAPER_CAPPED | _LIVE_CAPABLE))
-    unclassified = set(_connector_names()) - _PAPER_CAPPED - _LIVE_CAPABLE - _READONLY_ONLY
+    unclassified = set(_connector_names()) - _PAPER_CAPPED - _LIVE_CAPABLE
 
     assert not unclassified, (
         f"Unclassified broker connector(s): {sorted(unclassified)}. Add each to "
-        "_PAPER_CAPPED, _LIVE_CAPABLE, or _READONLY_ONLY according to its runtime order boundary."
+        "_PAPER_CAPPED or _LIVE_CAPABLE according to its runtime order boundary."
     )
 
 
@@ -146,16 +143,4 @@ def test_paper_capped_connector_refuses_non_paper_before_the_sdk(broker: str) ->
             f"{broker}.{name} checks for paper at statement {guard_index + 1}, "
             f"after {guard_index} other statement(s). The guard must come first "
             "so nothing reaches the broker SDK before the refusal."
-        )
-
-
-@pytest.mark.parametrize("broker", sorted(_READONLY_ONLY))
-def test_readonly_connector_order_entries_raise_immediately(broker: str) -> None:
-    """Read-only implementations reject either order call before any work."""
-    functions = _order_functions(_CONNECTOR_ROOT / broker / "sdk.py")
-    assert set(functions) == set(_ORDER_ENTRY_POINTS)
-    for name, (func, _) in functions.items():
-        body = _executable_body(func)
-        assert len(body) == 1 and isinstance(body[0], ast.Raise), (
-            f"{broker}.{name} must reject every order without running other code"
         )

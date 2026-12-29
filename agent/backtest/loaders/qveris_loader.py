@@ -285,21 +285,23 @@ class DataLoader:
     ) -> Dict[str, pd.DataFrame]:
         """Fetch daily OHLCV history through selected QVeris capabilities.
 
+        QVeris intraday bars carry no known time zone, so only daily bars are served.
+
         Args:
             codes: Symbols to fetch.
             start_date: Inclusive ``YYYY-MM-DD`` start date.
             end_date: Inclusive ``YYYY-MM-DD`` end date.
-            interval: Bar interval. QVeris selection is optimized for daily
-                bars; non-daily values are passed through when a tool accepts an
-                interval-like parameter.
+            interval: Bar interval; only daily (``"1D"``) is supported.
             fields: Ignored; QVeris loader returns the standard OHLCV columns.
 
         Returns:
             Mapping of input symbol to normalized OHLCV DataFrames.
 
         Raises:
-            ValueError: If ``start_date`` > ``end_date``.
+            ValueError: If ``start_date`` > ``end_date`` or ``interval`` is not daily.
         """
+        if interval.upper() not in {"1D", "D", "DAY", "DAILY"}:
+            raise ValueError(f"Unsupported interval {interval!r}; qveris is daily-only")
         del fields
         validate_date_range(start_date, end_date)
         if not self.is_available():
@@ -342,8 +344,8 @@ class DataLoader:
         interval: str,
         budget_state: dict[str, float],
     ) -> Optional[pd.DataFrame]:
-        search_payload = client.search(_search_query(code, interval))
-        candidates = _select_capabilities(search_payload.get("results"), interval)
+        search_payload = client.search(_search_query(code))
+        candidates = _select_capabilities(search_payload.get("results"))
         search_id = _str_or_none(search_payload.get("search_id"))
         for capability in candidates:
             tool_id = str(capability.get("tool_id") or "").strip()
@@ -361,7 +363,7 @@ class DataLoader:
                     code,
                 )
                 continue
-            parameters = _build_parameters(capability, code, start_date, end_date, interval)
+            parameters = _build_parameters(capability, code, start_date, end_date)
             # Reserve the quoted cost before the request. If transport fails
             # after the provider accepted it, later symbols still fail closed.
             budget_state["spent"] += quoted_cost
@@ -385,24 +387,29 @@ class DataLoader:
 _MAX_CANDIDATES = 3
 
 
-def _search_query(symbol: str, interval: str) -> str:
+def _search_query(symbol: str) -> str:
     """Build a capability-search query for one symbol."""
-    return f"daily OHLCV historical market data for {symbol.strip().upper()} interval {interval}"
+    return f"daily OHLCV historical market data for {symbol.strip().upper()} interval 1D"
 
 
-def _select_capabilities(results: Any, interval: str) -> list[dict[str, Any]]:
+_DAILY_TOKENS = ("daily", "eod", "end-of-day", "end of day")
+_OTHER_GRANULARITY_TOKENS = (
+    "monthly", "weekly", "intraday", "minute", "1min", "5min", "15min", "30min", "60min", "hourly",
+)
+
+
+def _select_capabilities(results: Any) -> list[dict[str, Any]]:
     """Rank OHLCV-like capabilities, excluding wrong-granularity series."""
     if not isinstance(results, list):
         return []
-    wanted, unwanted = _granularity_tokens(interval)
     candidates = []
     for item in results:
         if not isinstance(item, dict) or not _looks_ohlcv(item):
             continue
         text = _capability_text(item)
-        if any(token in text for token in unwanted):
+        if any(token in text for token in _OTHER_GRANULARITY_TOKENS):
             continue
-        priority = 0 if any(token in text for token in wanted) else 1
+        priority = 0 if any(token in text for token in _DAILY_TOKENS) else 1
         candidates.append((priority, item))
     ranked = sorted(candidates, key=lambda pair: (pair[0],) + _capability_rank(pair[1]))
     return [item for _, item in ranked[:_MAX_CANDIDATES]]
@@ -412,30 +419,6 @@ def _capability_text(item: dict[str, Any]) -> str:
     return " ".join(
         str(item.get(key) or "").lower() for key in ("tool_id", "name", "description")
     )
-
-
-def _granularity_tokens(interval: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return (wanted, unwanted) capability-text tokens for a bar interval.
-
-    ``1m``/``5m``/``15m``/``30m`` are case-sensitive minute tokens; ``1M`` is
-    month. Lowercasing first would collapse ``1m`` into an empty match and let
-    daily capabilities outrank minute ones.
-    """
-    token = interval.strip()
-    norm = token.lower()
-    intraday = ("intraday", "minute", "1min", "5min", "15min", "30min", "60min", "hourly")
-    if norm in ("", "1d", "d", "day", "daily"):
-        return ("daily", "eod", "end-of-day", "end of day"), ("monthly", "weekly") + intraday
-    # Case-sensitive: ``1M`` (month) must not be treated as ``1m`` (minute).
-    if token == "1M" or "month" in norm:
-        return ("monthly",), ("weekly",) + intraday
-    if token in {"1m", "5m", "15m", "30m"} or "min" in norm or norm in ("1h", "4h") or "hour" in norm:
-        return intraday, ("monthly", "weekly")
-    if "w" in norm or "week" in norm:
-        return ("weekly",), ("monthly",) + intraday
-    if "mo" in norm or "month" in norm:
-        return ("monthly",), ("weekly",) + intraday
-    return (), ()
 
 
 def _looks_ohlcv(item: dict[str, Any]) -> bool:
@@ -490,7 +473,6 @@ def _build_parameters(
     code: str,
     start_date: str,
     end_date: str,
-    interval: str,
 ) -> dict[str, Any]:
     """Build an execute parameter object from examples plus known date keys."""
     parameters = _sample_parameters(capability)
@@ -508,7 +490,7 @@ def _build_parameters(
         elif _is_end_param(lower):
             parameters[name] = end_date
         elif _is_interval_param(lower):
-            parameters[name] = _interval_value(param, interval)
+            parameters[name] = _interval_value(param)
     return parameters
 
 
@@ -544,14 +526,15 @@ def _is_interval_param(name: str) -> bool:
     return any(token in name for token in ("interval", "timeframe", "resolution", "frequency"))
 
 
-def _interval_value(param: dict[str, Any], interval: str) -> str:
+def _interval_value(param: dict[str, Any]) -> str:
+    """The provider's own spelling of a daily bar."""
     enum = param.get("enum")
     if isinstance(enum, list):
         lowered = {str(value).lower(): value for value in enum}
-        for candidate in (interval, interval.lower(), "1d", "d", "daily"):
-            if candidate.lower() in lowered:
-                return str(lowered[candidate.lower()])
-    return "daily" if interval.upper() == "1D" else interval
+        for candidate in ("1d", "d", "daily"):
+            if candidate in lowered:
+                return str(lowered[candidate])
+    return "daily"
 
 
 def _result_to_frame(result: Any, start_date: str, end_date: str) -> Optional[pd.DataFrame]:

@@ -31,7 +31,7 @@ from src.trading.connectors.longbridge import sdk as lb
 from src.trading.connectors.longbridge.classification import LONGBRIDGE_TOOL_CLASS
 from src.trading.connectors.okx import sdk as ox
 from src.trading.connectors.okx.classification import OKX_TOOL_CLASS
-from src.trading.connectors.openalgo import trade_sdk as oa
+from src.trading.connectors.openalgo import sdk as oa
 from src.trading.connectors.openalgo.classification import OPENALGO_TOOL_CLASS
 from src.trading.connectors.shoonya import sdk as sh
 from src.trading.connectors.shoonya.classification import SHOONYA_TOOL_CLASS
@@ -1332,11 +1332,11 @@ def test_openalgo_profiles() -> None:
 
 
 def test_openalgo_mode_guard() -> None:
-    cfg = oa.OpenAlgoConfig(profile="paper")
+    cfg = oa.OpenAlgoConfig.from_mapping({"profile": "paper", "api_key": "test-key", "host_url": "http://127.0.0.1:5001"})
     err = oa._assert_mode(cfg, analyze=False)
     assert err is not None
     assert "Analyze mode is OFF" in err["error"]
-    live_cfg = oa.OpenAlgoConfig(profile="live-readonly")
+    live_cfg = oa.OpenAlgoConfig.from_mapping({"profile": "live-readonly", "api_key": "test-key", "host_url": "http://127.0.0.1:5001"})
     err_live = oa._assert_mode(live_cfg, analyze=True)
     assert err_live is not None
     assert "Analyze mode is ON" in err_live["error"]
@@ -1360,25 +1360,13 @@ def test_openalgo_service_unconfigured(monkeypatch, tmp_path) -> None:
 def test_openalgo_market_context(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("OPENALGO_API_KEY", "test-key")
     monkeypatch.setattr(oa, "get_runtime_root", lambda: tmp_path)
-    cfg = oa.OpenAlgoConfig(api_key="test-key", host="http://127.0.0.1:5001")
-    monkeypatch.setattr(
-        oa,
-        "_marketcontext",
-        lambda _client: {
-            "status": "success",
-            "data": {
-                "context_generation": "2026-07-23T09:15:00+05:30",
-                "data_broker": "zerodha",
-                "execution_venue": "sandbox",
-                "analyze_mode": True,
-                "market_region": "IN",
-                "positions_authority": "sandbox.db",
-                "quotes_source": "broker_plugin",
-                "simulator": {"active": False},
-                "capabilities": ["equity"],
-            },
-        },
-    )
+    cfg = oa.OpenAlgoConfig.from_mapping({"profile": "paper", "api_key": "test-key", "host_url": "http://127.0.0.1:5001"})
+    context = {
+        "execution_venue": "sandbox",
+        "analyze_mode": True,
+        "positions_authority": "sandbox.db",
+    }
+    monkeypatch.setattr(oa, "_post", lambda cfg, endpoint, params=None: {"status": "success", "data": context})
     result = oa.market_context(cfg)
     assert result["status"] == "success"
     assert result["data"]["execution_venue"] == "sandbox"
@@ -1388,27 +1376,14 @@ def test_openalgo_market_context(monkeypatch, tmp_path) -> None:
 def test_openalgo_check_status_includes_broker(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("OPENALGO_API_KEY", "test-key")
     monkeypatch.setattr(oa, "get_runtime_root", lambda: tmp_path)
-    cfg = oa.OpenAlgoConfig(api_key="test-key", host="http://127.0.0.1:5001")
+    cfg = oa.OpenAlgoConfig.from_mapping({"profile": "paper", "api_key": "test-key", "host_url": "http://127.0.0.1:5001"})
 
-    class _FakeClient:
-        def analyzer_status(self) -> bool:
-            return True
-
-        def funds(self) -> dict[str, str]:
-            return {"availablecash": "1000"}
-
-    monkeypatch.setattr(oa, "_client", lambda _cfg: _FakeClient())
-    monkeypatch.setattr(
-        oa,
-        "_brokerinfo",
-        lambda _client: {
-            "broker": "indmoney",
-            "broker_display": "INDmoney",
-            "token_sync_ok": True,
-            "token_sync_warning": None,
-        },
-    )
-
+    replies = {
+        "analyzer": {"data": {"analyze_mode": True}},
+        "funds": {"data": {"availablecash": "1000"}, "mode": "analyze"},
+        "brokerinfo": {"data": {"broker": "indmoney", "token_sync_ok": True}},
+    }
+    monkeypatch.setattr(oa, "_post", lambda cfg, endpoint, params=None: replies[endpoint])
     result = oa.check_status(cfg)
     assert result["status"] == "ok"
     assert result["broker"] == "indmoney"
