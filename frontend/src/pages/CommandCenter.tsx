@@ -20,7 +20,7 @@ import { EventsCalendar } from "@/components/news/EventsCalendar";
 import { useSSE, type SSEStatus } from "@/hooks/useSSE";
 import { safeGet, safeSet } from "@/lib/storage";
 import { cn } from "@/lib/utils";
-import { formatIst } from "@/lib/istTime";
+import { formatIst, istTodayIso } from "@/lib/istTime";
 import { formatSignedPercent } from "@/lib/formatters";
 
 const EVENTS_HORIZON_DAYS = 7;
@@ -430,7 +430,7 @@ function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys
       .getHubIndexHistoryDays({ symbol: "NIFTY", exchange: "NSE_INDEX" })
       .then((daysRes) => {
         if (cancelled || daysRes.status !== "ok" || !daysRes.days.length) return null;
-        const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+        const todayIst = istTodayIso();
         const priorDays = daysRes.days.filter((d) => d < todayIst);
         if (!priorDays.length) return null;
         const day = priorDays.reduce((latest, d) => (d > latest ? d : latest));

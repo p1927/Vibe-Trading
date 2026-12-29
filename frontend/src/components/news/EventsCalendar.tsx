@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, type HistoricalUpcomingEvent, type HubNewsCalendarEvent, type IndexUpcomingEvent } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, localIsoDate } from "@/lib/utils";
 import { istTodayIso } from "@/lib/istTime";
 import { EventDetailPanel, type CalendarEventItem } from "@/components/news/EventDetailPanel";
 
@@ -10,10 +10,6 @@ const MONTH_LABELS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-
-function toIsoDate(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 /** Local-midnight Date for the IST calendar day (event dates are IST days, the browser's own "today" can differ). */
 function istTodayDate(): Date {
@@ -84,8 +80,8 @@ export function EventsCalendar({
   }, [weekStart]);
 
   // The window the data covers: moving the selected day inside one week must not refetch it.
-  const weekStartIso = toIsoDate(weekDays[0]);
-  const weekEndIso = toIsoDate(weekDays[weekDays.length - 1]);
+  const weekStartIso = localIsoDate(weekDays[0]);
+  const weekEndIso = localIsoDate(weekDays[weekDays.length - 1]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,7 +171,7 @@ export function EventsCalendar({
         undated.push(item);
         continue;
       }
-      const key = toIsoDate(parsed);
+      const key = localIsoDate(parsed);
       const list = map.get(key) ?? [];
       list.push(item);
       map.set(key, list);
@@ -184,7 +180,7 @@ export function EventsCalendar({
   }, [allItems]);
 
   const today = istTodayIso();
-  const selectedKey = toIsoDate(selectedDate);
+  const selectedKey = localIsoDate(selectedDate);
   const selectedDayItems = eventsByDate.map.get(selectedKey) ?? [];
 
   const goToDay = (deltaDays: number) => {
@@ -245,7 +241,7 @@ export function EventsCalendar({
 
       <div className="grid grid-cols-7 gap-1.5">
         {weekDays.map((day) => {
-          const key = toIsoDate(day);
+          const key = localIsoDate(day);
           const dayItems = eventsByDate.map.get(key) ?? [];
           const isSelected = key === selectedKey;
           return (

@@ -89,6 +89,10 @@ describe("no browser-zone date rendering in src", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("the IST day is computed only in lib/istTime", () => {
+    expect(files.filter((f) => /toLocaleDateString\("en-CA"/.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length))).toEqual([]);
+  });
+
   // "Today" for market data is the IST day (istTodayIso/istToday), not the browser's.
   it("no calendar takes today from the browser clock", () => {
     const re = /\b(?:localIsoDate|isoDate|mondayOf)\(new Date\(\)\)|const today = (?:useMemo\(\(\) => )?new Date\(\)/;
