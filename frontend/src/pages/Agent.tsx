@@ -1414,7 +1414,38 @@ export function Agent({
       "attempt.failed": (d) => {
         touch();
         setReasoningActive(false);
-        act().clearStreaming();
+        const attemptId = String(d.attempt_id || "");
+        if (act().sessionId !== sid) {
+          act().clearStreamingSession(sid);
+          return;
+        }
+        const archived = act().messages.find(
+          (message) => message.meta?.activity?.attemptId === attemptId,
+        )?.meta?.activity;
+        if (archived?.state === "stopped") {
+          act().setStatus("idle");
+          return;
+        }
+        // Keep the failed turn's tool trail in the timeline.
+        if (!act().activity && archived) {
+          useAgentStore.setState((state) => ({
+            messages: state.messages.map((message) => (
+              message.meta?.activity?.attemptId === attemptId
+                ? {
+                    ...message,
+                    meta: {
+                      ...message.meta,
+                      activity: { ...archived, state: "failed", endedAt: Date.now() },
+                    },
+                  }
+                : message
+            )),
+          }));
+        } else {
+          if (!act().activity) act().startActivity(attemptId || `failed-${Date.now()}`);
+          archiveActivity("failed");
+        }
+        clearStreamingView();
         act().addMessage({ id: "", type: "error", content: String(d.error || "Execution failed"), timestamp: Date.now() });
         act().setStatus("idle");
         // Clear stale toolCalls so the next turn's running indicator doesn't
