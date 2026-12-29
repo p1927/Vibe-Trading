@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from fastapi import HTTPException
 
 import api_server
 from src.api.trade_routes import ExecuteBasketRequest, execute_basket
@@ -36,7 +37,8 @@ def _widget(*, agent_id: str | None = None) -> dict:
 
 
 @pytest.fixture(autouse=True)
-def _paper_mode_config(monkeypatch: pytest.MonkeyPatch):
+def _paper_mode_config(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    monkeypatch.setenv("TRADE_STACK_HUB_DIR", str(tmp_path))  # a queued basket is remembered in the hub
     monkeypatch.setenv("OPENALGO_API_KEY", "test-openalgo-key")
     monkeypatch.setenv("OPENALGO_PAPER_MODE", "true")
     yield
@@ -122,7 +124,7 @@ def test_basket_queued_for_approval_is_not_booked_as_placed():
     from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
 
     def _queued(endpoint, payload, timeout=45):
-        raise OrderQueuedForApproval("Order queued for approval")
+        raise OrderQueuedForApproval("Order queued for approval", pending_order_id=7)
 
     response, mock_append, mock_reconcile = _run_execute_basket(_widget(), post=_queued)
 
@@ -130,6 +132,15 @@ def test_basket_queued_for_approval_is_not_booked_as_placed():
     assert response.results == []
     mock_append.assert_not_called()
     mock_reconcile.assert_not_called()
+
+    # ...but it is remembered, and the same basket is not queued a second time.
+    from nautilus_openalgo_bridge.queued_orders import waiting_records
+
+    [record] = waiting_records("manual_operator")
+    assert record["queued"]["pending_order_id"] == 7
+    with pytest.raises(HTTPException) as refused:
+        _run_execute_basket(_widget(), post=_queued)
+    assert refused.value.status_code == 409
 
 
 @pytest.mark.unit
