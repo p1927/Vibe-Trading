@@ -1392,7 +1392,7 @@ export function Hub() {
           </div>
         ) : newsView === "events" ? (
           <EventsCalendar />
-        ) : !filteredNews.length ? (
+        ) : !hub ? null : !filteredNews.length ? ( // no answer yet is not "no news"
           <p className="rounded-lg border border-dashed bg-muted/20 px-4 py-8 text-center text-sm text-muted-foreground">
             {newsFilter === "discarded" ? t("hub.emptyDiscarded") : t("hub.emptyNews")}
           </p>
@@ -1466,6 +1466,8 @@ export function Hub() {
         ) : null}
       </StatCard>
 
+      {/* Every card states something about the hub: only from an answer. */}
+      {hub ? (
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <StatCard title={t("hub.cardStagingQueue")}>
           <div className="space-y-1 text-sm">
@@ -1669,6 +1671,7 @@ export function Hub() {
           )}
         </StatCard>
       </div>
+      ) : null}
 
       {hub?.paths ? (
         <StatCard title={t("hub.cardHubPaths")}>
