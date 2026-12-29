@@ -286,6 +286,8 @@ def _weight_activity_entry(p: Dict[str, Any]) -> Dict[str, Any]:
         "summary": (
             f"{p.get('weight_id')}: add guidance \"{p.get('guidance')}\""
             if p.get("kind") == "agent_guidance"
+            else f"{p.get('ticker')}: serve {p.get('candidate')}"
+            if p.get("kind") == "promotion"
             else f"{p.get('weight_id')}: {p.get('current_value')} → {p.get('proposed_value')}"
         ),
         "reason": reason,

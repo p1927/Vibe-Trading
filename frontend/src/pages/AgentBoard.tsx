@@ -39,6 +39,7 @@ function fmtInr(v: number | null | undefined): string {
 /** What a queue entry changes: a number for a weight, the guidance line for an agent_guidance entry. */
 function proposalChange(p: PendingWeightProposal): string {
   if (p.kind === "agent_guidance") return `Add guidance: "${p.guidance ?? ""}"`;
+  if (p.kind === "promotion") return `Serve ${p.candidate ?? ""} on ${p.ticker ?? ""} (needs approval)`;
   const f = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(3));
   return `${f(p.current_value)} → ${f(p.proposed_value)}`;
 }

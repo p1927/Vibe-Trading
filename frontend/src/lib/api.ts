@@ -7737,8 +7737,10 @@ export interface ModelVersionTimelineResponse {
 
 export interface PendingWeightProposal {
   id: string;
-  /** "weight" (numeric nudge) or "agent_guidance" (a line added to one agent's guidance); absent on legacy rows = weight. */
-  kind?: "weight" | "agent_guidance";
+  /** "weight" (numeric nudge) or "agent_guidance" (a line added to one agent's guidance); "promotion" (serve a forecast-lab candidate); absent on legacy rows = weight. */
+  kind?: "weight" | "agent_guidance" | "promotion";
+  ticker?: string;
+  candidate?: string;
   agent_id?: string;
   guidance?: string;
   weight_id: string;
