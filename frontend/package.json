@@ -65,5 +65,8 @@
     "vite": "^8.2.2",
     "vite-plugin-node-polyfills": "^0.28.0",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "katex": "$katex"
   }
 }
