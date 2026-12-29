@@ -116,8 +116,7 @@ class MarketDataTool(FileBoundTool, BaseTool):
     description = (
         "Fetch normalized OHLCV price bars (stock, ETF, index, crypto) through the unified data gateway "
         "rather than direct yfinance/OKX/Tushare scripts; compute on the returned artifacts. "
-        "With a task workspace the bars are also exported to CSV by default (with currency/source metadata, "
-        "row count and checksum). "
+        "With a task workspace the bars are also exported to CSV by default. "
         "Volume units depend on the source: read per-symbol _provenance.volume_unit "
         "('lots' = 100-share board lots from A-share sources, 'shares' from HK/US sources, "
         "null = undeclared) before comparing volumes. Price caliber depends on it too: read "

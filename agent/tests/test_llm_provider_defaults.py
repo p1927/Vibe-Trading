@@ -61,6 +61,7 @@ def test_catalog_defaults_and_connections_reach_every_surface():
     assert set(onboard) == {
         "openrouter", "openai", "anthropic", "openai-codex", "deepseek", "opencode",
         "siliconflow-cn", "siliconflow-global", "nvidia", "modelscope", "ollama",
+        "minimax",  # Trade's primary provider, offered first
     }
     assert {"openai", "nvidia", "siliconflow-cn", "siliconflow-global"} <= legacy.keys()
     for name, p in legacy.items():

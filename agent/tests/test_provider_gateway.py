@@ -138,6 +138,7 @@ def test_catalog_only_provider_reaches_settings_and_real_sdk(tmp_path, provider_
         cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=90,
         env={**{k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP") if k in os.environ},
              "HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "VIBE_TRADING_HOME": str(tmp_path),
+             "TRADE_STACK_HUB_DIR": str(tmp_path / "hub"),  # the monorepo install refuses an undeclared hub
              "PYTHONPATH": str(Path(__file__).resolve().parents[1]), "OPENAI_API_KEY": "wrong-secret",
              "LANGCHAIN_USE_RESPONSES_API": "false", "VIBE_TRADING_DISABLE_HTTP_PROXY": "1"},
     )

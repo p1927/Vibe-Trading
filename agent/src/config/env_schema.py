@@ -104,8 +104,9 @@ def _numeric_type(annotation: Any) -> Any:
 
 
 
-def trade_integrations_on_path() -> bool:
-    """Make the co-located Trade repo's `integrations` importable; False outside the Trade repo.
+def trade_integrations_on_path() -> bool | None:
+    """Make the co-located Trade repo's `integrations` importable; False outside the Trade repo, None when
+    this process may not read it.
 
     Found from this file's own path, so it is safe while the env config is still being built."""
     import sys
@@ -113,10 +114,13 @@ def trade_integrations_on_path() -> bool:
 
     try:
         root = next((p for p in Path(__file__).resolve().parents if (p / "integrations" / "trade_integrations").is_dir()), None)
+        if root is not None:
+            # The Linux sandbox lets a child stat the tree but not read it, so prove a read.
+            (root / "integrations" / "trade_integrations" / "__init__.py").open("rb").close()
     except PermissionError:
         # A sandboxed strategy run may not read the Trade stack. It needs no broker, and building the config
         # must still work; an empty host is reported as missing by whatever tries to use OpenAlgo.
-        return ""
+        return None
     if root is None:
         return False
     integrations = str(root / "integrations")
@@ -130,7 +134,10 @@ def _tier_openalgo_host() -> str:
 
     Runs while the env config is being built, so it must not call `get_env_config` (a re-entrant lock wait).
     An unset OPENALGO_HOST outside the Trade repo fails loud instead of guessing a dev port."""
-    if not trade_integrations_on_path():
+    stack = trade_integrations_on_path()
+    if stack is None:
+        return ""
+    if not stack:
         raise RuntimeError("OPENALGO_HOST is unset and the Trade stack is not co-located: set OPENALGO_HOST")
     from trade_integrations.stack_ports import openalgo_host
 
