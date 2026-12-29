@@ -40,39 +40,17 @@ def _live_context_from_report(report: Any) -> dict[str, Any]:
 
 
 def _count_verified_headlines_since(ticker: str, since: datetime) -> int:
-    """Canonical verified hub stories ingested or published since analysis as_of."""
+    """Canonical verified hub stories we first saw after the analysis instant."""
     from trade_integrations.dataflows.news_hub_bridge import query_verified_news
     from trade_integrations.dataflows.news_hub_bridge.replay_gate import resolve_current_as_of
     from trade_integrations.market_registry import market_for_ticker
 
-    since_day = since.astimezone(timezone.utc).strftime("%Y-%m-%d")
     as_of = resolve_current_as_of(market_for_ticker(ticker)).isoformat()
-    records = query_verified_news(as_of=as_of, ticker=ticker, since=since_day, limit=200)
-    if not records:
-        return 0
-
-    since_iso = since.astimezone(timezone.utc).isoformat()
-    seen_ids: set[str] = set()
-    count = 0
-    for rec in records:
-        story_id = str(rec.get("canonical_story_id") or "").strip()
-        if story_id and story_id in seen_ids:
-            continue
-
-        first_seen = str(rec.get("first_seen_at") or "")
-        if first_seen and first_seen >= since_iso:
-            if story_id:
-                seen_ids.add(story_id)
-            count += 1
-            continue
-
-        tags = rec.get("tags") if isinstance(rec.get("tags"), dict) else {}
-        pub_day = str(tags.get("publish_day") or rec.get("published_at") or "")[:10]
-        if pub_day and pub_day >= since_day:
-            if story_id:
-                seen_ids.add(story_id)
-            count += 1
-    return count
+    records = query_verified_news(
+        as_of=as_of, ticker=ticker, seen_after=since.astimezone(timezone.utc).isoformat(), limit=200
+    )
+    ids = [str(rec.get("canonical_story_id") or "").strip() for rec in records]
+    return len({i for i in ids if i}) + ids.count("")
 
 
 def _material_news_count(ticker: str) -> int:
