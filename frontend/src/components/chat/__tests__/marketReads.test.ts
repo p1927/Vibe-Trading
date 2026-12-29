@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { marketRead, useMarketRefresh } from "../marketReads";
+import { marketRead, readNews, useMarketRefresh } from "../marketReads";
 
 it("shares requests until the last reader cancels and permits immediate retry", async () => {
   const a = new AbortController(), b = new AbortController();
@@ -49,4 +49,12 @@ it("suspends hidden polling and catches up once on return", () => {
     vi.advanceTimersByTime(60000);
     expect(update).toHaveBeenCalledTimes(1);
   } finally { hidden.mockRestore(); vi.useRealTimers(); }
+});
+
+it("lists one story per link when the feed repeats one (the lists are keyed on the url)", async () => {
+  const story = { title: "Profit rises", source: "Wire", published: null, url: "https://example.org/a" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ articles: [story, story] }), { headers: { "content-type": "application/json" } }));
+  try {
+    expect(await readNews("NIFTY", new AbortController().signal)).toEqual([story]);
+  } finally { fetch.mockRestore(); }
 });

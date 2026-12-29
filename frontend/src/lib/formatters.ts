@@ -95,6 +95,12 @@ export function formatSignedPercent(value: number | null | undefined, digits = 2
   return `${value >= 0 ? "+" : ""}${value.toFixed(digits)}%`;
 }
 
+/** A percent-scale magnitude (an error, a width): "1.20%", no gain sign. Missing or non-finite is `missing`. */
+export function formatPercent(value: number | null | undefined, digits = 2, missing = "—"): string {
+  if (value == null || !Number.isFinite(value)) return missing;
+  return `${value.toFixed(digits)}%`;
+}
+
 /** A fraction (`0.4` means 40%), en-IN formatted: "40%". Missing or non-finite is `missing`, never 0%. */
 export function formatFractionPercent(value: number | null | undefined, digits = 0, missing = "—"): string {
   if (value == null || !Number.isFinite(value)) return missing;

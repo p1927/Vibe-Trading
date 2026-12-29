@@ -4,7 +4,7 @@ import type { IndexBacktestReport } from "@/lib/api";
 import { NiftyHistoricalChart } from "@/components/charts/NiftyHistoricalChart";
 import { DayMoveCauses } from "@/components/prediction/DayMoveCauses";
 import { formatIst } from "@/lib/istTime";
-import { formatNumber, formatSignedPercent } from "@/lib/formatters";
+import { formatNumber, formatPercent, formatSignedPercent } from "@/lib/formatters";
 
 
 interface Props {
@@ -135,7 +135,7 @@ export function BacktestEvaluationPanel({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="text-[11px]">
           <span className="text-muted-foreground">Out-of-sample MAE</span>
-          <p className="text-lg font-semibold tabular-nums">{formatSignedPercent(metrics.mae_pct)}</p>
+          <p className="text-lg font-semibold tabular-nums">{formatPercent(metrics.mae_pct)}</p>
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Direction hit rate</span>
@@ -168,7 +168,7 @@ export function BacktestEvaluationPanel({
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Train MAE</span>
-          <p className="text-lg font-semibold tabular-nums">{formatSignedPercent(metrics.in_sample_mae_pct)}</p>
+          <p className="text-lg font-semibold tabular-nums">{formatPercent(metrics.in_sample_mae_pct)}</p>
         </div>
       </div>
 
@@ -250,7 +250,7 @@ export function BacktestEvaluationPanel({
                         <td className="py-1.5 text-muted-foreground">
                           {topDrivers.length
                             ? topDrivers
-                                .map((d) => `${d.label}: ${formatSignedPercent(d.change_pct)}`)
+                                .map((d) => `${d.label}: ${d.change_label ?? formatSignedPercent(d.change_pct)}`)
                                 .join(" · ")
                             : "—"}
                         </td>
@@ -265,7 +265,7 @@ export function BacktestEvaluationPanel({
                                 <ul className="space-y-0.5">
                                   {(row.factor_drivers ?? []).map((d) => (
                                     <li key={d.factor}>
-                                      {d.label}: {d.prev} → {d.current} ({formatSignedPercent(d.change_pct)})
+                                      {d.label}: {d.prev} → {d.current} ({d.change_label ?? formatSignedPercent(d.change_pct)})
                                     </li>
                                   ))}
                                 </ul>
@@ -335,7 +335,7 @@ export function BacktestEvaluationPanel({
                 <th className="py-1.5 pr-3">Nifty</th>
                 <th className="py-1.5 pr-3">Predicted {report.horizon_days}d</th>
                 <th className="py-1.5 pr-3">Actual {report.horizon_days}d</th>
-                <th className="py-1.5 pr-3">Error</th>
+                <th className="py-1.5 pr-3">Error (actual − predicted)</th>
                 <th className="py-1.5">Hit</th>
               </tr>
             </thead>
@@ -355,7 +355,8 @@ export function BacktestEvaluationPanel({
                         <span className="ml-1 text-muted-foreground">→ {formatNumber(row.implied_level, { maximumFractionDigits: 0 })}</span>
                       </td>
                       <td className="py-1.5 pr-3 tabular-nums">{formatSignedPercent(row.actual_forward_return_pct)}</td>
-                      <td className="py-1.5 pr-3 tabular-nums">{formatSignedPercent(row.error_pct)}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{/* stored as predicted − actual; shown the way the scoreboard and replay show it */}
+                        {formatSignedPercent(row.error_pct == null ? row.error_pct : -row.error_pct)}</td>
                       <td className="py-1.5">{row.direction_correct == null ? "—" : row.direction_correct ? "✓" : "✗"}</td>
                     </tr>
                     {open ? (
@@ -387,7 +388,7 @@ export function BacktestEvaluationPanel({
                               <ul className="space-y-0.5">
                                 {(row.factor_drivers ?? []).map((d) => (
                                   <li key={d.factor}>
-                                    {d.label}: {d.prev} → {d.current} ({formatSignedPercent(d.change_pct)})
+                                    {d.label}: {d.prev} → {d.current} ({d.change_label ?? formatSignedPercent(d.change_pct)})
                                   </li>
                                 ))}
                               </ul>

@@ -5446,6 +5446,7 @@ export interface IndexAccuracy {
   direction_hit_rate_walk_forward?: number | null;
   direction_sample_count?: number | null;
   direction_hit_rate_14d?: number | null;
+  direction_sample_count_14d?: number | null;
   /** The settled headline rows split by what stood behind the number: a model, or `no_model_edge` (D539). */
   by_headline_basis?: Record<
     string,
@@ -6785,6 +6786,7 @@ export interface IndexBacktestDailyEval {
     t1?: number;
     delta?: number;
     change_pct?: number;
+    change_label?: string | null;
   }>;
   factor_snapshot_t0?: Record<string, number>;
   factor_snapshot_t1?: Record<string, number>;
@@ -6796,6 +6798,7 @@ export interface IndexBacktestDailyEval {
     prev?: number;
     current?: number;
     change_pct?: number;
+    change_label?: string | null;
   }>;
   calendar_events?: Array<{ type?: string; event?: string; description?: string }>;
   calendar_events_at_maturity?: Array<{ type?: string; event?: string; description?: string }>;
@@ -6820,6 +6823,7 @@ export interface IndexBacktestDrawdown {
     prev?: number;
     current?: number;
     change_pct?: number;
+    change_label?: string | null;
   }>;
   calendar_events?: Array<{ type?: string; event?: string; description?: string }>;
   worst_movers?: IndexBacktestConstituentMover[];
@@ -6887,6 +6891,7 @@ export interface IndexDayAttribution {
     prev?: number;
     current?: number;
     change_pct?: number;
+    change_label?: string | null;
   }>;
   calendar_events?: Array<{ type?: string; event?: string; description?: string }>;
   narrative?: string[];
@@ -7951,6 +7956,7 @@ export interface IndexMissAnalysisRow {
     t1?: number;
     delta?: number;
     change_pct?: number;
+    change_label?: string | null;
   }>;
   headlines_at_maturity?: Array<{ title?: string; source?: string }>;
   causal_hypotheses?: CausalHypothesis[];

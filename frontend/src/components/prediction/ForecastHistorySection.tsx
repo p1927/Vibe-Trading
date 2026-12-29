@@ -49,7 +49,9 @@ export function ForecastHistorySection({
         <p className="mt-1 text-[11px] text-muted-foreground">
           {!view.bundle && view.loading
             ? "Loading forecast history…"
-            : uniqueDays === 0
+            : uniqueDays === 0 && view.error
+              ? "Forecast history failed to load."
+              : uniqueDays === 0
               ? "No recorded forecasts in the last 90 days."
               : uniqueDays < 2
                 ? `${uniqueDays} calendar day recorded — charts show today's forecast; more daily points accumulate after each Run analysis on different days.`
@@ -75,8 +77,8 @@ export function ForecastHistorySection({
         <p className="text-[11px] text-red-600 dark:text-red-400">Forecast history failed: {view.error}</p>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2" data-testid="forecast-history-charts">
-        <IndexForecastLevelChart rows={chartRows} horizonDays={horizonDays} height={240} />
-        <IndexForecastReturnChart rows={chartRows} horizonDays={horizonDays} height={240} />
+        <IndexForecastLevelChart rows={chartRows} horizonDays={horizonDays} height={240} error={view.error} />
+        <IndexForecastReturnChart rows={chartRows} horizonDays={horizonDays} height={240} error={view.error} />
       </div>
 
       {daily.length >= 1 ? (

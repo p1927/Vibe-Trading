@@ -37,14 +37,6 @@ export function rowState(
   return matured ? "no-eval" : "pending";
 }
 
-/** Matured points at `horizon` that carry a band, and how many of them landed inside it. */
-export function bandCount(records: ReplayRecord[], sourceId: string, horizon: number): { inside: number; total: number } {
-  const pts = records
-    .filter((r) => r.source_id === sourceId)
-    .flatMap((r) => r.points.filter((p) => p.horizon_days === horizon && p.matured && p.in_band != null));
-  return { inside: pts.filter((p) => p.in_band).length, total: pts.length };
-}
-
 /** Flagged-record count and the largest recorded-spot vs issue-day-close gap among them; null when none flagged. */
 export function spotSuspectSummary(records: ReplayRecord[]): { count: number; gapPct: number | null } | null {
   const flagged = records.filter((r) => r.meta?.spot_suspect === true);

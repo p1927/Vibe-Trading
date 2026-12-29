@@ -98,6 +98,8 @@ export function PredictionMissAnalysisPanel({
   const cfByKey = new Map((counterfactual ?? []).map((row) => [rowKey(row), row]));
   const patterns = summary.top_miss_patterns ?? [];
   const categories = summary.miss_categories ?? {};
+  // no call had a direction: "0 misses" out of them would read as a clean record
+  const noCalls = summary.hit_count === 0 && summary.miss_count === 0;
 
   return (
     <div className="space-y-4 rounded-xl border bg-card p-4 shadow-sm">
@@ -151,9 +153,10 @@ export function PredictionMissAnalysisPanel({
         <div className="text-[11px]">
           <span className="text-muted-foreground">Misses</span>
           <p className="text-lg font-semibold tabular-nums">
-            {summary.miss_count ?? misses.length}
-            {report.eval_count != null ? ` / ${report.eval_count}` : null}
+            {noCalls ? "—" : summary.miss_count ?? misses.length}
+            {!noCalls && report.eval_count != null ? ` / ${report.eval_count}` : null}
           </p>
+          {noCalls ? <p className="text-[10px] text-muted-foreground">no directional calls</p> : null}
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">MAE</span>

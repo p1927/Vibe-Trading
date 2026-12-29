@@ -3,18 +3,21 @@ import { initEChart } from "@/lib/echarts";
 import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import type { IssueTimelinePoint } from "@/lib/forecastReplay/timeline";
+import { LoadFailed } from "@/components/prediction/LoadFailed";
 
 interface Props {
   rows: IssueTimelinePoint[];
   horizonDays?: number;
   height?: number;
+  /** The request behind this chart failed: say so, never "no data". */
+  error?: string | null;
 }
 
 function fmtDate(day: string): string {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
-export function IndexForecastReturnChart({ rows, horizonDays = 14, height = 200 }: Props) {
+export function IndexForecastReturnChart({ rows, horizonDays = 14, height = 200, error }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const { dark } = useDarkMode();
 
@@ -86,6 +89,8 @@ export function IndexForecastReturnChart({ rows, horizonDays = 14, height = 200 
       chart.dispose();
     };
   }, [sorted, horizonDays, dark]);
+
+  if (!rows.length && error) return <LoadFailed what="Forecast returns" error={error} />;
 
   if (!rows.length) {
     return (

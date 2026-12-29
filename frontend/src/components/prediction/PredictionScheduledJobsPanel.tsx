@@ -203,7 +203,13 @@ export function PredictionScheduledJobsPanel() {
           {!statusLoaded ? (statusUnknown ? "unknown" : "checking…") : executorRunning ? "RUNNING" : masterEnvOn ? "PAUSED" : "OFF"}
         </span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
-          Index jobs: {!statusLoaded ? "unknown" : env?.index_research_enable_scheduler ? "registered" : "not registered"}
+          {/* the env flag only registers jobs at startup: listed jobs are registered whatever it says now */}
+          Index jobs:{" "}
+          {!statusLoaded
+            ? "unknown"
+            : jobs.length && jobs.every((j) => j.paused)
+              ? "registered, paused"
+              : jobs.length || env?.index_research_enable_scheduler ? "registered" : "not registered"}
         </span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
           Live monitor: {!statusLoaded ? "unknown" : env?.index_monitor_enable_scheduler ? "ON" : "OFF"}
@@ -260,7 +266,7 @@ export function PredictionScheduledJobsPanel() {
                   >
                     {job.schedule} · {paused ? "no next run" : `next ${fmtNextRun(job.next_run_at)}`} · {statusLabel}
                     {paused ? (job.auto_paused_reason ? " — auto-paused (restart)" : " — paused") : ""}
-                    {failed ? " — click Run now to retry" : ""}
+                    {failed ? (paused ? " — resume it in the Scheduler to retry" : " — click Run now to retry") : ""}
                     {staleRunning ? " — stuck RUNNING; reload API or wait for stale recovery" : ""}
                   </p>
                   {job.last_error ? (
