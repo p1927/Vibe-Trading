@@ -2325,10 +2325,14 @@ export const api = {
   // directly from the *exact* candidate the user reviewed (not a ticker+name lookup against
   // a different pipeline), so approving it and calling executeTradeBasket makes the order
   // visible to outcome_ledger the same way the chat/Advisory-board widget flows are.
-  prepareSelectorWidget: (ticker: string, candidate: SelectorCandidate) =>
+  prepareSelectorWidget: (
+    ticker: string,
+    candidate: SelectorCandidate,
+    snapshot: { as_of?: string; spot?: number; expiry_date?: string },
+  ) =>
     request<SelectorPrepareWidgetResponse>("/options/india/selector/prepare-widget", {
       method: "POST",
-      body: JSON.stringify({ ticker, candidate }),
+      body: JSON.stringify({ ticker, candidate, ...snapshot }),
     }),
 
   // Execution advisor (module 7) — advisory-only, never mutates an order.

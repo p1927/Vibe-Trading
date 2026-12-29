@@ -136,3 +136,18 @@ def test_vision_ocr_never_sends_a_minimax_call_to_the_openai_url(monkeypatch) ->
     config = _resolve_provider_config()
     assert config["base_url"] == "https://api.minimax.io/v1"
     assert config["api_key"] == ""
+
+
+@pytest.mark.parametrize("provider", ["claude-cli", "openai", "deepseek"])
+def test_a_session_cannot_select_a_refused_provider(provider):
+    """The per-session model override is refused when saved, not only when a turn builds the client."""
+    from src.providers.selection import ModelSelectionError, validate_model_selection
+
+    with pytest.raises(ModelSelectionError, match="minimax.*nvidia"):
+        validate_model_selection({"provider": provider, "model": "some-model"})
+
+
+def test_a_session_can_select_the_served_provider():
+    from src.providers.selection import validate_model_selection
+
+    assert validate_model_selection({"provider": "minimax", "model": "MiniMax-M3"})[0].provider == "minimax"
