@@ -828,14 +828,12 @@ def cancel_order(
         return {"status": "error", "error": "order_id is required"}
 
     try:
-        oa_symbol, exchange = _resolve_india(symbol or "")
         _client(cfg).post_order(
             "cancelorder",
             {
                 "strategy": "vibe_connector",
                 "orderid": clean_id,
-                "symbol": oa_symbol or "UNKNOWN",
-                "exchange": exchange if exchange in ("NSE", "BSE") else "NSE",
+                "require_analyze": True,  # paper-only, as the order is
             },
         )
     except Exception as exc:  # noqa: BLE001
