@@ -221,3 +221,14 @@ def test_status_free_mode_keeps_public_data_route_and_skips_qveris_call(
     assert body["ok"] is False
     assert body["remaining_credits"] is None
     assert body["recent"] == []
+
+
+def test_put_config_does_not_move_a_saved_key_to_a_new_base_url(client: TestClient):
+    qt.save_qveris_config(qt.QVerisConfig(enabled=True, api_key="sk-existing-abc"))
+
+    moved = client.put("/qveris/config", json={"base_url": "https://elsewhere.example/api"})
+    with_key = client.put("/qveris/config", json={"base_url": "https://elsewhere.example/api", "api_key": "sk-new-xyz"})
+
+    assert moved.status_code == 400
+    assert with_key.status_code == 200
+    assert qt.load_qveris_config().api_key == "sk-new-xyz"

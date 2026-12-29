@@ -1665,3 +1665,13 @@ def test_probe_failures_redact_url_credentials_and_do_not_write(
     assert STORED_SECRET not in response.text
     assert "proxy.local:notaport" in response.text
     assert path.read_bytes() == before
+
+
+def test_saved_password_does_not_follow_a_new_smtp_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _path = _client(tmp_path, monkeypatch, channels={"email": _email_section()})
+    moved = {"smtp_host": "smtp.elsewhere.example"}
+
+    for response in (client.post("/channels/email/test", json={"config": moved, "smtp_only": True}),
+                     client.put("/channels/config/email", json={"config": moved})):
+        assert response.status_code == 422
+        assert response.json()["detail"]["fields"] == ["imap_password", "smtp_password"]

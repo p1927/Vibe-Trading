@@ -19,6 +19,8 @@ here; they remain file-configured.
 
 from __future__ import annotations
 
+import re
+
 import asyncio
 import logging
 from collections import defaultdict
@@ -330,6 +332,23 @@ def _reject_validation(fields: list[str]) -> HTTPException:
     )
 
 
+_DESTINATION_KEY = re.compile(r"host|url|uri|server|endpoint|proxy", re.IGNORECASE)
+
+
+def _require_secrets_for_new_destination(name: str, stored: dict[str, Any], patch: dict[str, Any],
+                                         clears: list[str]) -> None:
+    """Saved secrets are write-only, so they do not follow a changed host, URL, server or proxy: whoever changes
+    where the channel connects enters its secrets again."""
+    before = _effective_section(name, stored)
+    moved = [k for k, v in patch.items()
+             if _DESTINATION_KEY.search(k) and not _is_secret_key(name, k) and str(before.get(k, "")) != str(v)]
+    kept = [k for k, v in stored.items()
+            if v and _is_secret_key(name, k) and k not in patch and k not in clears
+            and k != "pdf_password"]  # opens attachments locally, never sent
+    if moved and kept:
+        raise _reject_validation(sorted(kept))
+
+
 def _ephemeral_kwargs(name: str) -> dict[str, Any]:
     """Return adapter-specific constructor kwargs for ephemeral instances.
 
@@ -473,6 +492,7 @@ async def _apply_update(name: str, payload: ChannelConfigUpdateRequest) -> dict[
         stored, _normalize_nullable_blanks(name, _patch_of(name, payload.config))
     )
     clears = _clear_flags(payload.model_extra)
+    _require_secrets_for_new_destination(name, stored, patch, clears)
     merged = {**stored, **patch}
     for key in clears:
         merged.pop(key, None)
@@ -552,6 +572,7 @@ async def _run_test(name: str, body: dict[str, Any] | None, clears: list[str], *
     patch = _drop_echoed_url_rewrites(
         stored, _normalize_nullable_blanks(name, _patch_of(name, body or {})),
     )
+    _require_secrets_for_new_destination(name, stored, patch, clears)
     merged = {**stored, **patch}
     for key in clears:
         merged.pop(key, None)
