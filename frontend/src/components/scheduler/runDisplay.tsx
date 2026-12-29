@@ -66,7 +66,8 @@ export function resultNote(run: ScheduledRun): { tone: StatusTone; text: string 
       ? { tone: "neutral", text: "Completed, but no result summary was recorded." }
       : null;
   }
-  const status = typeof summary.status === "string" ? summary.status.toLowerCase() : "";
+  const reported = typeof summary.status === "string" ? summary.status.toLowerCase() : "";
+  const status = !reported && summary.skipped === true ? "skipped" : reported; // handlers that only set the flag
   const failed = summary.had_errors === true || FAILED.has(status);
   if (!failed && !DEGRADED.has(status)) return null;
   const detail = [summary.reason, summary.error, summary.message].find(

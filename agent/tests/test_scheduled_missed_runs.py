@@ -6,6 +6,7 @@ import asyncio
 
 from src.scheduled_research.executor import ScheduledResearchExecutor
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
+from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY
 from src.scheduled_research.store import ScheduledResearchJobStore
 
 _DAY = 24 * 60 * 60 * 1000
@@ -53,3 +54,27 @@ def test_non_collection_jobs_are_not_reported(tmp_path, monkeypatch) -> None:
     job, issues, _ = _run(tmp_path, monkeypatch, job_type="options_position_monitor", overdue_ms=3 * _DAY)
 
     assert "_missed_runs" not in job.config and not issues
+
+
+def test_a_skipped_run_is_rolled_up_as_skipped(tmp_path, monkeypatch) -> None:
+    rollups: list = []
+    monkeypatch.setattr(
+        "trade_integrations.observability.emitter.emit_job_rollup", lambda rollup, **_: rollups.append(rollup)
+    )
+    monkeypatch.setattr("trade_integrations.observability.emitter.emit", lambda *a, **k: None)
+    monkeypatch.setenv("STACK_PROFILE", "release")
+    store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+    store.create(
+        ScheduledResearchJob(
+            id="snap", prompt="snapshot", schedule=str(_DAY), next_run_at=1, status=JobStatus.PENDING,
+            created_at=0, config={"job_type": "oi_snapshot"},
+        )
+    )
+
+    async def dispatch(job):
+        job.config[LAST_RESULT_CONFIG_KEY] = {"skipped": True, "reason": "session_running"}
+
+    asyncio.run(ScheduledResearchExecutor(store, dispatch, now_fn=lambda: 2).tick(2))
+
+    assert [r.status for r in rollups] == ["skipped"]
+    assert not rollups[0].silent_failure()
