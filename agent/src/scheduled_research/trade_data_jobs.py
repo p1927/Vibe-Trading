@@ -157,38 +157,40 @@ def register_default_trade_data_jobs(store: ScheduledResearchJobStore) -> int:
         is_hub_calibration_scheduler_enabled,
         is_hub_unified_calibration_enabled,
     )
+    from src.scheduled_research.job_tier_policy import collection_job_dispatch_enabled, current_stack_profile
 
-    unified_subsumes_fills_and_archive = (
-        is_hub_calibration_scheduler_enabled() and is_hub_unified_calibration_enabled()
-    )
+    subsumed: list[tuple[str, str]] = []
+    if is_hub_calibration_scheduler_enabled() and is_hub_unified_calibration_enabled():
+        subsumed.append(("hub-research-history-archive", JOB_TYPE_RESEARCH_HISTORY_ARCHIVE))
+        # The unified morning job is collection work and dispatches on release only, while every tier has its
+        # own sandbox DB: off release the per-tier fills export stays the thing that reads it.
+        if collection_job_dispatch_enabled(current_stack_profile()):
+            subsumed.append(("hub-trade-fills-export", JOB_TYPE_TRADE_FILLS_EXPORT))
 
     created = 0
     now_ms = int(time.time() * 1000)
 
-    if unified_subsumes_fills_and_archive:
-        # Registration only adds; rows persisted before the gate existed would keep running the
-        # work the unified jobs already do. Registration stays the one source of truth.
-        for job_id, job_type in (
-            ("hub-trade-fills-export", JOB_TYPE_TRADE_FILLS_EXPORT),
-            ("hub-research-history-archive", JOB_TYPE_RESEARCH_HISTORY_ARCHIVE),
-        ):
-            job = store.get(job_id)
-            if job is not None and job.config.get("job_type") == job_type:
-                store.delete(job_id)
-                logger.info("removed %s: subsumed by the unified hub calibration jobs", job_id)
-    else:
-        created += _register_fills_and_archive_jobs(store, now_ms, enabled)
+    # Registration only adds; rows persisted before the gate existed would keep running the
+    # work the unified jobs already do. Registration stays the one source of truth.
+    for job_id, job_type in subsumed:
+        job = store.get(job_id)
+        if job is not None and job.config.get("job_type") == job_type:
+            store.delete(job_id)
+            logger.info("removed %s: subsumed by the unified hub calibration jobs", job_id)
+    created += _register_fills_and_archive_jobs(store, now_ms, enabled, skip={job_id for job_id, _ in subsumed})
     created += _register_nse_browser_jobs(store, now_ms, enabled)
     return created
 
 
-def _register_fills_and_archive_jobs(store: ScheduledResearchJobStore, now_ms: int, enabled: bool) -> int:
+def _register_fills_and_archive_jobs(
+    store: ScheduledResearchJobStore, now_ms: int, enabled: bool, *, skip: set[str]
+) -> int:
     created = 0
     reason = None if enabled else "TRADE_DATA_ENABLE_SCHEDULER disabled (D80)"
     fills_cron = get_env_config().trade.trade_fills_export_cron.strip()
     validate_schedule(fills_cron)
     fills_job_id = "hub-trade-fills-export"
-    if store.get(fills_job_id) is None:
+    if fills_job_id not in skip and store.get(fills_job_id) is None:
         store.upsert(
             ScheduledResearchJob(
                 id=fills_job_id,
@@ -209,7 +211,7 @@ def _register_fills_and_archive_jobs(store: ScheduledResearchJobStore, now_ms: i
     archive_cron = get_env_config().trade.research_history_archive_cron.strip()
     validate_schedule(archive_cron)
     archive_job_id = "hub-research-history-archive"
-    if store.get(archive_job_id) is None:
+    if archive_job_id not in skip and store.get(archive_job_id) is None:
         store.upsert(
             ScheduledResearchJob(
                 id=archive_job_id,
