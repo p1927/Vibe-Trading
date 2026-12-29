@@ -451,3 +451,21 @@ def test_goal_write_without_a_current_goal_stays_not_found(tmp_path, tool_class,
     result = json.loads(tool.execute(**args))
 
     assert result["error_type"] == "not_found"
+
+
+def test_an_absolute_artifact_path_without_a_run_dir_is_checked_against_the_import_roots(tmp_path, monkeypatch):
+    """`safe_document_path` takes the roots: without them every such call raised TypeError."""
+    from src.tools import goal_tool
+
+    seen = {}
+
+    def fake(path, *, roots):
+        seen["roots"] = roots
+        return tmp_path / "missing.txt"
+
+    monkeypatch.setattr(goal_tool, "safe_document_path", fake)
+    _run_id, artifact_path, artifact_hash = goal_tool._trace_fields_from_runtime(
+        {"artifact_path": str(tmp_path / "a.txt")}, roots="the-roots"
+    )
+    assert seen == {"roots": "the-roots"}
+    assert (artifact_path, artifact_hash) == (str(tmp_path / "a.txt"), None)

@@ -96,7 +96,7 @@ def _trace_fields_from_runtime(kwargs: dict[str, Any], *, roots: FileRoots) -> t
             else:
                 # Same import-root boundary the store verifies against; otherwise any readable
                 # file's sha256 could be probed through this tool.
-                resolved = safe_document_path(str(raw_path))
+                resolved = safe_document_path(str(raw_path), roots=roots)
             artifact_candidate = resolved
 
     if artifact_candidate is not None and artifact_candidate.is_file() and not artifact_hash:
