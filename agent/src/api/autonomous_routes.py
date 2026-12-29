@@ -441,6 +441,7 @@ def delete_agent_route(
         FlattenIncompleteError,
         OpenPositionsConflictError,
         OpenPositionsLookupError,
+        OrdersAwaitingApprovalError,
     )
 
     svc = _session_service()
@@ -451,6 +452,8 @@ def delete_agent_route(
             session_service=svc,
             flatten_positions=flatten_positions,
         )
+    except OrdersAwaitingApprovalError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except OpenPositionsConflictError as exc:
         raise HTTPException(
             status_code=409,
