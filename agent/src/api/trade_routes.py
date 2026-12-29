@@ -3157,10 +3157,13 @@ def get_index_prediction_forecast_replay(
     _auth: None = Depends(require_local_or_auth),
 ) -> ForecastReplayResponse:
     """Every forecast source's records joined to realised closes (read-only; one bad family is a 200)."""
+    from trade_integrations.dataflows.company_research.market import india_trading_date_iso
+
     sent = (ticker or "NIFTY").strip()  # an unsupported ticker is echoed in the 422 exactly as sent
     key = sent.upper()
     try:
-        end_d = datetime.strptime(end, "%Y-%m-%d").date() if end else datetime.now(timezone.utc).date()
+        # "Today" is the IST date: the replay buckets forecasts by IST issue day (prediction_pipeline ADD rule 5).
+        end_d = datetime.strptime(end or india_trading_date_iso(), "%Y-%m-%d").date()
         start_d = datetime.strptime(start, "%Y-%m-%d").date() if start else end_d - timedelta(days=90)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"start/end must be YYYY-MM-DD: {exc}") from exc

@@ -1,3 +1,4 @@
+import { istTodayIso } from "@/lib/istTime";
 import { useCallback, useState } from "react";
 import { Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { ExternalPredictionCard } from "@/components/prediction/ExternalPredictionCard";
@@ -485,7 +486,7 @@ export function ExternalPredictionsPanel({
 
   // one request for every card: the registered sources of the visible forecasts, one shared window
   const replayIds = [...new Set(visiblePredictions.filter((p) => sourceMap.has(p.source_id)).map((p) => externalSourceId(p.source_id)))].sort();
-  const { start, end } = externalWindow(visiblePredictions, new Date().toISOString().slice(0, 10));
+  const { start, end } = externalWindow(visiblePredictions, istTodayIso());
   const replay = useForecastReplay({ ticker: "NIFTY", sources: replayIds, start, end, horizon: horizonDays, provenance: "live" });
 
   return (

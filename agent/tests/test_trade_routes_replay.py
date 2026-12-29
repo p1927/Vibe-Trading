@@ -167,3 +167,18 @@ def test_replay_calendar_reports_unconfigured_without_token(monkeypatch) -> None
     body = res.json()
     assert body["configured"] is False
     assert body["days"] == []
+
+
+def test_forecast_replay_default_window_ends_on_the_ist_day() -> None:
+    """A forecast issued 00:00-05:30 IST is bucketed under the IST day, which the UTC date has not reached yet."""
+    captured: dict[str, Any] = {}
+
+    def fake_build(ticker, source_ids, start, end, *args):
+        captured["end"] = end
+        raise ValueError("stop here")
+
+    with patch(
+        "trade_integrations.dataflows.company_research.market.india_trading_date_iso", return_value="2031-03-05"
+    ), patch("trade_integrations.dataflows.prediction_ledger_bridge.build_forecast_replay", side_effect=fake_build):
+        assert _client().get("/trade/index-prediction/forecast-replay").status_code == 422
+    assert captured["end"] == "2031-03-05"
