@@ -22,6 +22,8 @@ import time
 from collections import deque
 from typing import Any, Awaitable, Callable, Deque, Dict, List
 
+from src.tools.redaction import redact_text
+
 _MAX_LOGS_PER_JOB = 500
 
 _LOCK = threading.Lock()
@@ -38,7 +40,9 @@ def print_instead_of_buffering() -> None:
 
 
 def append_log(job_id: str, message: str) -> None:
-    """Append one log line for ``job_id``, evicting the oldest once past 500."""
+    """Append one log line for ``job_id``, evicting the oldest once past 500. Lines are served over SSE and end up
+    in the persisted stage trail, so a vendor error's credentials are scrubbed here."""
+    message = redact_text(message)
     if _PRINT_INSTEAD:
         print(message, flush=True)
         return
