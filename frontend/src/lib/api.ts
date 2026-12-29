@@ -3554,6 +3554,9 @@ export interface TradePlanRecommended {
   max_loss?: number;
   net_max_profit?: number;
   net_max_loss?: number;
+  /** The side has no bound; the max figure is then only the P&L at the chart's edge. */
+  unlimited_profit?: boolean;
+  unlimited_loss?: boolean;
 }
 
 export interface RankedStrategy {
@@ -3582,6 +3585,8 @@ export interface TradePlanLeg {
   price?: number;
   strike?: number;
   option_type?: string;
+  /** Set on a calendar's legs; absent means the plan's expiry. */
+  expiry?: string;
 }
 
 export interface TradePlanStaleness {

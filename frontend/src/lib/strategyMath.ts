@@ -469,6 +469,9 @@ export function probabilityOfProfit(
 
 /** Days to expiry (approximate, at 15:30 IST expiry close). */
 export function parseExpiryDate(expiry: string): Date | null {
+  // A hub trade plan spells an expiry ISO, `2026-04-28`.
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expiry)
+  if (iso) return new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), 10, 0, 0))
   // Format: DDMMMYY e.g. 28APR26
   const m = /^(\d{1,2})([A-Z]{3})(\d{2})$/.exec(expiry)
   if (!m) return null

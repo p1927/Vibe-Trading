@@ -85,10 +85,11 @@ export function formatTradeWidgetContextBlock(): string | null {
   const originalLines = adj.original_legs.map((l) => `- ${formatLegLine(l)}`).join("\n");
   const adjustedLines = adj.adjusted_legs.map((l) => `- ${formatLegLine(l)}`).join("\n");
   const payoff = adj.payoff_summary;
+  const bound = (v: number) => (Number.isFinite(v) ? `₹${Math.round(v)}` : "unlimited");
   const payoffLines = payoff
     ? [
-        payoff.max_profit != null ? `max profit (est.): ₹${Math.round(payoff.max_profit)}` : null,
-        payoff.max_loss != null ? `max loss (est.): ₹${Math.round(payoff.max_loss)}` : null,
+        payoff.max_profit != null ? `max profit (est.): ${bound(payoff.max_profit)}` : null,
+        payoff.max_loss != null ? `max loss (est.): ${bound(payoff.max_loss)}` : null,
         payoff.breakevens?.length
           ? `breakevens (est.): ${payoff.breakevens.map((b) => b.toFixed(0)).join(", ")}`
           : null,
