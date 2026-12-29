@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 import type { IndexPredictionArtifact } from "@/lib/api";
 import { tradeUiDeepLink } from "@/lib/trade-ui";
+import { readDirectionConfidence } from "@/lib/directionConfidence";
 import { formatIst } from "@/lib/istTime";
 import { formatNumber, formatSignedPercent } from "@/lib/formatters";
 
@@ -71,10 +72,8 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
   const spot = artifact.spot;
   const expected = pred.expected_return_pct;
   const directionView = String(pred.direction_view || pred.view || "neutral");
-  const lowDirectionConf =
-    directionConf != null &&
-    Number.isFinite(Number(directionConf)) &&
-    Number(directionConf) < 0.55;
+  const direction = readDirectionConfidence(directionConf, directionView);
+  const lowDirectionConf = direction.modest;
   const directionReturnConflict =
     expected != null &&
     Number.isFinite(expected) &&
@@ -266,7 +265,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       {(lowDirectionConf || directionReturnConflict) && !pred.sign_conflict ? (
         <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
           Calibrated direction confidence is modest (
-          {directionConf != null ? `${Math.round(Number(directionConf) * 100)}%` : "—"}) — raw model score{" "}
+          {direction.value != null ? `${Math.round(direction.value * 100)}%` : "—"}) — raw model score{" "}
           {modelDirectionScore != null ? `${Math.round(Number(modelDirectionScore) * 100)}%` : "—"} is capped to
           walk-forward OOS hit rate ({hitRate != null ? `${Math.round(Number(hitRate) * 100)}%` : "—"}).
         </div>
@@ -291,20 +290,12 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
             ? `${Math.round(Number(modelDirectionScore) * 100)}%`
             : "—"
         }
-        sub="Raw Ridge logit before OOS calibration"
+        sub="Raw chance Nifty rises, before OOS calibration"
       />
       <StatCard
         label="Direction confidence"
-        value={
-          directionConf != null && Number.isFinite(Number(directionConf))
-            ? `${Math.round(Number(directionConf) * 100)}%`
-            : "—"
-        }
-        sub={
-          pred.direction_view
-            ? `View ${String(pred.direction_view)} · calibrated to OOS`
-            : "Calibrated to walk-forward OOS"
-        }
+        value={direction.value != null ? `${Math.round(direction.value * 100)}%` : "—"}
+        sub={direction.meaning}
       />
       <StatCard
         label="Range band (± half-width)"
