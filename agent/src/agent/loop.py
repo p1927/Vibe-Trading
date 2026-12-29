@@ -32,6 +32,7 @@ from src.core.atomic_write import write_json_atomic
 from src.agent.compaction_policy import (
     adjust_cut_idx_for_tool_batches,
     is_protected_tool,
+    is_supersedable_tool,
 )
 from src.agent.context import ContextBuilder
 from src.agent.grounding import GroundingLedger
@@ -483,6 +484,31 @@ def _is_cleared(content: Any) -> bool:
     return isinstance(content, str) and content.startswith(_CLEARED_PREFIX)
 
 
+def _superseded_poll_results(messages: list) -> set[int]:
+    """``id()`` of read-only poll results that a later identical call replaced.
+
+    Identical means same tool name and same arguments, so a quote for another
+    symbol replaces nothing; only a successful, still-readable result replaces.
+    """
+    calls: dict[Any, tuple] = {}
+    older: dict[tuple, list[int]] = {}
+    superseded: set[int] = set()
+    for msg in messages:
+        for tc in msg.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            calls[tc.get("id")] = (fn.get("name"), str(fn.get("arguments")))
+        if msg.get("role") != "tool" or not is_supersedable_tool(msg.get("name")):
+            continue
+        key = calls.get(msg.get("tool_call_id"))
+        if key is None:
+            continue
+        content = msg.get("content", "")
+        if _is_tool_success(content) and not _result_data_gone(content):
+            superseded.update(older.pop(key, []))
+        older.setdefault(key, []).append(id(msg))
+    return superseded
+
+
 def _microcompact(messages: list) -> list:
     """Layer 1: silently prune old tool results, keeping the most recent N intact.
 
@@ -499,8 +525,9 @@ def _microcompact(messages: list) -> list:
     if len(tool_msgs) <= KEEP_RECENT:
         return []
     newly_cleared = []
+    superseded = _superseded_poll_results(messages)
     for msg in tool_msgs[:-KEEP_RECENT]:
-        if is_protected_tool(msg.get("name")):
+        if is_protected_tool(msg.get("name")) and id(msg) not in superseded:
             continue
         content = msg.get("content", "")
         # Skip a result already cleared: the marker is itself >100 chars, so

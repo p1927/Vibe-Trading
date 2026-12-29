@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForecastReplay } from "@/hooks/useForecastReplay";
 import { sourceStyle, type SourceStyle } from "@/lib/forecastReplay/sourceStyle";
 import type { Provenance, ReplayRecord, ReplaySource } from "@/lib/forecastReplay/types";
+import { istTodayIso } from "@/lib/istTime";
 import { forHorizon, MAX_REPLAY_SOURCES, selectionForMode, shiftDays, toggleSelection, uniqueBy } from "@/lib/forecastReplay/view";
 
 export interface ReplayViewOptions {
@@ -22,7 +23,7 @@ export function useReplayView(o: ReplayViewOptions) {
   const [selected, setSelected] = useState<string[]>(() => [...new Set(o.defaultSources)]);
   const [provenance, setProvenance] = useState<Provenance[]>(o.defaultProvenance);
   const [windowDays, setWindowDays] = useState(o.windowDays ?? 90);
-  const [end, setEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [end, setEnd] = useState(() => istTodayIso());
 
   const { bundle, loading, error, refetch } = useForecastReplay({
     ticker: o.ticker,

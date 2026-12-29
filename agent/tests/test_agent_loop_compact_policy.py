@@ -114,3 +114,34 @@ def test_floor_is_recorded_and_reset_per_attempt(tmp_path: Path, monkeypatch: py
     assert agent._compact_floor_tokens > 0
     src = inspect.getsource(AgentLoop.run)
     assert "_compact_floor_tokens = 0" in src and "_auto_compact_count = 0" in src
+
+
+def _call(call_id: str, name: str, args: str, content: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": call_id, "function": {"name": name, "arguments": args}}],
+        },
+        {"role": "tool", "tool_call_id": call_id, "name": name, "content": content},
+    ]
+
+
+def test_microcompact_keeps_only_latest_identical_protected_poll() -> None:
+    big = "x" * 5_000
+    messages: list[dict[str, Any]] = []
+    for i in range(10):
+        messages += _call(f"s{i}", "mcp_get_research_status", '{"id": 1}', big)
+    messages += _call("other", "get_us_quote", '{"symbol": "A"}', big)
+    messages += _call("other2", "get_us_quote", '{"symbol": "B"}', big)
+    messages += _call("o1", "place_order", "{}", big)
+    messages += _call("o2", "place_order", "{}", big)
+    # A later failed poll must not evict the last good result.
+    messages += _call("err", "mcp_get_research_status", '{"id": 1}', '{"status": "error"}')
+    for i in range(loop_mod.KEEP_RECENT):
+        messages += _call(f"u{i}", "read_file", f'{{"p": {i}}}', big)
+
+    loop_mod._microcompact(messages)
+
+    kept = [m["tool_call_id"] for m in messages if m.get("content") == big]
+    assert kept == ["s9", "other", "other2", "o1", "o2", "u0", "u1", "u2"]
