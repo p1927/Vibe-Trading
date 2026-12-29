@@ -206,24 +206,32 @@ def _options_exchange(underlying: str, exchange: str) -> str:
 
 
 def _fetch_expiries(source: str, underlying: str, exchange: str) -> List[str]:
-    """All available expiry dates (``YYYY-MM-DD``, ascending) for the
+    """The not-yet-expired expiry dates (``YYYY-MM-DD``, ascending, nearest
+    first) for the dropdown: a settled contract has no chain to pick. Today's
+    counts until the 15:30 close (`effective_listing_day`, the one roll rule)."""
+    from trade_integrations.dataflows.company_research.market import india_now
+    from trade_integrations.dataflows.stock_history_bridge._market_data import _to_iso_expiry
+    from trade_integrations.stock_simulator.options.synthesizer import effective_listing_day
+
+    first = effective_listing_day(india_now()).isoformat()
+    listed = (_to_iso_expiry(str(e)) for e in _listed_expiries(source, underlying, exchange))
+    return sorted(e for e in listed if e >= first)[: 24 if source == "stock_simulator" else None]
+
+
+def _listed_expiries(source: str, underlying: str, exchange: str) -> List[str]:
+    """Every expiry the source lists, in its own spelling, for the
     dropdown — best-effort, separate from the single expiry a chain fetch
     resolves on its own. Not every source can list every expiry equally
     cheaply/reliably, so each has its own path rather than one shared call."""
     if source == "stock_simulator":
         from trade_integrations.stock_simulator.client import StockSimulatorClient, StockSimulatorClientError
 
-        # The archive can hold years of expiries (every weekly/monthly ever
-        # recorded) — real data, but unusable as a flat dropdown list. Keep
-        # only the most recent ones, same intent as list_expiries' max_count
-        # for the live vendor sources.
         try:
             resp = StockSimulatorClient().get_recorded_option_expiries(symbol=underlying, exchange=exchange)
         except StockSimulatorClientError as exc:
             logger.debug("stock_simulator get_recorded_option_expiries unavailable: %s", exc)
             return []
-        all_recorded = sorted(resp["data"])
-        return all_recorded[-24:]
+        return list(resp["data"])
 
     if source == "indmoney":
         from trade_integrations.stock_simulator.recorder.ind_client import IndClient
