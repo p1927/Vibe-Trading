@@ -14,6 +14,8 @@ Protected results are never microcompacted, except for the read-only polls in
 
 from __future__ import annotations
 
+import json
+
 #: Tools whose results must survive microcompact even past KEEP_RECENT —
 #: e.g. autonomous-agent status/decision tools the model needs to keep
 #: referencing across many iterations of a long-running run.
@@ -62,6 +64,28 @@ def is_protected_tool(name: str | None) -> bool:
 
 def is_supersedable_tool(name: str | None) -> bool:
     return _matches_tool(name, SUPERSEDABLE_TOOL_NAMES)
+
+
+def is_failed_poll(content: object) -> bool:
+    """True when a poll result reports a failure, also inside an MCP envelope.
+
+    ``MCPRemoteTool`` returns ``{"status": "ok", "text": ...}`` for any call
+    that did not raise, so the server's own failure is only visible in
+    ``text``: JSON with ``error``/``status``, or a plain ``Error ...`` string.
+    """
+    try:
+        data = json.loads(content)
+    except (ValueError, TypeError):
+        return str(content).lstrip().startswith("Error")
+    if not isinstance(data, dict):
+        return False
+    status = str(data.get("status") or "").strip().casefold()
+    if status in {"error", "failed", "failure", "cancelled", "canceled"}:
+        return True
+    if data.get("error") or data.get("ok") is False or data.get("success") is False:
+        return True
+    text = data.get("text")
+    return isinstance(text, str) and is_failed_poll(text)
 
 
 def assistant_tool_batch_end(body: list, assistant_idx: int) -> int:
