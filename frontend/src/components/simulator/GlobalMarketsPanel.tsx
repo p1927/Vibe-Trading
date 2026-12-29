@@ -1,3 +1,4 @@
+import { modeBadge } from "./SimulatorLiveIndexPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GlobalMacroRow, type GlobalMacroUiCard, type MarketRegistryEntry } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,7 @@ interface CardState {
   change: number | null;
   changePct: number | null;
   sparkline: number[];
-  badge: string;
+  badge?: string;
   loading: boolean;
   error: string | null;
 }
@@ -99,7 +100,7 @@ export function GlobalMarketsPanel({
         const existing = prev.find((c) => c.key === idx.symbol);
         return existing
           ? { ...existing, loading: true, error: null }
-          : { key: idx.symbol, name: idx.name, price: null, change: null, changePct: null, sparkline: [], badge: "LIVE", loading: true, error: null };
+          : { key: idx.symbol, name: idx.name, price: null, change: null, changePct: null, sparkline: [], loading: true, error: null };
       }),
     );
     // Bounded to a recent window (not the endpoint's unbounded 2015-2026 default): a
@@ -122,8 +123,13 @@ export function GlobalMarketsPanel({
           // No prev_close = unknown change: the sparkline's first bar is ~5 days old, not the previous close.
           const prevClose = spotRes.spot?.prev_close ?? null;
           const { change, changePct } = deriveChange(price ?? null, prevClose ?? null);
+          // LIVE only for a broker quote; a recorded tick, a last bar or nothing at all say so.
+          const badge = spotRes.spot?.ltp != null
+            ? modeBadge(false, spotRes.spot.source, spotRes.session_open ?? null, null).label
+            : price != null ? "LAST BAR" : undefined;
+          const error = price == null && spotRes.status === "error" ? (spotRes.error ?? null) : null;
           setCards((prev) =>
-            prev.map((c) => (c.key === idx.symbol ? { ...c, price: price ?? null, change, changePct, sparkline, loading: false } : c)),
+            prev.map((c) => (c.key === idx.symbol ? { ...c, price: price ?? null, change, changePct, sparkline, badge, error, loading: false } : c)),
           );
         })
         .catch((err) => {
@@ -187,10 +193,9 @@ export function GlobalMarketsPanel({
     setCards((prev) =>
       factors.map((f) => {
         const existing = prev.find((c) => c.key === f.key);
-        const badge = f.live_spot_series ? "LIVE" : "EOD";
         return existing
           ? { ...existing, loading: true, error: null }
-          : { key: f.key, name: f.name, price: null, change: null, changePct: null, sparkline: [], badge, loading: true, error: null };
+          : { key: f.key, name: f.name, price: null, change: null, changePct: null, sparkline: [], loading: true, error: null };
       }),
     );
     factors.forEach((f) => {
@@ -211,7 +216,7 @@ export function GlobalMarketsPanel({
             : (closes.length > 1 ? closes[closes.length - 2] : null);
           const { change, changePct } = deriveChange(price, prevClose);
           setCards((prev) =>
-            prev.map((c) => (c.key === f.key ? { ...c, price, change, changePct, sparkline: closes.slice(-30), loading: false } : c)),
+            prev.map((c) => (c.key === f.key ? { ...c, price, change, changePct, sparkline: closes.slice(-30), badge: liveValue != null ? "LIVE" : "EOD", loading: false } : c)),
           );
         })
         .catch((err) => {

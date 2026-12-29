@@ -47,6 +47,13 @@ describe("KnowledgeEngine wiki tab", () => {
     expect(screen.getByText("—")).toBeInTheDocument();
   });
 
+  it("a zero score (nothing to rank against) is not shown as a measured 0.00", async () => {
+    mocked.queryKnowledgeWiki.mockResolvedValue({ ok: true, count: 1, results: [{ ...entry, score: 0 }] });
+    render(<KnowledgeEngine />);
+    expect(await screen.findByText("—")).toBeInTheDocument();
+    expect(screen.queryByText("0.00")).toBeNull();
+  });
+
   it("a slow answer to an earlier query never overwrites the newer query's results", async () => {
     const slowOld = { ...entry, slug: "concepts/old", title: "OldResult" };
     const fresh = { ...entry, slug: "concepts/new", title: "NewResult" };

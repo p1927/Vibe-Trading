@@ -7245,6 +7245,7 @@ export interface HubStatusPayload {
     union_count?: number;
     staging_in_union?: number;
     distilled_in_union?: number;
+    distilled_capped?: boolean;
     discarded_count?: number;
     items?: HubNewsItem[];
     staging_queue?: HubNewsItem[];

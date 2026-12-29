@@ -1337,7 +1337,7 @@ export function Hub() {
             </span>
             <span className="text-muted-foreground">·</span>
             <span className="tabular-nums">
-              {t("hub.distilledN", { n: newsInventory?.distilled_in_union ?? "—" })}
+              {t("hub.distilledN", { n: newsInventory?.distilled_in_union == null ? "—" : `${newsInventory.distilled_in_union}${newsInventory.distilled_capped ? "+" : ""}` })}
             </span>
             <span className="text-muted-foreground">·</span>
             <span className="tabular-nums text-red-700 dark:text-red-300">
@@ -1441,7 +1441,7 @@ export function Hub() {
         {newsView === "list" && filteredNews.length ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span className="tabular-nums">
-              {t("hub.rangeOf", { start: newsRangeStart, end: newsRangeEnd, total: totalNewsCount })}
+              {t("hub.rangeOf", { start: newsRangeStart, end: newsRangeEnd, total: !clientPaged && newsInventory?.distilled_capped ? `${totalNewsCount}+` : totalNewsCount })}
             </span>
             <div className="flex items-center gap-1.5">
               <button

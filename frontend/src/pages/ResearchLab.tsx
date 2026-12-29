@@ -44,6 +44,7 @@ function verifiedSource(job: LabJob | null, catalog: LabCatalog) {
 export function ResearchLab() {
   const { t } = useTranslation();
   const [catalog, setCatalog] = useState<LabCatalog>({ runs: [], cases: [] });
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [action, setAction] = useState<LabAction>("cost_sensitivity");
   const [source, setSource] = useState("");
   const [base, setBase] = useState("");
@@ -80,6 +81,7 @@ export function ResearchLab() {
     api.getResearchLabCatalog().then((data) => {
       if (!active) return;
       setCatalog(data);
+      setCatalogLoaded(true);
       const query = new URLSearchParams(location.search);
       const allocations=query.get("allocations")?.split(",").map(Number);
       if(allocations && allocations.length>=2 && allocations.length<=11 && allocations.every(v=>v>0)&&Math.abs(allocations.reduce((a,b)=>a+b,0)-1)<1e-9){
@@ -293,7 +295,7 @@ export function ResearchLab() {
     <form onSubmit={(event) => void submit(event)} className="space-y-4 rounded-xl border bg-card p-5">
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-70">
         {action !== "factor_audit" && action !== "execution" && <label className="block text-sm">{t("researchLab.sourceRun")}<select required className={`${field} mt-1`} value={source} onChange={(event) => { setSource(event.target.value); setAccounts([]); if(!new URLSearchParams(location.search).has("allocations")) { setFunding(""); setBase(""); } setCapital(""); }}><option value="">{t("researchLab.chooseRun")}</option>{catalog.runs.filter((run) => action === "replay" ? run.has_trace : run.has_prices).map((run) => <option key={run.id} value={run.id}>{run.codes.length ? `${run.codes.join(", ")} · ${run.start_date} – ${run.end_date} · ` : ""}{run.id}</option>)}</select></label>}
-        {action !== "factor_audit" && action !== "execution" && catalog.runs.length === 0 && <p className="text-sm text-muted-foreground">{t("researchLab.noRuns")} <Link className="text-primary underline" to="/">{t("layout.agent")}</Link></p>}
+        {action !== "factor_audit" && action !== "execution" && catalogLoaded && catalog.runs.length === 0 && <p className="text-sm text-muted-foreground">{t("researchLab.noRuns")} <Link className="text-primary underline" to="/">{t("layout.agent")}</Link></p>}
         {action === "cost_sensitivity" && <><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">{t("researchLab.feeLevels")}<input required className={`${field} mt-1`} value={fees} onChange={(event) => setFees(event.target.value)} /></label><label className="text-sm">{t("researchLab.slippageLevels")}<input required className={`${field} mt-1`} value={slippage} onChange={(event) => setSlippage(event.target.value)} /></label>{sourceRun?.daily_cash && <label className="text-sm sm:col-span-2">{t("alphaRun.sizes")}<input className={`${field} mt-1`} value={capital} placeholder="100000, 1000000" onChange={event => setCapital(event.target.value)} /></label>}</div>
           {sourceRun?.daily_cash && <details className="border-y py-3 text-sm" open={!!base || undefined}>
             <summary className="cursor-pointer text-primary">{t("alphaRun.combine")} / {t("alphaRun.pool")}</summary>

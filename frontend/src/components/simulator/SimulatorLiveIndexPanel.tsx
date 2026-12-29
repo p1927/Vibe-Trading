@@ -73,7 +73,7 @@ function formatPct(v: number | null | undefined): string {
 // "parquet_fallback" is from the replay bundle (the chart is showing
 // recent intraday bars because the recorder's hot tier is empty — the
 // recorder or Timescale writer has stalled).
-function modeBadge(
+export function modeBadge(
   isReplayArmed: boolean,
   source: string | undefined,
   sessionOpen: boolean | null,

@@ -57,6 +57,16 @@ describe("Hub page", () => {
     expect(down.closest("ul")?.querySelector("li")).toHaveTextContent("zed · f");
   });
 
+  it("counts cut at the read cap say they are a floor", async () => {
+    mocked.getHubStatus.mockResolvedValue({
+      ...status({ news_inventory: { distilled_in_union: 50, distilled_capped: true, items: [{ title: "a" }] } }),
+      news_page: { total_count: 50, has_more: true },
+    });
+    render(<Hub />);
+    expect(await screen.findByText(/50\+ distilled/)).toBeInTheDocument();
+    expect(screen.getByText(/of 50\+/)).toBeInTheDocument();
+  });
+
   it("D393: a closed LLM-Wiki is a deferral notice, never a paused pipeline", async () => {
     mocked.getHubStatus.mockResolvedValue(
       status({

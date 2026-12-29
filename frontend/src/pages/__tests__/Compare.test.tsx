@@ -336,3 +336,13 @@ it("uses only common closes for interval changes and keeps the full-run metrics"
   fireEvent.click(screen.getByRole("button", { name: "Full period" }));
   expect(screen.getByText("+1.00")).toBeVisible();
 });
+
+it("a failed run list is shown as failed with a retry, not as nothing to select", async () => {
+  apiMock.listRuns.mockReset().mockRejectedValueOnce(new Error("boom")).mockResolvedValue([]);
+  render(<Compare />, { wrapper: MemoryRouter });
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByText(/Failed to load run data/)).toBeVisible();
+  expect(screen.queryByText(/Select two runs/)).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText(/Select two runs/)).toBeVisible();
+});

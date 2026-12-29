@@ -62,8 +62,8 @@ def factor_versions(ids):
         missing = set(meta["columns_required"] + meta.get("extras_required", [])) - set(FIELDS)
         if meta.get("requires_sector"):
             missing.add("sector")
-        if missing or "1D" not in meta["frequency"]:
-            raise ValueError(f"{aid} requires inputs beyond daily OHLCV: {sorted(missing)}")
+        if missing or "1d" not in (f.lower() for f in meta["frequency"]):  # the zoo writes both "1d" and "1D"
+            raise ValueError(f"{aid} requires inputs beyond daily OHLCV: {sorted(missing) or meta['frequency']}")
         versions[aid] = sha256(registry.get_source(aid).encode()).hexdigest()
     return versions
 

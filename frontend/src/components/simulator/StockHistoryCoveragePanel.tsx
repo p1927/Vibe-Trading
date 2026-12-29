@@ -601,7 +601,7 @@ export function StockHistoryCoveragePanel({
     <div className={cn("flex flex-col gap-4", className)}>
       {/* Toolbar — view toggle, week-nav, filter dropdown, refresh */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {view === "week" ? (
             <>
               <button

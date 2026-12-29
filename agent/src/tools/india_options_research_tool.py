@@ -76,6 +76,12 @@ class IndiaOptionsResearchTool(BaseTool):
         except Exception as exc:  # noqa: BLE001 — surface as error envelope
             return _error(f"options research pipeline failed: {exc}")
 
+        # No chain at all (fetch failed, or not eligible): that is a failure with its reason, not an empty ranking.
+        if not doc.ranked_strategies and not doc.chain_snapshot:
+            why = [e for s in doc.stages if s.stage in ("market", "chain") and s.status in ("error", "skipped") for e in s.errors]
+            if why:
+                return _error("; ".join(why))
+
         return json.dumps({"ok": True, "data": _to_payload(doc)}, ensure_ascii=False, default=str)
 
 

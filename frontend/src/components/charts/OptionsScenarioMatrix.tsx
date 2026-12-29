@@ -43,6 +43,8 @@ export function OptionsScenarioMatrix({ grid, height = 380 }: Props) {
       }
     }
     const bound = Math.max(Math.abs(minVal), Math.abs(maxVal), 1e-9);
+    // A phone has no room beside the heatmap: the colour scale goes under it instead of over the cells.
+    const narrow = (ref.current?.clientWidth || Infinity) < 500;
 
     return {
       backgroundColor: "transparent",
@@ -61,7 +63,7 @@ export function OptionsScenarioMatrix({ grid, height = 380 }: Props) {
           );
         },
       },
-      grid: { left: "3%", right: "10%", top: "8%", bottom: "14%", containLabel: true },
+      grid: { left: "3%", right: narrow ? "3%" : "10%", top: "8%", bottom: narrow ? 70 : "14%", containLabel: true },
       xAxis: {
         type: "category",
         data: spotLabels,
@@ -87,9 +89,7 @@ export function OptionsScenarioMatrix({ grid, height = 380 }: Props) {
         max: bound,
         precision: 0,
         calculable: true,
-        orient: "vertical",
-        right: 8,
-        top: "center",
+        ...(narrow ? { orient: "horizontal", left: "center", bottom: 0 } : { orient: "vertical", right: 8, top: "center" }),
         textStyle: { color: t.textColor, fontSize: 11 },
         inRange: { color: [pnlC.loss, pnlC.neutral, pnlC.profit] },
       },
