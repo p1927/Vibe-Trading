@@ -52,3 +52,24 @@ it("only loads indices when shown and leaves the automatic refresh switch in Set
     expect(request).toHaveBeenCalledTimes(2);
   } finally { width.mockRestore(); }
 });
+
+it("shows news times on the Indian clock in any browser zone", async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // 18:45 UTC on 29 Dec is 00:15 IST on 30 Dec, but 13:45 on 29 Dec in New York.
+  vi.setSystemTime(new Date("2026-12-29T18:50:00Z"));
+  try {
+    vi.mocked(request).mockReset().mockResolvedValue({ articles: [{
+      title: "Late", source: "Wire", url: "https://example.org/late", published: "2026-12-29T18:45:00Z",
+    }] });
+    render(<MemoryRouter><Headlines hidden={false}/></MemoryRouter>);
+    const time = (await screen.findByText("Late")).parentElement!.querySelector("time")!;
+    expect(time).toHaveTextContent(/^00:15$/);
+    expect(time.getAttribute("title")).toContain("12/30/2026");
+  } finally {
+    vi.useRealTimers();
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});

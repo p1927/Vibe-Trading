@@ -73,7 +73,7 @@ export function JobsPanel({
   const autoPaused = runs.filter((run) => run.paused && run.auto_paused_reason);
   const runningNow = runs.filter((run) => run.status === "running").length;
   const pausedCount = runs.filter((run) => run.paused).length;
-  const alwaysOnCount = registryEntries.filter((entry) => entry.source === "stock_simulator" && entry.status !== "failed").length;
+  const alwaysOnCount = registryEntries.filter((entry) => entry.source === "stock_simulator" && !entry.id.endsWith(":capture")).length;
   const openalgoCount = registryEntries.filter((entry) => entry.source === "openalgo").length;
 
   const merged: JobRow[] = [

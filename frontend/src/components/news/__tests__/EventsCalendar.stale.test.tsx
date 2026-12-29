@@ -24,6 +24,9 @@ describe("EventsCalendar stale week", () => {
     for (let i = 0; i < 7; i += 1) fireEvent.click(screen.getByLabelText("Next day"));
     expect(await screen.findByRole("alert")).toHaveTextContent("calendar 500");
     expect(screen.queryByText("Undated old-week event")).toBeNull();
+    // A failed read is not an empty day.
+    expect(screen.queryByText("No events for this date.")).toBeNull();
+    expect(screen.getByText("Events could not be loaded.")).toBeInTheDocument();
   });
 });
 

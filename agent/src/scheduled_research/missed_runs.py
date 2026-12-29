@@ -24,7 +24,8 @@ def record_missed_runs(job: ScheduledResearchJob, now_ms: int) -> int:
     """Record and report the slots of *job* that passed before this dispatch; return how many."""
     due = job.next_run_at
     job_type = str(job.config.get("job_type") or "")
-    if not is_collection_job(job_type) or now_ms - due < MISSED_AFTER_MS:
+    # A job that never ran has no collection to have a gap in (fresh install: the executor is paused until resumed).
+    if not is_collection_job(job_type) or job.last_run_at is None or now_ms - due < MISSED_AFTER_MS:
         return 0
     missed, slot = 0, due
     try:
