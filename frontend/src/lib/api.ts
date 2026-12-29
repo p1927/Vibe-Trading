@@ -539,6 +539,8 @@ function requireList<T>(value: unknown, what: string, path: string): T[] {
 async function errorFromResponse(res: Response): Promise<ApiError> {
   let detail: unknown = `HTTP ${res.status}`;
   let code: string | undefined;
+  // A structured refusal keyed by `error` (agent delete's `open_positions`) is handed on whole: callers branch on it.
+  let structuredError: unknown;
   try {
     const body = await res.json();
     // Options endpoints report errors under an `error` key
@@ -558,7 +560,8 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
       });
       if (details.length) detail = details.join("; ");
     } else if (raw && typeof raw === "object") {
-      const structured = raw as { code?: unknown; message?: unknown; max_length?: unknown };
+      const structured = raw as { code?: unknown; message?: unknown; max_length?: unknown; error?: unknown };
+      if (typeof structured.error === "string") structuredError = raw;
       if (typeof structured.code === "string" && structured.code) code = structured.code;
       if (typeof structured.message === "string" && structured.message) detail = structured.message;
       else if (code) detail = code;
@@ -572,7 +575,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   if (res.status === 401 || res.status === 403) {
     return new ApiError(AUTH_REQUIRED_MESSAGE, res.status, code, detail);
   }
-  return new ApiError(formatApiDetail(detail), res.status, code, detail);
+  return new ApiError(formatApiDetail(detail), res.status, code, structuredError ?? detail);
 }
 
 export async function request<T>(path: string, options?: RequestInit & { timeoutMs?: number }, timeoutMs?: number): Promise<T> {
