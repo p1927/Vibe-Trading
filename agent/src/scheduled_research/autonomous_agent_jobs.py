@@ -247,13 +247,13 @@ def register_agent_jobs(agent: dict[str, Any]) -> None:
         register_infra_heal_job(agent_id)
         return
 
-    # Paused or stopped: nothing, except the watch tick of one that still holds a position (Trade D599).
+    # Paused or stopped: nothing, except the watch tick of one that still holds a position (Trade D602).
     exit_only = status in {"paused", "stopped"}
     if exit_only:
         _ensure_trade_integrations_on_path()
         from nautilus_openalgo_bridge.exit_watch import holds_open_position
 
-        if not holds_open_position(agent_id, agent):
+        if not holds_open_position(agent_id):
             return
 
     from src.scheduled_research.store import ScheduledResearchJobStore
