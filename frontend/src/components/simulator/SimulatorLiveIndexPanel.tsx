@@ -288,6 +288,8 @@ export function SimulatorLiveIndexPanel({
           if (next.length && prevCloseRef.current == null && next[0].open != null) {
             prevCloseRef.current = next[0].open ?? null;
           }
+        } else {
+          setEmptyReason(ticksRes.error ?? null); // an unreadable feed says why the chart has nothing
         }
         if (spotRes.status === "ok" && spotRes.spot) {
           // In replay mode the ticks and spot requests are two independent
