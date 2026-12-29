@@ -459,7 +459,7 @@ export type ExecutionAdvisorAction = "hold" | "tighten_stop" | "exit" | string;
  * recommendation. Mirrors `advise_position()`'s return dict verbatim. */
 export interface ExecutionAdvisorAdvisory {
   symbol: string;
-  /** With `symbol`, the position's identity: one symbol can be held in two products. */
+  /** With `symbol`, the position's identity: one symbol can be held on two exchanges or in two products. */
   exchange?: string;
   product?: string;
   strategy_group_id: string | null;

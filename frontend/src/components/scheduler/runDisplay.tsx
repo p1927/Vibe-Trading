@@ -2,6 +2,25 @@ import type { TFunction } from "i18next";
 import type { ScheduledRun } from "@/lib/api";
 import type { StatusTone } from "@/components/scheduler/StatusPill";
 
+export const reviewInstruction = "When citing a saved financial revision, use facts:note_ID_rN.";
+
+export function readBrief(prompt: string) {
+  const text = prompt.trim();
+  if (/^watch:note_[a-f0-9]{12}_r[1-9]\d*$/.test(text)) return { binding: text, question: "" };
+  const binding = text.match(/^review:note_[a-f0-9]{12}_r[1-9]\d*(?=\s|$)/)?.[0];
+  if (!binding) return { binding: "", question: prompt };
+  const body = text.slice(binding.length);
+  const suffix = "\n" + reviewInstruction;
+  return { binding, question: (body.endsWith(suffix) ? body.slice(0, -suffix.length) : body).trim() };
+}
+
+/** What a person reads for a run's prompt: the saved-note binding is plumbing, not text. */
+export function briefLabel(t: TFunction, prompt: string): string {
+  const { binding, question } = readBrief(prompt);
+  if (binding.startsWith("watch:")) return t("casebook.watchSetup");
+  return question || t("casebook.review");
+}
+
 /** The one lifecycle-status -> pill mapping for a scheduled run (list view and Jobs view). */
 export function runStatus(t: TFunction, run: ScheduledRun): { label: string; tone: StatusTone } {
   if (run.paused) return { label: t("automation.paused"), tone: "neutral" };

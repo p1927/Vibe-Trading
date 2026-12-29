@@ -170,7 +170,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
           {lastDecision?.decision && (
             <span className="font-medium text-foreground/80">last {lastDecision.decision}</span>
           )}
-          <span>watch {relativeTime(agent.last_watch_at)}</span>
+          <span>watch {relativeTime(agent.last_watch_wall_at ?? agent.last_watch_at)}</span>
           {agent.last_revision_at && <span>revise {relativeTime(agent.last_revision_at)}</span>}
         </div>
 

@@ -79,6 +79,12 @@ describe("ExecutionAdvisor page", () => {
     expect(screen.getByText("MIS")).toBeInTheDocument();
   });
 
+  it("one symbol held on two exchanges gets two cards that say which is which", async () => {
+    mount([advice({ exchange: "NSE", product: "CNC" }), advice({ exchange: "BSE", product: "CNC" })]);
+    expect(await screen.findByText("NSE CNC")).toBeInTheDocument();
+    expect(screen.getByText("BSE CNC")).toBeInTheDocument();
+  });
+
   it("a failed poll keeps the cards already loaded, next to the error", async () => {
     mount([advice()]);
     await screen.findByTestId("advisory-card");
