@@ -86,8 +86,8 @@ export function NewsScenarioPathChart({
     const rows = keys.map((key) => {
       const row: Record<string, string | number | null> = { xKey: key, xLabel: xLabel(key) };
       row.baseline = spotAt(baselinePath, key);
-      outcomes.forEach((outcome) => {
-        const id = outcome.id || outcome.label || "outcome";
+      outcomes.forEach((outcome, i) => {
+        const id = outcome.id || outcome.label || `outcome_${i}`; // the same id the line's dataKey uses
         row[`outcome_${id}`] = spotAt(outcome.path, key);
       });
       return row;
