@@ -71,7 +71,7 @@ def env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("nautilus_openalgo_bridge.risk_state.risk_poll_failing", lambda agent_id: None)
     monkeypatch.setattr(capital, "committed_capital_inr", lambda agent_id: e.committed)
     monkeypatch.setattr(capital, "open_position_count", lambda agent_id: e.open_positions)
-    monkeypatch.setattr(daily_pnl, "daily_running_loss_inr", lambda agent_id: e.daily_loss)
+    monkeypatch.setattr(daily_pnl, "daily_running_loss_inr", lambda agent_id, *, market="IN": e.daily_loss)
     monkeypatch.setattr(
         "trade_integrations.autonomous_agents.replay_clock.current_utc", lambda market="IN", **_: e.now
     )
@@ -90,6 +90,7 @@ def env(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(BridgeOpenAlgoClient, "calculate_margin", _margin)
     monkeypatch.setattr(BridgeOpenAlgoClient, "lot_size", lambda self, symbol, exchange: e.lot)
+    monkeypatch.setattr(BridgeOpenAlgoClient, "freeze_qty", lambda self, symbol, exchange: 1)  # 1 = no freeze entry
     monkeypatch.setattr("trade_integrations.autonomous_agents.store.get_agent", lambda agent_id: e.agent_record)
     monkeypatch.setattr(
         "trade_integrations.execution.enforce.is_bridge_autonomous_agent", lambda agent_id: e.bridge_agent

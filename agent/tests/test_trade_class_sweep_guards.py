@@ -229,7 +229,7 @@ CLOCK_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/runs_routes.py': (1,
  'agent/src/trading/connectors/openalgo/sdk.py': (2,
                                                   'a vendor fetch / history window bound, not a stored market-day key (market_today '
                                                   'docstring)')}
-UTCDAY_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/trade_routes.py': (1, 'default END of a read-only forecast-vs-realised window')}
+UTCDAY_ALLOWED: dict[str, tuple[int, str]] = {}
 WRITES_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/uploads_routes.py': (1, 'uuid-named upload, written once and not referenced until the handler returns it'),
  'agent/src/memory/versioning.py': (1, 'one-time .gitignore of a fresh memory repo'),
  'agent/src/scheduled_research/child_dispatch.py': (2, 'files inside a TemporaryDirectory handed to one child process'),
