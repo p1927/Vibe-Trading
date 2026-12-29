@@ -45,7 +45,7 @@ from src.trade.recording_wait_scheduler import JOB_TYPE_RECORDING_WAKE
 from src.scheduled_research import stuck_jobs
 # Fork-only sidecar: D11 shortest-expected-runtime-first slot admission (docs/DECISIONS.md).
 from src.scheduled_research.dispatch_admission import DispatchPool, record_dispatch_duration
-from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY, record_interrupted_run
+from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY, record_interrupted_run, run_error_detail
 # Stale-run detection and watchdog tuning live in staleness.py (a file we
 # fully own) and are re-exported here so this module's existing internal
 # call sites and external importers (lifecycle.py, index_prediction_jobs.py,
@@ -123,7 +123,14 @@ def cap_result_summary(summary: dict[str, Any], max_bytes: int | None = None) ->
     size = _json_size(summary)
     if size <= limit:
         return summary
-    return {**_shrink(summary, limit), "truncated": True, "original_bytes": size}
+    capped = {**_shrink(summary, limit), "truncated": True, "original_bytes": size}
+    if _json_size(capped) <= limit:
+        return capped
+    # So many parts failed that their causes alone pass the cap: keep the flags and one line of them.
+    flags = {k: v for k, v in summary.items() if isinstance(v, (bool, int, float))}
+    if isinstance(summary.get("status"), str):
+        flags["status"] = summary["status"][:100]
+    return {**flags, "error": run_error_detail(capped), "truncated": True, "original_bytes": size}
 
 
 def _json_size(value: Any) -> int:
