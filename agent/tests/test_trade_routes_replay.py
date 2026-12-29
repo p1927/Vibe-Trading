@@ -182,3 +182,17 @@ def test_forecast_replay_default_window_ends_on_the_ist_day() -> None:
     ), patch("trade_integrations.dataflows.prediction_ledger_bridge.build_forecast_replay", side_effect=fake_build):
         assert _client().get("/trade/index-prediction/forecast-replay").status_code == 422
     assert captured["end"] == "2031-03-05"
+
+
+def test_ledger_misses_route_passes_the_reader_payload_and_clamps_limit() -> None:
+    seen: list[int] = []
+
+    def fake(*, limit):
+        seen.append(limit)
+        return {"status": "empty", "report": None, "counterfactual": []}
+
+    with patch("trade_integrations.dataflows.prediction_ledger_bridge.read_ledger_misses", side_effect=fake):
+        res = _client().get("/trade/index-prediction/ledger-misses?limit=999999")
+    assert res.status_code == 200 and res.json()["status"] == "empty" and seen == [1000]
+    with patch("trade_integrations.dataflows.prediction_ledger_bridge.read_ledger_misses", side_effect=OSError("x")):
+        assert _client().get("/trade/index-prediction/ledger-misses").status_code == 502

@@ -91,9 +91,10 @@ export function PredictionMissAnalysisPanel({
 
   const summary = report.summary ?? {};
   const misses = report.misses ?? [];
-  const cfByDate = new Map(
-    (counterfactual ?? []).map((row) => [row.prediction_date ?? "", row]),
-  );
+  // The live ledger has one miss per (date, horizon); the backtest report has no horizon_days on either side.
+  const rowKey = (row: { prediction_date?: string; horizon_days?: number }) =>
+    `${row.prediction_date ?? ""}|${row.horizon_days ?? ""}`;
+  const cfByKey = new Map((counterfactual ?? []).map((row) => [rowKey(row), row]));
   const patterns = summary.top_miss_patterns ?? [];
   const categories = summary.miss_categories ?? {};
 
@@ -202,10 +203,10 @@ export function PredictionMissAnalysisPanel({
             </thead>
             <tbody>
               {misses.map((row) => {
-                const key = row.prediction_date ?? "";
-                const open = expandedDate === key;
-                const highlighted = highlightDate === key;
-                const cf = cfByDate.get(key);
+                const key = rowKey(row);
+                const open = expandedDate === key || expandedDate === row.prediction_date;
+                const highlighted = highlightDate === row.prediction_date;
+                const cf = cfByKey.get(key);
                 return (
                   <Fragment key={key}>
                     <tr
@@ -214,7 +215,10 @@ export function PredictionMissAnalysisPanel({
                       }`}
                       onClick={() => setExpandedDate(open ? null : key)}
                     >
-                      <td className="py-1.5 pr-3 tabular-nums">{row.prediction_date}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">
+                        {row.prediction_date}
+                        {row.horizon_days != null ? <span className="text-muted-foreground"> +{row.horizon_days}d</span> : null}
+                      </td>
                       <td className="py-1.5 pr-3 tabular-nums">{row.maturity_date}</td>
                       <td className="py-1.5 pr-3 tabular-nums">{formatSignedPercent(row.predicted_return_pct)}</td>
                       <td className="py-1.5 pr-3 tabular-nums">{formatSignedPercent(row.actual_return_pct)}</td>
