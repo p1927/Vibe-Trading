@@ -13,12 +13,13 @@ def collected(monkeypatch):
     """The positioning collection the job also runs: records the day asked for, reaches no network."""
     days = []
 
-    def _collect(self, *, day=None, sessions=20):
+    def _collect(*, day=None, sessions=20):
         days.append(day)
-        return {"status": "ok", "data": {"participants_date": day}}
+        return {"participants_date": day}
 
+    # In this process: the job's wall-clock scope (D585) does not cross HTTP to the simulator service.
     monkeypatch.setattr(
-        "trade_integrations.stock_simulator.client.StockSimulatorClient.get_nifty_positioning", _collect,
+        "trade_integrations.dataflows.index_research.nifty_positioning.nifty_positioning", _collect,
     )
     return days
 
