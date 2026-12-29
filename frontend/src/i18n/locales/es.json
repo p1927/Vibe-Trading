@@ -4475,6 +4475,7 @@
     "us": "Acciones de EE. UU. · USD",
     "hk": "Acciones de Hong Kong · HKD",
     "cn_a": "Acciones A de China · CNY",
+    "in": "Acciones de India · INR",
     "fromRun": "Simular esta estrategia",
     "run": "ID de prueba histórica (opcional)",
     "execution": "Deslizamiento histórico de {{rate}}. La simulación usa precios sin ajustar, acciones enteras y solo posiciones largas, sin deslizamiento adicional.",

@@ -333,7 +333,7 @@ def _process(
             decisions.append((order, reason, decision, series.get(current.day)))
         if pending is not None:
             break
-        if phase == "open" and market == "cn_a" and availability != "closed":
+        if phase == "open" and market in ("cn_a", "in") and availability != "closed":
             released = db.execute(
                 """UPDATE positions SET available_qty=qty, restricted_on=NULL
                 WHERE account_id=? AND market=? AND restricted_on<?""",

@@ -4475,6 +4475,7 @@
     "us": "US equities · USD",
     "hk": "Hong Kong equities · HKD",
     "cn_a": "A-shares · CNY",
+    "in": "India equities · INR",
     "fromRun": "Simulate this strategy",
     "run": "Backtest run ID (optional)",
     "execution": "Backtest slippage {{rate}}. Simulation uses raw prices, whole shares and long positions only, with no added slippage.",

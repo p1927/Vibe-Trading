@@ -1,5 +1,7 @@
 version: r30-m1-1
-ticks: {cn_stock: "0.01", cn_etf: "0.001"}
+# NSE ticks are 0.05 or 0.01 by price band; 0.01 never rejects a valid limit price.
+ticks: {cn_stock: "0.01", cn_etf: "0.001", in: "0.01"}
+india_band: "0.20"
 boards:
   main:
     - {from: 1996-12-16, band: "0.10"}

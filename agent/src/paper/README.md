@@ -2,6 +2,8 @@
 
 Ask the agent to start a local simulation with cash, optional positions and a chosen daily run. The Paper trading page shows accounts, holdings, fills, NAV and comparisons. Links prepare editable agent requests without submitting them. Reviewing a strategy alone never authorizes opening an account.
 
+India (NSE and BSE): open an account in INR and trade `.NS` or `.BO` codes in whole shares. Sessions run 09:15–15:30 IST and market orders placed after 15:00 wait for the next open. Delivery is T+1 (no same-day sale); sale cash can be reused the same day. Fees follow the India backtest engine (STT, exchange and SEBI charges, GST, stamp duty, optional DP charge). Per-scrip circuit bands are not in the price feed, so a 20% band applies. F&O, the one-day `simulate` action and minute replay do not cover India.
+
 In the web app, open Automation → Investment tracking → New paper account. Enter the market, uninvested cash, tickers, whole shares and average cost per share. The form defaults to daily settlement. Check the first eligible close in the account view. A manual check before that close leaves performance pending. The account view links back to tracking.
 
 For a new journal omit `source_id`. The agent can use `include_review=true` on import to return both historical windows after acceptance. Read `entry_rules` for the exact inequality. Use the original source and version for forward tracking. The agent's track receipt includes the local simulation ID and comparison in `paper`. A failed follow-up read does not roll back creation. Reuse the original request ID when retrying. Only refresh a source with a complete updated export.

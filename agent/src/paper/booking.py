@@ -74,7 +74,7 @@ def book(ledger, account, order, day, instant, price, source) -> bool:
         finish(ledger, order, instant, result.rejection)
         return False
     if buying:
-        restricted = day.isoformat() if order["market"] == "cn_a" else None
+        restricted = day.isoformat() if order["market"] in ("cn_a", "in") else None
         sellable = available(standard, day) if standard else 0
         if restricted is None:
             sellable += qty

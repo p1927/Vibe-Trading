@@ -71,7 +71,7 @@ class _Opening:
             initial["positions"].append({**pos.model_dump(), "symbol": item.symbol})
         db.execute("UPDATE accounts SET initial_state=? WHERE id=?", (encode(initial), aid))
         if self.start == "next_session":
-            market = {"USD": "us", "CNY": "cn_a", "HKD": "hk"}[account["base_currency"]]
+            market = {"USD": "us", "CNY": "cn_a", "HKD": "hk", "INR": "in"}[account["base_currency"]]
             first = next_session(market, local_day(market, now) + timedelta(days=1))
             db.execute("UPDATE accounts SET cursor_utc=? WHERE id=?", (timestamp(first.opens), aid))
         if self.binding:
@@ -96,9 +96,9 @@ class PaperAction(BaseModel):
     account_id: str | None = Field(default=None, min_length=1, max_length=128)
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
     label: str | None = Field(default=None, min_length=1, max_length=80)
-    base_currency: Literal["USD", "HKD", "CNY"] | None = None
-    from_ccy: Literal["CNY", "HKD", "USD"] | None = None
-    to_ccy: Literal["CNY", "HKD", "USD"] | None = None
+    base_currency: Literal["USD", "HKD", "CNY", "INR"] | None = None
+    from_ccy: Literal["CNY", "HKD", "USD", "INR"] | None = None
+    to_ccy: Literal["CNY", "HKD", "USD", "INR"] | None = None
     cash: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
     interval: Literal["1D", "5m"] | None = None
     snapshot: Snapshot | None = None

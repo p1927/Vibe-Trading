@@ -4,10 +4,13 @@ schedules:
     cn_a: {commission_rate: "0.00025", commission_min: "5", stamp_tax: "0.0005", transfer_fee: "0.00001"}
     hk: {hk_commission: "0.00015", hk_stamp_tax: "0.001", hk_levy: "0.0000565", hk_settlement: "0.00002"}
     us: {commission_per_share: "0", commission_min: "0", sec_fee_rate: "0"}
+    # NSE/BSE delivery; keys and values mirror IndiaEquityEngine so a backtest config overrides them.
+    in: {in_brokerage: "0", in_stt: "0.001", in_exchange_txn: "0.0000297", in_sebi_fee: "0.000001", in_stamp_duty: "0.00015", in_gst: "0.18", in_dp_charge: "0"}
   legacy_v1:
     cn_a: {commission_rate: "0.00025", commission_min: "5", stamp_tax: "0.0005", transfer_fee: "0.00001"}
     hk: {hk_commission: "0.0003", commission_min: "3", hk_stamp_tax: "0.001", hk_levy: "0.00003", hk_settlement: "0"}
     us: {commission_per_share: "0.0049", commission_min: "0.99", sec_fee_rate: "0"}
+    in: {in_brokerage: "0", in_stt: "0.001", in_exchange_txn: "0.0000297", in_sebi_fee: "0.000001", in_stamp_duty: "0.00015", in_gst: "0.18", in_dp_charge: "0"}
 history:
   cn_a:
     # MOF securities stamp duty notices, then ChinaClear transfer schedule.

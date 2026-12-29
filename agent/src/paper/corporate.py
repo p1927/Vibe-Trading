@@ -39,7 +39,7 @@ def yahoo_history(symbol, market, start, end, now, pay_dates=None):
         native_quotes=True,
         meta_out=metadata,
     )
-    if unit != {"us": "USD", "hk": "HKD"}[market] or metadata["symbol"] != yahoo_client.map_symbol(symbol):
+    if unit != {"us": "USD", "hk": "HKD", "in": "INR"}[market] or metadata["symbol"] != yahoo_client.map_symbol(symbol):
         raise ValueError("instrument_identity_changed")
 
     def day(ts):

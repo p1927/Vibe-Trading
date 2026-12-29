@@ -146,7 +146,7 @@ def validate_sessions(config, frames):
     from backtest.engines._market_hooks import _detect_market
 
     start, end = (date.fromisoformat(str(config[k])[:10]) for k in ("start_date", "end_date"))
-    venues = {"us_equity": "us", "hk_equity": "hk", "a_share": "cn_a"}
+    venues = {"us_equity": "us", "hk_equity": "hk", "a_share": "cn_a", "india_equity": "in"}
     observed = {}
     for symbol, frame in frames.items():
         market = venues.get(_detect_market(symbol.removeprefix("local:")))

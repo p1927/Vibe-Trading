@@ -37,3 +37,12 @@ markets:
     probe: SPY.US
     close_cutoff_minutes: 10
     template: ["09:30", "16:00"]
+  in:
+    # BSE calendar; NSE observes the same holidays. Dates past exchange_calendars'
+    # coverage are tentative and the probe bar decides whether the market traded.
+    exchange: XBOM
+    timezone: Asia/Kolkata
+    probe: NIFTYBEES.NS
+    # The NSE closing price is the 15:00-15:30 volume-weighted average.
+    close_cutoff_minutes: 30
+    template: ["09:15", "15:30"]

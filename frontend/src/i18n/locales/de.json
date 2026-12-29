@@ -4475,6 +4475,7 @@
     "us": "US-Aktien · USD",
     "hk": "Hongkong-Aktien · HKD",
     "cn_a": "Chinesische A-Aktien · CNY",
+    "in": "Indische Aktien · INR",
     "fromRun": "Strategie simulieren",
     "run": "Backtest-ID (optional)",
     "execution": "Slippage im Backtest {{rate}}. Die Simulation nutzt unbereinigte Kurse, ganze Aktien und nur Long-Positionen ohne zusätzliche Slippage.",

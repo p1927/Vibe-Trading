@@ -831,7 +831,7 @@ export function TaskInbox() {
               {validTicker && (
                 <p>
                   {form === "rules" ? name(kind) : normalized} · {t("inbox.dailyData")} ·{" "}
-                  {us ? "USD" : normalized.endsWith(".HK") ? "HKD" : "CNY"}{" "}
+                  {us ? "USD" : normalized.endsWith(".HK") ? "HKD" : /\.(NS|BO)$/.test(normalized) ? "INR" : "CNY"}{" "}
                   {kind === "backtest" && t("inbox.costs")}
                 </p>
               )}

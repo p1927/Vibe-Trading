@@ -77,7 +77,7 @@ class Strategy:
             policy = cfg["cash_execution"]
             slip = policy["slippage_bps"] / 10000
             return {"source": cfg["source"], "paper_source": "raw", "paper_slippage": slip,
-                    "backtest_slippage": slip, "whole_shares": market == "us", "market": market,
+                    "backtest_slippage": slip, "whole_shares": market in ("us", "in"), "market": market,
                     "long_only": True, "execution": policy}
         return {
             "source": cfg.get("source", "tushare"),
@@ -86,9 +86,10 @@ class Strategy:
             # Personal validation uses the native Paper ledger, including its
             # raw opening fills. The vectorized engine is a separate reference.
             "backtest_slippage": 0 if self.source == SOURCE else cfg.get(
-                "slippage" if market == "cn_a" else f"slippage_{market}", 0.0005 if market == "us" else 0.001
+                "slippage" if market in ("cn_a", "in") else f"slippage_{market}",
+                0.0005 if market == "us" else 0.001,
             ),
-            "whole_shares": market == "us",
+            "whole_shares": market in ("us", "in"),
             "long_only": True,
             "market": market,
         }

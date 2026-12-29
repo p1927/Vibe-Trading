@@ -14,8 +14,8 @@ from .calendar import READY_DELAY, local_day, session, utc
 from .fees import decimal
 from .ledger import Ledger, timestamp
 
-_CURRENCIES = {"cn_a": "CNY", "hk": "HKD", "us": "USD"}
-_MARKET_NAMES = {"cn_a": "a_share", "hk": "hk_equity", "us": "us_equity"}
+_CURRENCIES = {"cn_a": "CNY", "hk": "HKD", "us": "USD", "in": "INR"}
+_MARKET_NAMES = {"cn_a": "a_share", "hk": "hk_equity", "us": "us_equity", "in": "india_equity"}
 
 
 class InstrumentError(ValueError):
@@ -58,6 +58,8 @@ def normalize(value: str) -> tuple[str, str]:
         return f"{digits}.{venue.replace('SS', 'SH')}", "cn_a"
     if match := re.fullmatch(r"(\d{1,5})\.HK", code):
         return f"{match[1].zfill(5)}.HK", "hk"
+    if re.fullmatch(r"[A-Z0-9][A-Z0-9&-]{0,19}\.(?:NS|BO)", code):
+        return code, "in"
     if re.fullmatch(r"[A-Z]{1,6}(?:[.-][A-Z])?(?:\.US)?", code):
         return code.removesuffix(".US").replace(".", "-") + ".US", "us"
     raise InstrumentError("unsupported_market")
@@ -240,7 +242,7 @@ class Prices:
 
         token = source_deadline.set(deadline)
         try:
-            if market in ("us", "hk") and self.fetch is fetch_market_data:
+            if market in ("us", "hk", "in") and self.fetch is fetch_market_data:
                 from .corporate import yahoo_history
 
                 unresolved = []

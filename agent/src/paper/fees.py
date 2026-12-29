@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from backtest.engines.india_equity import INDIA_FEE_KEYS, india_fee_components
+
 _CONFIG = yaml.safe_load(Path(__file__).with_name("fees.yaml").read_text(encoding="utf-8"))
 _CENT = Decimal("0.01")
 _ZERO = Decimal(0)
@@ -31,7 +33,7 @@ def decimal(value) -> Decimal:
 
 
 def money(value: Decimal) -> Decimal:
-    """Round an amount to the minor unit shared by CNY, HKD, and USD."""
+    """Round an amount to the minor unit shared by CNY, HKD, USD and INR."""
     return value.quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
@@ -125,7 +127,11 @@ def _fee_components(resolved, market, side, quantity, price, *, is_etf=False,
     def rate(key):
         return decimal(resolved.get(key, "0"))
 
-    if market == "cn_a":
+    if market == "in":
+        components = india_fee_components(
+            {key: rate(key) for key in INDIA_FEE_KEYS}, notional, side == "buy"
+        )
+    elif market == "cn_a":
         components = {
             "commission": max(rate("commission_min"), notional * rate("commission_rate")),
             "stamp_tax": notional * rate("stamp_tax")

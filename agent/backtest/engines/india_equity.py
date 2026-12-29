@@ -87,19 +87,9 @@ class IndiaEquityEngine(BaseEngine):
         cover is the purchase. ``BaseEngine`` passes the position direction on
         both hooks, so the side is derivable.
         """
-        notional = size * price
-        brokerage = notional * self.in_brokerage
-        exchange_txn = notional * self.in_exchange_txn        # bilateral
-        sebi_fee = notional * self.in_sebi_fee                # bilateral
-        gst = (brokerage + exchange_txn + sebi_fee) * self.in_gst
-        stt = notional * self.in_stt                          # bilateral (delivery)
-        comm = brokerage + exchange_txn + sebi_fee + gst + stt
         is_buy = (direction > 0) if is_open else (direction < 0)
-        if is_buy:
-            comm += notional * self.in_stamp_duty             # stamp duty: buy-only
-        else:
-            comm += self.in_dp_charge                         # DP charge: sell-only, flat
-        return comm
+        rates = {key: getattr(self, key) for key in INDIA_FEE_KEYS}
+        return sum(india_fee_components(rates, size * price, is_buy).values())
 
     def apply_slippage(self, price: float, direction: int) -> float:
         """India slippage (configurable)."""
@@ -107,6 +97,40 @@ class IndiaEquityEngine(BaseEngine):
 
 
 # ── Helpers ──
+
+
+INDIA_FEE_KEYS = (
+    "in_brokerage", "in_stt", "in_exchange_txn", "in_sebi_fee", "in_stamp_duty", "in_gst", "in_dp_charge",
+)
+
+
+def india_fee_components(rates, notional, is_buy: bool) -> dict:
+    """NSE/BSE delivery cost stack, shared by the backtest engine and paper fills.
+
+    Args:
+        rates: Values for :data:`INDIA_FEE_KEYS`, in the numeric type of ``notional``
+            (float in the engine, ``Decimal`` in the paper ledger).
+        notional: Traded value in INR.
+        is_buy: Whether the fill is a purchase.
+
+    Returns:
+        Charge per component.
+    """
+    brokerage = notional * rates["in_brokerage"]
+    exchange_txn = notional * rates["in_exchange_txn"]    # bilateral
+    sebi_fee = notional * rates["in_sebi_fee"]            # bilateral
+    parts = {
+        "commission": brokerage,
+        "exchange_txn": exchange_txn,
+        "sebi_fee": sebi_fee,
+        "gst": (brokerage + exchange_txn + sebi_fee) * rates["in_gst"],
+        "stt": notional * rates["in_stt"],                # bilateral (delivery)
+    }
+    if is_buy:
+        parts["stamp_duty"] = notional * rates["in_stamp_duty"]   # buy-only
+    else:
+        parts["dp_charge"] = rates["in_dp_charge"]                # sell-only, flat
+    return parts
 
 
 def india_can_execute(state, rules, symbol: str, direction: int, bar: pd.Series) -> bool:

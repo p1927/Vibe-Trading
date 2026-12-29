@@ -69,7 +69,7 @@ def _markets(ledger, account):
     if account["mode"] == "strategy":
         markets.update(normalize(strip_local_prefix(c))[1] for c in json.loads(account["strategy_config"])["codes"])
     if not markets:
-        markets.add({"USD": "us", "CNY": "cn_a", "HKD": "hk"}[account["base_currency"]])
+        markets.add({"USD": "us", "CNY": "cn_a", "HKD": "hk", "INR": "in"}[account["base_currency"]])
     return markets
 
 

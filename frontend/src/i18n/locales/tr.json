@@ -4475,6 +4475,7 @@
     "us": "ABD hisseleri · USD",
     "hk": "Hong Kong hisseleri · HKD",
     "cn_a": "Çin A hisseleri · CNY",
+    "in": "Hindistan hisseleri · INR",
     "fromRun": "Stratejiyi simüle et",
     "run": "Geriye dönük test kimliği (isteğe bağlı)",
     "execution": "Testte fiyat kayması {{rate}}. Simülasyon düzeltilmemiş fiyatları, tam hisseleri ve yalnızca uzun pozisyonları kullanır. Ek kayma uygulanmaz.",

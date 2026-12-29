@@ -25,7 +25,7 @@ def add_parser(subparsers):
     preview.add_argument("--report-sha256", help="Require the exact saved run-card digest")
     create = commands.add_parser("create", help="Open a simulated account with optional backtest strategy")
     create.add_argument("--label", required=True)
-    create.add_argument("--base-currency", required=True, choices=["USD", "HKD", "CNY"])
+    create.add_argument("--base-currency", required=True, choices=["USD", "HKD", "CNY", "INR"])
     create.add_argument("--cash")
     create.add_argument("--interval", choices=["1D", "5m"])
     create.add_argument("--positions", type=json.loads, help="JSON array of opening positions")
@@ -61,12 +61,12 @@ def add_parser(subparsers):
     fx = commands.add_parser("fx", help="Queue a simulated currency conversion")
     fx.add_argument("account_id")
     for arg in ("--from-ccy", "--to-ccy"):
-        fx.add_argument(arg, required=True, choices=["CNY", "USD", "HKD"])
+        fx.add_argument(arg, required=True, choices=["CNY", "USD", "HKD", "INR"])
     fx.add_argument("--cash", required=True)
     fx.add_argument("--request-id")
     combined = commands.add_parser("combine", help="Compare independently funded shadows in one currency")
     combined.add_argument("--account-ids", nargs="+", required=True)
-    combined.add_argument("--base-currency", required=True, choices=["CNY", "USD", "HKD"])
+    combined.add_argument("--base-currency", required=True, choices=["CNY", "USD", "HKD", "INR"])
     commands.add_parser("daily", help="Settle due local accounts and review persistent exceptions")
     commands.add_parser("strategies", help="List local personal strategy versions")
     for name in ("import", "backtest", "review", "track", "switch", "stop", "compare"):

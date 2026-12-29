@@ -4475,6 +4475,7 @@
     "us": "Saham AS · USD",
     "hk": "Saham Hong Kong · HKD",
     "cn_a": "Saham A Tiongkok · CNY",
+    "in": "Saham India · INR",
     "fromRun": "Simulasikan strategi ini",
     "run": "ID uji historis (opsional)",
     "execution": "Slippage uji historis {{rate}}. Simulasi memakai harga mentah, saham utuh, dan posisi beli saja tanpa slippage tambahan.",

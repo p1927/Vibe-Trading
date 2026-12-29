@@ -69,9 +69,8 @@ def _exchange(market):
     cls = exchange_calendars.get_calendar
     if market == "cn_a":
         return cls(name, start="1991-01-01")
-    if market == "hk":
-        return cls(name, start="1980-01-01")
-    return cls(name, start="1980-01-01")
+    # XBOM holidays are only recorded from 1997.
+    return cls(name, start="1997-01-01" if market == "in" else "1980-01-01")
 
 
 def local_day(market: str, instant: datetime) -> date:

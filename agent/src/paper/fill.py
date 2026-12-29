@@ -45,6 +45,8 @@ def price_tick(instrument: Instrument) -> Decimal | None:
     """Return the fixed minimum increment where the rules specify one."""
     if instrument.market == "cn_a":
         return decimal(_CONFIG["ticks"]["cn_etf" if instrument.is_etf else "cn_stock"])
+    if instrument.market == "in":
+        return decimal(_CONFIG["ticks"]["in"])
     return None
 
 
@@ -148,6 +150,17 @@ def decide(instrument: Instrument, side: str, phase: str, limit: Decimal | None,
                 reason = price_rejection(side, compared, upper=upper, lower=lower)
                 if reason:
                     return Decision(reason=reason)
+    if instrument.market == "in":
+        close = reference_close if reference_close is not None else previous.close if previous else None
+        if close is None:
+            return Decision(reason="not_ready")
+        # ponytail: per-scrip circuit bands (2/5/10/20%) are not in the price feed, so the
+        # widest common band applies, as in IndiaEquityEngine.
+        width = decimal(_CONFIG["india_band"])
+        compared = price if price is not None else bar.open if phase == "open" else bar.close
+        reason = price_rejection(side, compared, upper=close * (1 + width), lower=close * (1 - width))
+        if reason:
+            return Decision(reason=reason)
     if price is None:
         return Decision(reason="limit_not_reached")
     return Decision(price=price, intraday_touch=phase == "open" and price != bar.open)

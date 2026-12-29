@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { paperApi } from "@/lib/api";
 
-const currency = { cn_a: "CNY", us: "USD", hk: "HKD" };
+const currency = { cn_a: "CNY", us: "USD", hk: "HKD", in: "INR" };
+const example = { cn_a: "600000.SH", us: "AAPL.US", hk: "00700.HK", in: "RELIANCE.NS" };
 const input = "mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2";
 const submit = "rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50";
 const empty = '{"cash": 100000, "positions": []}';
@@ -16,6 +17,8 @@ function ticker(raw: string, market: keyof typeof currency) {
     return value.replace(/\.US$/, "").replace(".", "-") + ".US";
   if (market === "hk" && /^\d{1,5}(?:\.HK)?$/.test(value))
     return value.replace(/\.HK$/, "").padStart(5, "0") + ".HK";
+  // NSE and BSE share names, so the exchange suffix is required.
+  if (market === "in" && /^[A-Z0-9][A-Z0-9&-]{0,19}\.(NS|BO)$/.test(value)) return value;
   if (market === "cn_a") {
     if (/^[56]\d{5}$/.test(value)) return value + ".SH";
     if (/^[013]\d{5}$/.test(value)) return value + ".SZ";
@@ -187,7 +190,7 @@ export function PaperSnapshot({
                 setInterval("1D");
               }}
             >
-              {(["cn_a", "hk", "us"] as const).map((m) => (
+              {(["cn_a", "hk", "us", "in"] as const).map((m) => (
                 <option key={m} value={m}>
                   {t(`paper.${m}`)}
                 </option>
@@ -301,7 +304,7 @@ export function PaperSnapshot({
               />
               <code dir="ltr" className="break-all text-xs text-muted-foreground">
                 {JSON.stringify({
-                  symbol: market === "cn_a" ? "600000.SH" : market === "hk" ? "00700.HK" : "AAPL.US",
+                  symbol: example[market],
                   qty: 100,
                   avg_cost: 10,
                 })}
@@ -352,7 +355,7 @@ export function PaperSnapshot({
                 <code dir="ltr" className="break-all text-xs text-muted-foreground">
                   {JSON.stringify([
                     {
-                      symbol: market === "cn_a" ? "600000.SH" : market === "hk" ? "00700.HK" : "AAPL.US",
+                      symbol: example[market],
                       side: "buy",
                       qty: 100,
                     },

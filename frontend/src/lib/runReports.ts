@@ -26,5 +26,5 @@ export function runTrades(
 
 export function personalMarketLabel(run: RunData): string {
   const market = run.run_card?.backtest?.market;
-  return market === "hk" || market === "us" || market === "cn_a" ? i18n.t(`paper.${market}`) : "";
+  return market === "hk" || market === "us" || market === "cn_a" || market === "in" ? i18n.t(`paper.${market}`) : "";
 }

@@ -33,7 +33,7 @@ const primary =
   "rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50";
 const table =
   "w-full whitespace-nowrap text-start text-sm tabular-nums [&_td]:p-2 [&_th]:p-2 [&_th]:text-start [&_th]:font-normal [&_th]:text-muted-foreground [&_tr]:border-b [&_tr]:border-border";
-const currencies = { us: "USD", hk: "HKD", cn_a: "CNY" };
+const currencies = { us: "USD", hk: "HKD", cn_a: "CNY", in: "INR" };
 function fmt(value: unknown) {
   const n = reportNumber(value);
   if (n === null) return "—";

@@ -107,7 +107,7 @@ def prepare_python_cash(config, source):
     if (len(set(codes)) != len(codes) or [s for s, _ in symbols] != codes
             or len({m for _, m in symbols}) != 1 or not set(policy.etfs) <= set(codes)):
         raise ValueError("Use one canonical Paper market and declare only ETFs in the universe")
-    key = {"us": "slippage_us", "hk": "slippage_hk", "cn_a": "slippage"}[symbols[0][1]]
+    key = {"us": "slippage_us", "hk": "slippage_hk", "cn_a": "slippage", "in": "slippage"}[symbols[0][1]]
     if key in config:
         bps = decimal(config[key]) * 10000
         if "slippage_bps" in config["cash_execution"] and decimal(policy.slippage_bps) != bps:
@@ -165,7 +165,7 @@ def replay_portfolio(engine, config, run_dir, signals, frames, dates, targets, a
     if [s for s, _ in symbols] != codes or len({m for _, m in symbols}) != 1 or set(frames) != set(codes):
         raise ValueError("Expected one complete canonical cash-equity universe")
     market = symbols[0][1]
-    currency = {"us": "USD", "hk": "HKD", "cn_a": "CNY"}[market]
+    currency = {"us": "USD", "hk": "HKD", "cn_a": "CNY", "in": "INR"}[market]
     instruments = tuple(Instrument(s, market, currency, None, s in policy["etfs"]) for s in codes)
     data = native_bars(frames)
     for symbol, frame in frames.items():

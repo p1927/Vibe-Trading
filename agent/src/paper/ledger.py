@@ -233,7 +233,7 @@ def closing_cash_legs(fx, total, base, close):
         amount = decimal(raw)
         reserved = decimal(held.get(code, 0))
         rate = decimal(rates.get(code, 0))
-        if (code not in {"USD", "HKD", "CNY"} or money(amount) != amount
+        if (code not in {"USD", "HKD", "CNY", "INR"} or money(amount) != amount
                 or money(reserved) != reserved or not 0 <= reserved <= amount
                 or rate <= 0 or (code == base and rate != 1) or (base and code != base and not day)):
             raise ValueError("Invalid Paper cash currency or reservation")
@@ -264,7 +264,7 @@ def _dividend_legs(fx, total, base, close):
     for code, raw in sorted(amounts.items()):
         amount = decimal(raw)
         rate = decimal(rates.get(code, 0))
-        if (code not in {"USD", "HKD", "CNY"} or amount < 0 or money(amount) != amount
+        if (code not in {"USD", "HKD", "CNY", "INR"} or amount < 0 or money(amount) != amount
                 or rate <= 0 or (code == base and rate != 1) or (base and code != base and not day)):
             raise ValueError("Invalid dividend currency evidence")
         value = amount * rate
@@ -686,14 +686,14 @@ class Ledger:
         from .fill import RULES_VERSION
 
         amount = decimal(amount)
-        if amount < 0 or currency not in {"CNY", "HKD", "USD"} or not request_id.strip():
+        if amount < 0 or currency not in {"CNY", "HKD", "USD", "INR"} or not request_id.strip():
             raise ValueError("Invalid opening cash or request ID")
         amount = money(amount)
         overrides = fee_overrides or {}
         lots = hk_lot_sizes or {}
         if any(type(lot) is not int or lot <= 0 for lot in lots.values()):
             raise ValueError("Invalid Hong Kong lot size")
-        for market in ("cn_a", "hk", "us"):
+        for market in ("cn_a", "hk", "us", "in"):
             snapshot(fee_schedule, market, overrides.get(market, {}))
         created = timestamp(as_of)
         state = {"cash": {currency: str(amount)}, "positions": []}

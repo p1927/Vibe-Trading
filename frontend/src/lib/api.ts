@@ -9001,7 +9001,7 @@ export interface PaperAccount extends PaperSummary {
 }
 export interface PaperPreview {
   version: string; symbols: string[];
-  differences: {market: "us" | "hk" | "cn_a"; backtest_slippage: number; paper_slippage?: number; whole_shares: boolean};
+  differences: {market: "us" | "hk" | "cn_a" | "in"; backtest_slippage: number; paper_slippage?: number; whole_shares: boolean};
 }
 export const paperApi = {
   list: async (hidden = false) => {
