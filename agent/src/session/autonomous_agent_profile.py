@@ -59,7 +59,6 @@ _READ_TOOLS = (
     # agent state, decision, watches (every turn ends in record_autonomous_decision)
     "get_autonomous_agent_status", "record_autonomous_decision", "get_autonomous_market_feedback",
     "set_agent_watch_spec", "list_watches", "create_session_watch", "delete_watch",
-    "stop_autonomous_agents",
     # session / market context
     "market_context", "check_holiday", "get_holidays", "get_timings", "analyzer_status",
     # hub research and plans
