@@ -532,10 +532,10 @@ class SessionService:
                     running_turn=started["attempt_id"] if started else None,
                     include_shell_tools=include_shell_tools,
                 )
-            if turn_kind is None:
+            if turn_kind is None:  # a person typed it: a dispatcher's turn prompt says nothing about their intent
                 service_hooks.maybe_mark_autonomous_user_turn(session)
-            # Off-loop: this can call the LLM (rate-limited), which must never block the event loop.
-            await asyncio.to_thread(service_hooks.maybe_refresh_agent_intent, self, session, content, "")
+                # Off-loop: this can call the LLM (rate-limited), which must never block the event loop.
+                await asyncio.to_thread(service_hooks.maybe_refresh_agent_intent, self, session, content, "")
             result = self._start_turn(
                 session, content, include_shell_tools=include_shell_tools, duplex=queue_if_busy,
                 turn_kind=turn_kind, guard_retry=guard_retry,
