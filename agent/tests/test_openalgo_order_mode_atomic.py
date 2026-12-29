@@ -36,6 +36,9 @@ def shared(monkeypatch: pytest.MonkeyPatch) -> _Shared:
     module = types.ModuleType("trade_integrations.openalgo.rest_client")
     module.get_rest_client = lambda host=None, api_key=None: client  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "trade_integrations.openalgo.rest_client", module)
+    # Symbol handling is not under test: the real helpers reach Trade's registry, which imports the stub above.
+    monkeypatch.setattr(oa, "_is_us_symbol", lambda symbol: False)
+    monkeypatch.setattr(oa, "_resolve_india", lambda symbol: (symbol, "NSE"))
     return client
 
 
