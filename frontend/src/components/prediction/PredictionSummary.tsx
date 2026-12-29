@@ -224,7 +224,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       ) : null}
       {lowMomentum ? (
         <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300">
-          Bottom-up momentum missing for {momentumCov?.with_momentum ?? 0}/{momentumCov?.total ?? 0}{" "}
+          Bottom-up momentum missing for {(momentumCov?.total ?? 0) - (momentumCov?.with_momentum ?? 0)}/{momentumCov?.total ?? 0}{" "}
           constituents — forecast leans on sentiment only. Run full analysis to refresh price momentum.
         </div>
       ) : null}

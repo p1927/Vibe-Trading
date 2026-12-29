@@ -144,7 +144,7 @@ describe("unknown is not zero", () => {
         artifact={{ ...artifact, prediction: { ...artifact.prediction, momentum_coverage: { total: 50, with_momentum: 5, coverage_pct: 10 } } } as unknown as IndexPredictionArtifact}
       />,
     );
-    expect(container.textContent).toContain("Bottom-up momentum missing for 5/50");
+    expect(container.textContent).toContain("Bottom-up momentum missing for 45/50");
   });
 
   it("news impact counts are dashes until a report has arrived", async () => {
