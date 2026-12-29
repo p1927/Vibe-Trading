@@ -1550,7 +1550,7 @@ export const api = {
       `/autonomous-agents/proposals/latest?orchestrator_session_id=${encodeURIComponent(orchestratorSessionId)}`,
     ),
   pauseAutonomousAgent: (agentId: string) =>
-    request<{ status: string; agent: AutonomousAgentInstance }>(
+    request<{ status: string; agent: AutonomousAgentInstance; notice?: string }>(
       `/autonomous-agents/${encodeURIComponent(agentId)}/pause`,
       { method: "POST" },
     ),

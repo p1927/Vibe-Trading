@@ -4,12 +4,17 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   ACTIVITY_LABEL,
+  BOOKS,
   PARTICIPANTS,
   changeSinceOpen,
+  composition,
+  intervalChange,
+  intervalVolume,
   longShare,
   net,
   strikesAround,
   type IntradayFlow,
+  type Measure,
   type NiftyPositioningData,
   type ParticipantDay,
   type PositioningExpiry,
@@ -172,9 +177,16 @@ function Futures({ data }: { data: NiftyPositioningData }) {
   );
 }
 
-/** Strike by time: how open interest moved since the first recorded reading. */
+const FLOWS = {
+  since: { label: "OI change since first reading", of: changeSinceOpen, oi: true },
+  interval: { label: "OI change per slot", of: intervalChange, oi: true },
+  volume: { label: "Traded volume per slot", of: intervalVolume, oi: false },
+} as const;
+
+/** Strike by time: how open interest moved, and how much traded, between recorded readings. */
 function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
   const [side, setSide] = useState<"ce" | "pe">("ce");
+  const [mode, setMode] = useState<keyof typeof FLOWS>("since");
   const near = new Set(
     strikesAround(
       flow.strikes.map((strike) => ({ strike, ce: null, pe: null })),
@@ -182,23 +194,37 @@ function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
       10,
     ).map((s) => s.strike),
   );
+  const view = FLOWS[mode];
+  const source = view.oi ? flow[side] : flow[`${side}_volume`];
   const rows = flow.strikes
-    .map((strike, i) => ({ strike, moved: changeSinceOpen(flow[side][i]) }))
+    .map((strike, i) => ({ strike, moved: view.of(source[i]) }))
     .filter((r) => near.has(r.strike))
     .reverse();
   const max = Math.max(1, ...rows.flatMap((r) => r.moved.map((v) => Math.abs(v ?? 0))));
+  const show = view.oi ? signed : count;
   return (
     <section className={cn(CARD, "overflow-x-auto")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Intraday open-interest flow, {flow.date}</h2>
-        <select aria-label="Option side" className={SELECT} value={side} onChange={(e) => setSide(e.target.value as "ce" | "pe")}>
-          <option value="ce">Calls</option>
-          <option value="pe">Puts</option>
-        </select>
+        <h2 className="text-sm font-semibold">Intraday order flow by strike, {flow.date}</h2>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Flow measure" className={SELECT} value={mode} onChange={(e) => setMode(e.target.value as keyof typeof FLOWS)}>
+            {Object.entries(FLOWS).map(([id, f]) => (
+              <option key={id} value={id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Option side" className={SELECT} value={side} onChange={(e) => setSide(e.target.value as "ce" | "pe")}>
+            <option value="ce">Calls</option>
+            <option value="pe">Puts</option>
+          </select>
+        </div>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Expiry {flow.expiry}. Change since the first recorded reading, in contracts: green added, red removed. Blank
-        means nothing was recorded.
+        Expiry {flow.expiry}. Recorded {flow.recorded} of {flow.times.length} {flow.bucket_minutes}-minute slots from{" "}
+        {flow.times[0]} to {flow.times[flow.times.length - 1]} IST. Figures are contracts, from the {flow.source} feed.{" "}
+        {view.oi ? "Green added, red removed." : "Darker traded more; the data does not say who bought or sold first."}{" "}
+        Blank means there is no reading to compare.
       </p>
       <table className="mt-3 border-separate border-spacing-px text-[10px] tabular-nums">
         <thead className="text-muted-foreground">
@@ -218,15 +244,15 @@ function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
                 {r.strike}
               </th>
               {r.moved.map((v, i) => (
-                <td key={flow.times[i]} className="relative h-4 min-w-3" title={`${r.strike} ${flow.times[i]}: ${signed(v)}`}>
+                <td key={flow.times[i]} className="relative h-4 min-w-3" title={`${r.strike} ${flow.times[i]}: ${show(v)}`}>
                   {!!v && (
                     <span
                       aria-hidden="true"
-                      className={cn("absolute inset-0", v > 0 ? "bg-success" : "bg-danger")}
+                      className={cn("absolute inset-0", !view.oi ? "bg-primary" : v > 0 ? "bg-success" : "bg-danger")}
                       style={{ opacity: Math.abs(v) / max }}
                     />
                   )}
-                  <span className="sr-only">{signed(v)}</span>
+                  <span className="sr-only">{show(v)}</span>
                 </td>
               ))}
             </tr>
@@ -237,11 +263,63 @@ function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
   );
 }
 
-const BOOKS = [
-  { id: "fut", label: "Index futures", long: "fut_idx_long", short: "fut_idx_short" },
-  { id: "call", label: "Index calls", long: "call_long", short: "call_short" },
-  { id: "put", label: "Index puts", long: "put_long", short: "put_short" },
-] as const;
+const MEASURES: { id: Measure; label: string }[] = [
+  { id: "volume", label: "Share of traded volume" },
+  { id: "oi", label: "Share of open positions" },
+];
+
+/** Who makes up the market: each participant's slice of volume and open interest in each book. */
+function Composition({ days }: { days: ParticipantDay[] }) {
+  const latest = days[days.length - 1];
+  if (!latest) return null;
+  return (
+    <section className={cn(CARD, "overflow-x-auto")}>
+      <h2 className="text-sm font-semibold">Market composition, {latest.date}</h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Each participant's long plus short contracts as a share of all four, across all index derivatives. The small
+        figure is the change in percentage points against the average of up to {days.length - 1} earlier sessions.
+        {!latest.volume && " NSE has not published the volume report for this session."}
+      </p>
+      {MEASURES.map((m) => (
+        <table key={m.id} className="mt-3 w-full text-sm tabular-nums">
+          <caption className="text-start text-xs font-medium text-muted-foreground">{m.label}</caption>
+          <thead className="text-xs text-muted-foreground">
+            <tr>
+              <th className="w-1/4 pb-1 pe-3 text-start font-medium">Participant</th>
+              {BOOKS.map((b) => (
+                <th key={b.id} className="w-1/4 pb-1 pe-3 text-end font-medium">
+                  {b.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {PARTICIPANTS.map((who) => (
+              <tr key={who} className="border-t border-border/40">
+                <th scope="row" className="py-1 pe-3 text-start font-semibold">
+                  {who}
+                </th>
+                {BOOKS.map((b) => {
+                  const c = composition(days, m.id, who, b);
+                  // Rounded first, so a move too small to show reads 0.0, not -0.0.
+                  const moved = c.change === null ? null : Math.round(c.change * 10) / 10 || 0;
+                  return (
+                    <td key={b.id} className="pe-3 text-end" title={`Average of ${c.sessions} earlier sessions`}>
+                      {c.share === null ? DASH : `${c.share.toFixed(1)}%`}{" "}
+                      <span className={cn("text-xs", change(moved))}>
+                        {moved === null ? "" : `${moved > 0 ? "+" : ""}${moved.toFixed(1)}`}
+                      </span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </section>
+  );
+}
 
 function Participants({ days }: { days: ParticipantDay[] }) {
   const [mode, setMode] = useState<"oi" | "volume">("oi");
@@ -379,6 +457,7 @@ export function NiftyPositioning() {
             Published after close, {data.participants_date ?? data.chain_date ?? DASH}
           </h2>
           <Futures data={data} />
+          <Composition days={data.participants} />
           <Participants days={data.participants} />
         </>
       )}

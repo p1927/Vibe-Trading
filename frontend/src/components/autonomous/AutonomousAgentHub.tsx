@@ -287,7 +287,8 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
 
   const handlePause = async (id: string) => {
     try {
-      await api.pauseAutonomousAgent(id);
+      const result = await api.pauseAutonomousAgent(id);
+      if (result.notice) toast.info(result.notice);
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Pause failed");

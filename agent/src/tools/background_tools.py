@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.agent.tools import BaseTool
-from src.tools._shell_safety import broad_python_kill_error
+from src.tools._shell_safety import broad_python_kill_error, cap_output
 
 WORKDIR = Path(__file__).resolve().parents[2]
 _COMMAND_TIMEOUT_SECONDS = 300.0
@@ -36,7 +36,7 @@ def _start_process(command: str) -> subprocess.Popen[str]:
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
-    return subprocess.Popen(command, **kwargs)
+    return cap_output(subprocess.Popen(command, **kwargs), _MAX_OUTPUT_CHARS)
 
 
 def _signal_posix_process_group(process: subprocess.Popen[str], sig: int) -> None:
