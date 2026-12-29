@@ -234,7 +234,8 @@ export function IndiaSelectorPanel({ underlying }: Props) {
       if (unknown) {
         toast.error(unknown, { duration: Infinity, closeButton: true });
       } else {
-        toast.error(err instanceof Error ? err.message : "Execution failed");
+        // A refusal names what to do (D720): it stays until closed.
+        toast.error(err instanceof Error ? err.message : "Execution failed", { duration: Infinity, closeButton: true });
       }
     } finally {
       setExecuting(false);
