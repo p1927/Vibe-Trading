@@ -640,6 +640,9 @@ export function Prediction() {
     return typeof raw === "string" ? raw : "";
   })();
 
+  // Everything drawn from the stored artifact is for ITS horizon, which need not be the one selected on the page.
+  const artifactHorizon = artifact?.horizon?.days ?? horizonDays;
+
   const forecastTarget = (() => {
     const spot = artifact?.spot;
     const ret = simulation?.expected_return_pct ?? artifact?.prediction?.expected_return_pct;
@@ -943,7 +946,7 @@ export function Prediction() {
                   (artifact.prediction as { interpretation?: Record<string, unknown> } | undefined)
                     ?.interpretation as Parameters<typeof TechnicalContextStrip>[0]["interpretation"]
                 }
-                horizonDays={horizonDays}
+                horizonDays={artifactHorizon}
               />
 
               <div className="space-y-3">
@@ -959,6 +962,7 @@ export function Prediction() {
                     artifact?.spot != null && Number.isFinite(artifact.prediction?.expected_return_pct)
                       ? {
                           asOf: artifact.as_of,
+                          horizonDays: artifact.horizon?.days,
                           spot: artifact.spot,
                           expectedReturnPct: artifact.prediction!.expected_return_pct as number,
                           rangeLow: artifact.prediction?.range?.low,
@@ -979,7 +983,7 @@ export function Prediction() {
               />
               <FactorImpactWorkbench
                 artifact={artifact}
-                horizonDays={horizonDays}
+                horizonDays={artifactHorizon}
                 onSimulationChange={setSimulation}
                 factorHistory={factorHistory}
               />
@@ -993,7 +997,7 @@ export function Prediction() {
               />
               <ScenarioTiles
                 scenarios={artifact.scenarios as Parameters<typeof ScenarioTiles>[0]["scenarios"]}
-                horizonDays={horizonDays}
+                horizonDays={artifactHorizon}
                 reconciled={Boolean(artifact.prediction?.reconciled_with_scenarios)}
               />
             </section>
@@ -1072,7 +1076,7 @@ export function Prediction() {
 
             <section className="space-y-3">
               <PredictionSectionHeader title="Forecast equation" subtitle="Bottom-up constituents + macro ridge overlay." modelRole="display" />
-              <EquationCard prediction={artifact.prediction} spot={artifact.spot} horizonDays={horizonDays} />
+              <EquationCard prediction={artifact.prediction} spot={artifact.spot} horizonDays={artifactHorizon} />
             </section>
 
             <section id="news-impact" className="space-y-3">
