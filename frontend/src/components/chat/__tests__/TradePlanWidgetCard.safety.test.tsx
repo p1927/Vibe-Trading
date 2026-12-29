@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { TradePlanWidgetCard } from "@/components/chat/TradePlanWidgetCard";
 import { api, type TradePlanWidget } from "@/lib/api";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 
 const planWidget = {
   type: "trade_plan.widget",
@@ -105,6 +106,33 @@ describe("TradePlanWidgetCard order safety", () => {
     });
   });
 
+  it("cannot approve while another strategy than the agent's pick is shown", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    const widget = {
+      ...planWidget,
+      ranked_strategies: [{ name: "buy_stock" }, { name: "covered_call" }],
+    } as unknown as TradePlanWidget;
+    render(<TradePlanWidgetCard widget={widget} autonomousMode approvalState="pending" agentId="a1" />);
+    const approve = (await screen.findByText(/Approve & start watching/)).closest("button")!;
+    expect(approve).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next strategy" }));
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the agent's plan" }));
+    expect(approve).not.toBeDisabled();
+  });
+
+  it("approval with watch warnings does not claim the watchers are live", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "approveAutonomousPlan").mockResolvedValue({ status: "ok", watch_activation_warnings: ["no watch"] } as never);
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.warning).mockClear();
+    render(<TradePlanWidgetCard widget={planWidget} autonomousMode approvalState="pending" agentId="a1" />);
+    fireEvent.click(await screen.findByText(/Approve & start watching/));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve plan" }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("no watch"), expect.anything()));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("cancelling the approve confirm sends nothing", async () => {
     vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
     const approve = vi.spyOn(api, "approveAutonomousPlan").mockResolvedValue({ status: "ok" } as never);
@@ -124,6 +152,20 @@ describe("TradePlanWidgetCard order safety", () => {
     expect(exec.mock.calls[0][0]).toMatchObject({ confirmed_mode: "paper" });
     rerender(<TradePlanWidgetCard widget={{ ...planWidget, widget_id: "w3" } as TradePlanWidget} />);
     await waitFor(() => expect(screen.getByText("Execute (Paper)")).toBeTruthy());
+  });
+
+  it("a partly placed basket stays on the card as an error, not 'Submitted'", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "executeTradeBasket").mockResolvedValue({
+      status: "partial",
+      message: "ORDERS WERE PLACED only in part. Refused: X",
+      execution_mode: "paper",
+    } as never);
+    render(<TradePlanWidgetCard widget={planWidget} />);
+    fireEvent.click(await screen.findByText("Execute (Paper)"));
+    fireEvent.click(await screen.findByRole("button", { name: "Place paper basket" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("only in part");
+    expect(screen.getByText("Partly placed").closest("button")).toBeDisabled();
   });
 
   it.each(["javascript:alert(1)", "data:text/html,<b>x", "//evil.example/x", "/relative"])(

@@ -2416,7 +2416,7 @@ export const api = {
       { method: "POST" },
     ),
   resumeAutonomousAgent: (agentId: string) =>
-    request<{ status: string; agent: AutonomousAgentInstance; halt_cleared?: string | null }>(
+    request<{ status: string; agent: AutonomousAgentInstance; halt_cleared?: string | null; warning?: string }>(
       `/autonomous-agents/${encodeURIComponent(agentId)}/resume`,
       { method: "POST" },
     ),
@@ -2428,7 +2428,7 @@ export const api = {
     );
   },
   approveAutonomousPlan: (agentId: string, widgetId?: string) =>
-    request<{ status: string; agent: AutonomousAgentInstance }>(
+    request<{ status: string; agent: AutonomousAgentInstance; watch_activation_warnings?: string[] }>(
       `/autonomous-agents/${encodeURIComponent(agentId)}/approve-plan`,
       {
         method: "POST",
@@ -6163,6 +6163,8 @@ export interface EconomyFactorRow {
   year?: string | number;
   date?: string;
   value: number | string | null;
+  /** Set on a row that is not a realised value ("projected"/"partial"). */
+  period_status?: string;
   [key: string]: unknown;
 }
 
@@ -9374,6 +9376,13 @@ export interface PendingWeightProposal {
   reject_reason: string | null;
   reverted_at: string | null;
   revert_reason: string | null;
+  /** Pending weight rows only: what moved with this weight before, and the causal graph's edges for its factor. */
+  correlated_weights?: { weight_id: string; correlation: number; n_observations: number }[];
+  factor_context?: {
+    causal_factor_id: string;
+    edges_where_factor_is_target: { source: string; target: string; coefficient: number }[];
+    edges_where_factor_is_source: { source: string; target: string; coefficient: number }[];
+  } | null;
 }
 
 export interface PendingWeightProposalsResponse {

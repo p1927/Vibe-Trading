@@ -329,7 +329,7 @@ def execute_basket(
             record_manual_execution,
             sent_plan,
         )
-        from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, reply_placed_nothing
+        from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, is_failed_leg, reply_placed_nothing
 
         try:
             from trade_integrations.openalgo.rest_client import get_rest_client
@@ -354,11 +354,14 @@ def execute_basket(
         except AmbiguousOrderOutcome as exc:
             # The order may be live: unless the order book proves nothing was placed, book it so the limits count
             # it (an entry with no position on the book is closed by the next reconcile).
-            if (getattr(exc, "reconcile", None) or {}).get("verdict") != "not_found":
+            check = getattr(exc, "reconcile", None) or {}
+            if check.get("verdict") not in ("not_found", "rejected"):  # "rejected": every leg refused, nothing live
+                from trade_integrations.monitor.manual_basket import lost_reply_results
+
                 try:
                     record_manual_execution(
-                        widget, [], execution_mode=execution_mode, principal_id=manual_principal_id,
-                        orders=orders, margin_inr=margin_inr,
+                        widget, lost_reply_results(check), execution_mode=execution_mode,
+                        principal_id=manual_principal_id, orders=orders, margin_inr=margin_inr,
                     )
                 except Exception:
                     logger.error("possibly placed basket of widget %s not booked", body.widget_id, exc_info=True)
@@ -411,9 +414,19 @@ def execute_basket(
                 )
 
     mode_label = "Paper" if execution_mode == "paper" else "Live"
+    status = str(body_json.get("status") or "success")
+    message = str(body_json.get("message") or f"Basket submitted ({mode_label})")
+    refused = [r for r in results if is_failed_leg(r)]
+    if refused:  # OpenAlgo answers "success" with a refused leg; the accepted ones are live
+        from trade_integrations.execution.bridge_intent import _partly_placed
+
+        names = "; ".join(f"{r.get('symbol')}: {r.get('message') or r.get('order_status') or 'rejected'}" for r in refused)
+        status = "partial"
+        placed = _partly_placed({"leg_failures": refused, "orders_placed": len(results)})
+        message = f"{placed} Refused ({mode_label}): {names}"
     return ExecuteBasketResponse(
-        status=str(body_json.get("status") or "success"),
+        status=status,
         results=results,
-        message=str(body_json.get("message") or f"Basket submitted ({mode_label})"),
+        message=message,
         execution_mode=execution_mode,
     )

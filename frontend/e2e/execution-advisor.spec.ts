@@ -110,6 +110,10 @@ test.describe('Execution Advisor — render baseline (live API)', () => {
       `[execution-advisor] live /execution-advisor/positions count=${live.count} advisories=${live.advisories.length}`,
     )
 
+    const response1 = page.waitForResponse(
+      (r) => r.url().includes('/execution-advisor/positions') && r.request().method() === 'GET',
+      { timeout: 15_000 },
+    )
     await page.goto('/execution-advisor')
     await expect(page.getByText('Execution Advisor', { exact: true })).toBeVisible({
       timeout: 15_000,
@@ -118,10 +122,7 @@ test.describe('Execution Advisor — render baseline (live API)', () => {
     // before asserting the empty-state text — otherwise the page
     // is in the initial loading state (no "No open positions."
     // text rendered yet) and the assertion races with the fetch.
-    await page.waitForResponse(
-      (r) => r.url().includes('/execution-advisor/positions') && r.request().method() === 'GET',
-      { timeout: 15_000 },
-    )
+    await response1
 
     if (live.count === 0) {
       await expect(page.getByText('No open positions.')).toBeVisible({ timeout: 10_000 })
@@ -153,20 +154,22 @@ test.describe('Execution Advisor — interactions (live API)', () => {
       }
     })
 
-    await page.goto('/execution-advisor')
-    await page.waitForResponse(
+    const response2 = page.waitForResponse(
       (r) => r.url().includes('/execution-advisor/positions') && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.goto('/execution-advisor')
+    await response2
     const before = advisorGets.length
     expect(before, 'mount should issue at least one GET /execution-advisor/positions').toBeGreaterThanOrEqual(1)
 
     // Click the Refresh button.
-    await page.getByRole('button', { name: /^Refresh$/ }).click()
-    await page.waitForResponse(
+    const response3 = page.waitForResponse(
       (r) => r.url().includes('/execution-advisor/positions') && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.getByRole('button', { name: /^Refresh$/ }).click()
+    await response3
 
     expect(
       advisorGets.length - before,
@@ -186,11 +189,12 @@ test.describe('Execution Advisor — interactions (live API)', () => {
       }
     })
 
-    await page.goto('/execution-advisor')
-    await page.waitForResponse(
+    const response4 = page.waitForResponse(
       (r) => r.url().includes('/execution-advisor/positions') && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.goto('/execution-advisor')
+    await response4
     const initial = advisorGets.length
 
     // Wait for the next poll to fire. The 15s interval plus a small

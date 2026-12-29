@@ -297,7 +297,10 @@ def approve_plan_route(
             "autonomous_agent.plan_approved",
             {"agent_id": agent_id, "plan_approved_at": result.get("plan_approved_at")},
         )
-    return {"status": "ok", "agent": agent}
+    out = {"status": "ok", "agent": agent}
+    if result.get("watch_activation_warnings"):
+        out["watch_activation_warnings"] = result["watch_activation_warnings"]
+    return out
 
 
 @autonomous_router.post("/{agent_id}/reject-plan")

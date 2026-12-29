@@ -226,6 +226,7 @@ def get_llm_credentials(
     provider: str | None,
     model: str | None,
     *, environment: Mapping[str, str] | None = None,
+    allow_generic_openai_env: bool = True,
 ) -> dict[str, str]:
     """Resolve legacy-compatible credentials without changing process settings.
 
@@ -233,6 +234,7 @@ def get_llm_credentials(
         provider: Configured provider name.
         model: Configured model name, also used for legacy model-based inference.
         environment: Captured settings, or None for the current environment and login.
+        allow_generic_openai_env: False restricts the key and URL to the provider's own variables.
 
     Returns:
         Provider, API key, endpoint, and model. Custom profiles use the active vault record. Other
@@ -253,6 +255,8 @@ def get_llm_credentials(
         return {"provider": "custom", **active}
 
     caps, key_env, generic = _connection_fields(provider, model, env)
+    if not allow_generic_openai_env and caps.api_key_env != "OPENAI_API_KEY":
+        key_env, generic = caps.api_key_env, False
     base_env = caps.base_url_env
     if key_env is None:
         api_key = "ollama" if caps.name == "ollama" else ""

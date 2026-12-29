@@ -61,3 +61,22 @@ def test_an_unchanged_mirror_skip_is_not_an_outage(repo):
     repo["repo_counts"] = {"hub_mirror_skipped": 1}
     out = trade_data_jobs.run_nse_macro_refresh_job({})
     assert out["status"] == "ok" and "had_errors" not in out
+
+
+def test_an_unreachable_flow_vendor_fails_the_run_but_still_mirrors_the_repo(monkeypatch):
+    from tradingagents.dataflows.errors import VendorUnavailableError
+
+    from trade_integrations.nse_browser import repository
+    from src.scheduled_research import trade_data_jobs
+
+    def down(**_):
+        raise VendorUnavailableError("groww.in refused")
+
+    mirrored = []
+    monkeypatch.setattr(repository, "sync_light_repo_seed_layers", down)
+    monkeypatch.setattr(repository, "ingest_repository_to_hub", lambda **_: mirrored.append(1) or {"fii_dii": 3})
+
+    result = trade_data_jobs.run_nse_macro_refresh_job({})
+
+    assert mirrored and result["status"] == "error" and result["had_errors"]
+    assert "groww.in refused" in result["error"]

@@ -66,6 +66,14 @@ test.describe('Positions Board — render baseline (live API)', () => {
       `[positions-board] live /autonomous-agents count=${live.agents.length} statuses=${live.agents.map((a) => a.status ?? '?').join(',')}`,
     )
 
+    const response1 = page.waitForResponse(
+      (r) => r.url().endsWith('/autonomous-agents') && r.request().method() === 'GET',
+      { timeout: 15_000 },
+    )
+    const response2 = live.agents.length > 0 && page.waitForResponse(
+      (r) => /\/board\/positions\/[^/]+$/.test(r.url()) && r.request().method() === 'GET',
+      { timeout: 15_000 },
+    )
     await page.goto('/positions-board')
     await expect(page.getByRole('heading', { name: 'Positions' })).toBeVisible({
       timeout: 15_000,
@@ -87,10 +95,7 @@ test.describe('Positions Board — render baseline (live API)', () => {
     // with the response — race against the network call to avoid
     // asserting against the empty-state option that renders before
     // the fetch resolves.
-    await page.waitForResponse(
-      (r) => r.url().endsWith('/autonomous-agents') && r.request().method() === 'GET',
-      { timeout: 15_000 },
-    )
+    await response1
 
     const select = page.locator('select')
     if (live.agents.length === 0) {
@@ -100,10 +105,7 @@ test.describe('Positions Board — render baseline (live API)', () => {
       // /board/positions/<id> fetch lands, the select is populated
       // with one <option> per live agent — and the first option's
       // value matches `agents[0].id`.
-      await page.waitForResponse(
-        (r) => /\/board\/positions\/[^/]+$/.test(r.url()) && r.request().method() === 'GET',
-        { timeout: 15_000 },
-      )
+      await response2
       const firstOptionValue = await select.locator('option').first().getAttribute('value')
       expect(
         firstOptionValue,
@@ -152,12 +154,13 @@ test.describe('Positions Board — interactions (live API)', () => {
       }
     })
 
-    await page.goto('/positions-board')
-    const select = page.locator('select')
-    await page.waitForResponse(
+    const response3 = page.waitForResponse(
       (r) => /\/board\/positions\/[^/]+$/.test(r.url()) && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.goto('/positions-board')
+    const select = page.locator('select')
+    await response3
     // Native <option> elements are "hidden" per Playwright's
     // toBeVisible (they only become visible when the dropdown
     // opens); the option-count assertion + the selectOption call
@@ -167,11 +170,12 @@ test.describe('Positions Board — interactions (live API)', () => {
     expect(await select.locator('option').count()).toBeGreaterThanOrEqual(1)
 
     // Switch to the second agent.
-    await select.selectOption(live.agents[1].id)
-    await page.waitForResponse(
+    const response4 = page.waitForResponse(
       (r) => r.url().endsWith(`/board/positions/${live.agents[1].id}`) && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await select.selectOption(live.agents[1].id)
+    await response4
 
     // The latest board GET must point at the second agent's id.
     const last = boardGets[boardGets.length - 1]
@@ -197,11 +201,12 @@ test.describe('Positions Board — interactions (live API)', () => {
       }
     })
 
-    await page.goto('/positions-board')
-    await page.waitForResponse(
+    const response5 = page.waitForResponse(
       (r) => /\/board\/positions\/[^/]+$/.test(r.url()) && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.goto('/positions-board')
+    await response5
     const before = boardGets.length
     expect(
       before,
@@ -210,11 +215,12 @@ test.describe('Positions Board — interactions (live API)', () => {
 
     // Click the Refresh-now button (the icon-only button with
     // aria-label="Refresh now").
-    await page.getByRole('button', { name: /Refresh now/i }).click()
-    await page.waitForResponse(
+    const response6 = page.waitForResponse(
       (r) => /\/board\/positions\/[^/]+$/.test(r.url()) && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.getByRole('button', { name: /Refresh now/i }).click()
+    await response6
 
     expect(
       boardGets.length - before,

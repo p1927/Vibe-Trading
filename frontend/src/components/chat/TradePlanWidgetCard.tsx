@@ -30,6 +30,7 @@ import {
 import { buildOptionSymbol, type StrategyLeg } from "@/lib/strategyMath";
 import {
   computePnlOverTimeSamples,
+  editedBasketOrders,
   inferStrikeStep,
   normalizeStrategyKey,
   resolveWidgetSpot,
@@ -44,7 +45,6 @@ import {
   type TradeWidgetAdjustment,
 } from "@/lib/tradeWidgetContext";
 import { useLivePlanContext } from "@/hooks/useLivePlanContext";
-import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { useConfirm } from "@/components/common/useConfirm";
 import { liveStrategyWarning, orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { safeHttpUrl } from "@/lib/safeUrl";
@@ -139,14 +139,11 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const [executing, setExecuting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [executed, setExecuted] = useState(false);
+  const [partlyPlaced, setPartlyPlaced] = useState<string | null>(null);
   const [legs, setLegs] = useState<StrategyLeg[]>([]);
-  const [draggedCharges, setDraggedCharges] = useState<TradePlanWidget["charges"] | null>(null);
-  const [chargesLoading, setChargesLoading] = useState(false);
-  const [chargesEstimate, setChargesEstimate] = useState(false);
   const baselineLegsRef = useRef<TradePlanLeg[]>([]);
   const widgetIdRef = useRef(widget.widget_id);
 
-  const beginChargesRead = useLatestRequest();
   // A failed mode read must not look like "Live": the card cannot tell paper from live, so it says so and blocks Execute.
   const { mode: execMode, error: execModeError } = useExecutionMode(confirmOpen);
   const [confirm, confirmDialog] = useConfirm();
@@ -155,6 +152,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   // A basket submitted for one plan is not "Submitted" for the next plan this card is given.
   useEffect(() => {
     setExecuted(false);
+    setPartlyPlaced(null);
     setExecuting(false);
     setConfirmOpen(false);
   }, [widget.widget_id]);
@@ -199,7 +197,10 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     () => resolveVariantByName(widget, selectedStrategyName),
     [widget, selectedStrategyName],
   );
-  const activeVariant = strategyVariant || scenarioVariant;
+  // The scenario's variant stands in only for a selection other than the agent's pick: the pick with no variant of
+  // its own is `widget.recommended`, never whatever scenario happens to be highlighted.
+  const pickSelected = normalizeStrategyKey(selectedStrategyName) === normalizeStrategyKey(agentPick);
+  const activeVariant = strategyVariant || (pickSelected ? null : scenarioVariant);
 
   const rec: TradePlanRecommended = activeVariant?.recommended || widget.recommended || {};
   const rankedRow = ranked[strategyIndex] || ranked[0];
@@ -218,8 +219,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
           net_max_loss: rankedRow.net_max_loss,
         }
       : rec;
-  const baseCharges = activeVariant?.charges || widget.charges || {};
-  const charges = draggedCharges ?? baseCharges;
+  const charges = activeVariant?.charges || widget.charges || {};
   const pnlOverTime = activeVariant?.payoff_over_time || widget.payoff_over_time || {};
   const steps = activeVariant?.implementation_steps || widget.implementation_steps || [];
 
@@ -243,7 +243,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       expiry,
     );
     setLegs(next);
-    baselineLegsRef.current = originalTradeLegs.map((l) => ({ ...l }));
+    // Normalised the same way as the edited legs, so only a real edit reads as "modified".
+    baselineLegsRef.current = strategyLegsToTradePlanLegs(next);
   }, [
     isOptions,
     widget.widget_id,
@@ -266,6 +267,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     [widget.underlying, legs],
   );
 
+  // A strike drag is the only edit. The new strike's premium is not known here, so nothing priced from premiums
+  // (payoff, max profit/loss, P&L over time, charges) is shown for an edited basket.
   const legsModified = useMemo(() => {
     const adj: TradeWidgetAdjustment = {
       widget_id: widget.widget_id,
@@ -274,16 +277,9 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       strategy_name: rec.name || agentPick,
       original_legs: baselineLegsRef.current,
       adjusted_legs: strategyLegsToTradePlanLegs(legs),
-      payoff_summary: payoffInputs
-        ? {
-            max_profit: payoffInputs.payoff.maxProfit,
-            max_loss: payoffInputs.payoff.maxLoss,
-            breakevens: payoffInputs.payoff.breakevens,
-          }
-        : undefined,
     };
     return isTradeWidgetModified(adj);
-  }, [widget, agentPick, rec.name, legs, payoffInputs]);
+  }, [widget, agentPick, rec.name, legs]);
 
   useEffect(() => {
     if (!isOptions || legs.length === 0) {
@@ -299,7 +295,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       strategy_name: rec.name || agentPick,
       original_legs: baselineLegsRef.current,
       adjusted_legs: strategyLegsToTradePlanLegs(legs),
-      payoff_summary: payoffInputs
+      payoff_summary: payoffInputs && !legsModified
         ? {
             max_profit: payoffInputs.payoff.maxProfit,
             max_loss: payoffInputs.payoff.maxLoss,
@@ -310,54 +306,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     widgetIdRef.current = widget.widget_id;
     setTradeWidgetAdjustment(adj);
     return () => setTradeWidgetAdjustment(null);
-  }, [isOptions, widget.widget_id, widget.underlying, agentPick, rec.name, legs, payoffInputs]);
-
-  useEffect(() => {
-    setDraggedCharges(null);
-    setChargesEstimate(false);
-    setChargesLoading(false);
-  }, [widget.widget_id, selectedScenario, selectedStrategyName]);
-
-  useEffect(() => {
-    if (!isOptions || !legsModified || legs.length === 0 || !resolvedSpot) {
-      if (!legsModified) {
-        setDraggedCharges(null);
-        setChargesEstimate(false);
-      }
-      return;
-    }
-    const tradeLegs = strategyLegsToTradePlanLegs(legs);
-    const timer = window.setTimeout(() => {
-      const isCurrent = beginChargesRead();
-      setChargesLoading(true);
-      api
-        .fetchTradeCharges({
-          legs: tradeLegs,
-          spot: resolvedSpot,
-          include_exit: true,
-        })
-        .then((res) => {
-          if (!isCurrent()) return;
-          if (res.charges) {
-            setDraggedCharges(res.charges);
-            setChargesEstimate(false);
-          }
-        })
-        .catch(() => {
-          if (!isCurrent()) return;
-          setDraggedCharges(null);
-          setChargesEstimate(true);
-        })
-        .finally(() => {
-          if (isCurrent()) setChargesLoading(false);
-        });
-    }, 300);
-    return () => {
-      window.clearTimeout(timer);
-      // Legs changed again: an in-flight answer for the old legs must not land on the new ones.
-      beginChargesRead();
-    };
-  }, [isOptions, legsModified, legs, resolvedSpot, beginChargesRead]);
+  }, [isOptions, widget.widget_id, widget.underlying, agentPick, rec.name, legs, payoffInputs, legsModified]);
 
   const handleStrikeChange = useCallback(
     (legId: string, strike: number) => {
@@ -365,13 +314,15 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
         prev.map((leg) => {
           if (leg.id !== legId || leg.segment !== "OPTION" || !leg.optionType) return leg;
           const expiry = widget.expiry || leg.expiry;
-          const symbol = buildOptionSymbol(
-            widget.underlying,
-            expiry,
-            strike,
-            leg.optionType,
-          );
-          return { ...leg, strike, expiry, symbol };
+          // Keep the leg's own contract prefix (a calendar spread's far expiry), swapping only the strike.
+          const tail = `${leg.strike}${leg.optionType}`;
+          const symbol = leg.symbol.endsWith(tail)
+            ? `${leg.symbol.slice(0, -tail.length)}${strike}${leg.optionType}`
+            : buildOptionSymbol(widget.underlying, expiry, strike, leg.optionType);
+          // The old strike's premium is not the new one's: 0 = unknown; dragged back, it is restored.
+          const base = baselineLegsRef.current[Number(leg.id.slice(4))];
+          const price = base?.strike === strike ? (base.price ?? 0) : 0;
+          return { ...leg, strike, symbol, price };
         }),
       );
     },
@@ -380,8 +331,6 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
 
   const resetStrikes = useCallback(() => {
     if (!resolvedSpot || baselineLegsRef.current.length === 0) return;
-    setDraggedCharges(null);
-    setChargesEstimate(false);
     setLegs(
       tradePlanLegsToStrategyLegs(
         baselineLegsRef.current,
@@ -427,6 +376,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     const backend = (pnlOverTime.samples || []).filter(
       (s: { pnl?: number; net_pnl?: number }) => s.pnl != null || s.net_pnl != null,
     );
+    if (legsModified) return [];
     if (backend.length >= 2) return backend;
     if (!isOptions || !resolvedSpot || legs.length === 0) return backend;
     const rawCharges =
@@ -445,6 +395,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     legs,
     charges,
     widget.expiry,
+    legsModified,
   ]);
 
   const handleScenarioSelect = useCallback(
@@ -467,16 +418,24 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   );
 
   const executeOrders = useMemo(() => {
-    if (legsModified && legs.length > 0) {
-      return strategyLegsToTradePlanLegs(legs) as Record<string, unknown>[];
+    const planned = steps.find((step) => step.action === "execute_basket" && step.payload?.orders)?.payload
+      ?.orders as Record<string, unknown>[] | undefined;
+    if (legsModified) {
+      return editedBasketOrders(planned ?? [], baselineLegsRef.current, strategyLegsToTradePlanLegs(legs)) ?? [];
     }
-    for (const step of steps) {
-      if (step.action === "execute_basket" && step.payload?.orders) {
-        return step.payload.orders as Record<string, unknown>[];
-      }
-    }
-    return (rec.legs || []) as Record<string, unknown>[];
+    return planned ?? ((rec.legs || []) as Record<string, unknown>[]);
   }, [legsModified, legs, steps, rec.legs]);
+
+  // Approve arms the agent's own plan (only the widget id is sent), so it is offered only while that plan is shown.
+  const showsAgentPlan =
+    !agentPick ||
+    (pickSelected && (!displayRec.name || normalizeStrategyKey(displayRec.name) === normalizeStrategyKey(agentPick)));
+  const approveBlocked = !showsAgentPlan || legsModified;
+  const showAgentPlan = () => {
+    setSelectedStrategyName(agentPick);
+    setSelectedScenario(0);
+    resetStrikes();
+  };
 
   const handleExecute = useCallback(async () => {
     if (!execMode) {
@@ -492,7 +451,14 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       });
       setExecuted(true);
       const mode = result.execution_mode === "paper" ? " (paper)" : "";
-      toast.success((result.message || "Basket order submitted") + mode);
+      if (result.status === "partial") {
+        // Some legs are live, some refused: stays on the card and on screen, and Execute stays off.
+        const message = result.message || "Basket only partly placed. Do not resend; check positions.";
+        setPartlyPlaced(message);
+        toast.error(message, { duration: Infinity, closeButton: true });
+      } else {
+        toast.success((result.message || "Basket order submitted") + mode);
+      }
     } catch (err) {
       // status === 0 means the client aborted (timeout/network) before ever
       // getting an HTTP response — the basket POST may well have reached
@@ -522,15 +488,24 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     approvingRef.current = true;
     try {
       const ok = await confirm({
-        title: "Approve this plan and start watching?",
+        title: agentPick
+          ? `Approve "${formatStrategyName(agentPick)}" and start watching?`
+          : "Approve this plan and start watching?",
         description: `Nautilus watchers go live for ${widget.underlying}; the agent may then act on this plan under its mandate.`,
         confirmLabel: "Approve plan",
         tone: "destructive",
       });
       if (!ok) return;
       setApprovalLoading(true);
-      await api.approveAutonomousPlan(agentId, widget.widget_id);
-      toast.success("Plan approved — Nautilus watchers are live");
+      const res = await api.approveAutonomousPlan(agentId, widget.widget_id);
+      if (res.watch_activation_warnings?.length) {
+        toast.warning(`Plan approved, but watching may not be running: ${res.watch_activation_warnings.join("; ")}`, {
+          duration: Infinity,
+          closeButton: true,
+        });
+      } else {
+        toast.success("Plan approved — Nautilus watchers are live");
+      }
       onPlanApprovalChange?.();
       window.dispatchEvent(new Event("autonomous-agents-refresh"));
     } catch (err) {
@@ -539,7 +514,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       approvingRef.current = false;
       setApprovalLoading(false);
     }
-  }, [agentId, confirm, onPlanApprovalChange, widget.underlying, widget.widget_id]);
+  }, [agentId, agentPick, confirm, onPlanApprovalChange, widget.underlying, widget.widget_id]);
 
   const handleRejectPlan = useCallback(async () => {
     if (!agentId) return;
@@ -922,6 +897,12 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
 
         {showPayoff && payoffInputs && legs.length > 0 && (
           <div>
+            {legsModified && (
+              <p className="mb-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                Payoff unavailable: the premium of the new strike is not known. Reset to see the planned payoff.
+                {executeOrders.length === 0 && " These strikes cannot be sent: the plan has no basket order to edit."}
+              </p>
+            )}
             <p className="text-[11px] font-medium text-muted-foreground mb-1">
               Interactive payoff{isScenarioOverride ? ` — ${displayRec.name}` : " (recommended)"}
               {payoffInputs.atmIvAssumed ? ` · ATM IV not reported, ${payoffInputs.atmIv}% assumed for T+0 and σ bands` : ""}
@@ -932,7 +913,11 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                 spot={payoffInputs.spot}
                 atmIv={payoffInputs.atmIv}
                 tYears={payoffInputs.tYears}
-                payoff={payoffInputs.payoff}
+                payoff={
+                  legsModified
+                    ? { samples: [], maxProfit: 0, maxLoss: 0, breakevens: [], zeroCrossings: [] }
+                    : payoffInputs.payoff
+                }
                 legs={legs}
                 strikeStep={strikeStep}
                 onStrikeChange={handleStrikeChange}
@@ -953,7 +938,9 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
               <MiniPnlOverTimeChart samples={pnlTimeSamples} height={100} />
             ) : (
               <p className="text-[10px] text-muted-foreground rounded-lg border border-dashed border-border/60 px-3 py-2">
-                {planIncomplete
+                {legsModified
+                  ? "P&L over time unavailable for edited strikes."
+                  : planIncomplete
                   ? "P&L over time unavailable — live chain or legs missing. Ask the agent to refresh with OpenAlgo running."
                   : "P&L over time needs at least two expiry snapshots — select a strategy with legs or refresh research."}
               </p>
@@ -985,17 +972,17 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
               <div>
                 Max P:{" "}
                 {formatInr(
-                  payoffInputs?.payoff.maxProfit ??
-                    displayRec.net_max_profit ??
-                    displayRec.max_profit,
+                  legsModified
+                    ? null
+                    : (payoffInputs?.payoff.maxProfit ?? displayRec.net_max_profit ?? displayRec.max_profit),
                 )}
               </div>
               <div>
                 Max L:{" "}
                 {formatInr(
-                  payoffInputs?.payoff.maxLoss ??
-                    displayRec.net_max_loss ??
-                    displayRec.max_loss,
+                  legsModified
+                    ? null
+                    : (payoffInputs?.payoff.maxLoss ?? displayRec.net_max_loss ?? displayRec.max_loss),
                 )}
               </div>
             </div>
@@ -1004,7 +991,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                 {(legs.length > 0 ? strategyLegsToTradePlanLegs(legs) : displayRec.legs || rec.legs || []).map(
                   (leg, i) => (
                   <li key={`${leg.symbol}-${i}`} className="font-mono">
-                    {leg.side} {leg.quantity}× {leg.symbol} @ {leg.price}
+                    {leg.side} {leg.quantity}× {leg.symbol} @ {legsModified && !leg.price ? "—" : leg.price}
                   </li>
                   ),
                 )}
@@ -1021,13 +1008,11 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
           <div className="flex items-center gap-2 font-semibold mb-1">
             <Wallet className="h-3.5 w-3.5" />
             Charges &amp; costs
-            {chargesLoading && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
-            {chargesEstimate && !chargesLoading && (
-              <span className="text-[9px] font-normal text-amber-600 dark:text-amber-400">
-                charges estimate
-              </span>
-            )}
           </div>
+          {legsModified ? (
+            <p className="text-[11px] text-muted-foreground">Unavailable for edited strikes: premium not known.</p>
+          ) : (
+          <>
           <div className="grid grid-cols-2 gap-1 font-mono text-[11px] text-muted-foreground">
             <div>Net debit/credit: {formatInr(charges.net_debit_credit)}</div>
             <div>Round-trip est.: {formatInr(charges.round_trip_charges)}</div>
@@ -1041,6 +1026,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
               ))}
             </ul>
           )}
+          </>
+          )}
         </div>
         ) : null}
 
@@ -1053,6 +1040,21 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
               .map((s) => (s.tier ? `${s.name} (${s.tier})` : String(s.name)))
               .join(" · ")}
           </div>
+        )}
+
+        {partlyPlaced && (
+          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            {partlyPlaced}
+          </p>
+        )}
+
+        {isPendingApproval && approveBlocked && (
+          <p data-testid="plan-not-as-recommended" className="text-[11px] text-amber-700 dark:text-amber-400">
+            Approval covers only the agent's recommended plan, not the one shown.{" "}
+            <button type="button" onClick={showAgentPlan} className="font-medium underline">
+              Back to the agent's plan
+            </button>
+          </p>
         )}
 
         {execMode === null && execModeError && (
@@ -1090,7 +1092,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             <>
               <button
                 type="button"
-                disabled={approvalLoading}
+                disabled={approvalLoading || approveBlocked}
                 onClick={() => void handleApprovePlan()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
               >
@@ -1114,7 +1116,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
           >
             {executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : executed ? <Check className="h-3.5 w-3.5" /> : null}
-            {executed ? "Submitted" : executeLabel}
+            {partlyPlaced ? "Partly placed" : executed ? "Submitted" : executeLabel}
           </button>
           ) : isWatcherRevision ? (
             <p className="text-[11px] text-muted-foreground italic">
@@ -1137,7 +1139,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
         <ConfirmDialog
           open={confirmOpen}
           title={isPaper ? "Execute trade plan (paper)?" : "Execute trade plan (LIVE)?"}
-          description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo. ${orderModeNotice(execMode)} Net debit/credit ${formatInr(charges.net_debit_credit)}.`}
+          description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo. ${orderModeNotice(execMode)} ${legsModified ? "Edited strikes: premium not known, orders go at market." : `Net debit/credit ${formatInr(charges.net_debit_credit)}.`}`}
           confirmLabel={isPaper ? "Place paper basket" : "Place LIVE order"}
           cancelLabel="Cancel"
           onConfirm={handleExecute}

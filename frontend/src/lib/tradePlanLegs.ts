@@ -79,6 +79,33 @@ export function strategyLegsToTradePlanLegs(legs: StrategyLeg[]): TradePlanLeg[]
   }));
 }
 
+/** The plan's own basket orders with dragged strikes' symbols swapped in, so action/exchange/product survive.
+ *  null when an order or a dragged leg cannot be matched: nothing is then safe to send. `original` and `edited`
+ *  align by index. */
+export function editedBasketOrders(
+  orders: Record<string, unknown>[],
+  original: TradePlanLeg[],
+  edited: TradePlanLeg[],
+): Record<string, unknown>[] | null {
+  const out = [...orders];
+  const used = new Set<number>();
+  for (let i = 0; i < original.length; i++) {
+    const at = orders.findIndex(
+      (o, j) =>
+        !used.has(j) &&
+        o.symbol === original[i].symbol &&
+        String(o.action ?? "").toUpperCase() === original[i].side,
+    );
+    if (at >= 0) {
+      used.add(at);
+      out[at] = { ...orders[at], symbol: edited[i]?.symbol };
+    } else if (original[i].symbol !== edited[i]?.symbol) {
+      return null;
+    }
+  }
+  return orders.length > 0 && used.size === orders.length ? out : null;
+}
+
 export function formatLegLine(leg: TradePlanLeg | StrategyLeg): string {
   const side = "side" in leg ? leg.side : undefined;
   const strike = leg.strike;

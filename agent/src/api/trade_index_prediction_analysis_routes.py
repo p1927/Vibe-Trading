@@ -83,7 +83,7 @@ def get_index_prediction_miss_analysis(
                 lambda: run_and_save_miss_analysis(**miss_kwargs),
             )
         else:
-            report = load_miss_analysis_report(key)
+            report = load_miss_analysis_report(key, horizon_days)
             if report is None:
                 flight_key = f"miss-analysis:{key}:{days}:{horizon_days}:cold"
                 report = run_single_flight(
@@ -170,12 +170,13 @@ def get_index_quant_review(
         from src.trade.hub_bridge import ensure_trade_stack_path
 
         ensure_trade_stack_path()
-        if refresh or not is_quant_review_cache_fresh(key):
-            review = run_quant_review(key, horizon_days=horizon_days, save=True)
-        else:
-            review = load_quant_review_json(key)
-            if review is None:
-                review = run_quant_review(key, horizon_days=horizon_days, save=True)
+        from trade_integrations.dataflows.index_research.horizon import resolve_horizon
+
+        horizon = resolve_horizon(horizon_days).days
+        review = None if refresh or not is_quant_review_cache_fresh(key) else load_quant_review_json(key)
+        if review is None or int(review.get("horizon_days") or horizon) != horizon:
+            # one saved slot, read by the MCP tool too and cheap to build (no LLM): only the default horizon is saved
+            review = run_quant_review(key, horizon_days=horizon, save=horizon == resolve_horizon(None).days)
         return IndexQuantReviewResponse(status="ok", ticker=key, review=review)
 
 
@@ -247,7 +248,7 @@ def get_index_prediction_counterfactual(
                 lambda: run_and_save_counterfactual(**cf_kwargs),
             )
         else:
-            report = load_counterfactual_report(key)
+            report = load_counterfactual_report(key, horizon_days)
             if report is None:
                 flight_key = f"counterfactual:{key}:{days}:{horizon_days}:cold"
                 report = run_single_flight(

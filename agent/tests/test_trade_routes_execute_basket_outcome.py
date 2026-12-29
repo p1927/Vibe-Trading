@@ -242,3 +242,14 @@ def test_a_lost_reply_is_booked_unless_the_order_book_proves_nothing_was_placed(
             _run_execute_basket(_widget(), post=_lost)
 
     assert failed.value.status_code == 502 and record.call_count == booked
+
+
+@pytest.mark.unit
+def test_one_refused_leg_is_partial_and_named():
+    reply = {"status": "success", "results": [
+        {"symbol": "NIFTYCE", "orderid": "1", "status": "success"},
+        {"symbol": "NIFTYPE", "status": "error", "message": "margin short"},
+    ]}
+    response, _, _ = _run_execute_basket(_widget(), post=lambda *a, **k: reply)
+    assert response.status == "partial"
+    assert "NIFTYPE: margin short" in response.message and "Do not re-submit" in response.message

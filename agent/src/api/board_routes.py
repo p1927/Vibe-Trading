@@ -183,9 +183,9 @@ def get_model_version_timeline(
 def get_pending_weight_proposals(weight_id: Optional[str] = None) -> Dict[str, Any]:
     """Every pending `weight_model` proposal awaiting human review — the counterpart to
     `/model-version-timeline`'s already-applied history."""
-    from trade_integrations.weight_model import list_pending_weight_proposals
+    from trade_integrations.weight_model import list_pending_weight_proposals, with_review_context
 
-    return {"proposals": list_pending_weight_proposals(weight_id=weight_id)}
+    return {"proposals": with_review_context(list_pending_weight_proposals(weight_id=weight_id))}
 
 
 @board_router.get("/weight-proposals/applied")

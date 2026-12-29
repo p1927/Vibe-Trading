@@ -16,7 +16,6 @@ from __future__ import annotations
 import base64
 import io
 import logging
-import os
 
 import numpy as np
 
@@ -119,38 +118,20 @@ def _resolve_provider_config() -> dict[str, str]:
     reads go through ``os.getenv`` directly.
     """
     from src.config.accessor import get_env_config
-    from src.providers.registry import provider_env_names
+    from src.providers import provider_gate
+    from src.providers.settings import get_llm_credentials
 
     env = get_env_config()
     provider = env.llm.langchain_provider.strip().lower()
-    from src.providers.provider_gate import assert_adapter_served_provider
-
-    assert_adapter_served_provider(provider)
+    provider_gate.assert_adapter_served_provider(provider)
     model_name = env.llm.langchain_model_name.strip()
 
     model_override = env.ocr.vibe_trading_ocr_llm_model
 
-    key_env, base_env = provider_env_names(provider, model_name)
-
-    if key_env is not None:
-        # No cross-provider key fallback: OPENAI_API_KEY must never be sent to another provider.
-        api_key = os.getenv(key_env, "")  # noqa: env-gate
-    else:
-        # Provider unknown to provider_env_names() — fall back to OPENAI_API_KEY.
-        # Ollama (a local no-auth provider) uses "ollama" as a placeholder key
-        # because the OpenAI SDK requires non-empty api_key even for no-auth
-        # endpoints. For any other provider, empty string is correct (the user
-        # must configure it explicitly via OPENAI_API_KEY).
-        if provider == "ollama":
-            api_key = os.getenv("OPENAI_API_KEY", "") or "ollama"  # noqa: env-gate
-        else:
-            api_key = os.getenv("OPENAI_API_KEY", "")  # noqa: env-gate
-
-    base_url = (
-        (os.getenv(base_env, "") if base_env else "")  # noqa: env-gate
-        or os.getenv("OPENAI_BASE_URL", "")  # noqa: env-gate
-        or os.getenv("OPENAI_API_BASE", "")  # noqa: env-gate
-    )
+    # The same key and URL resolution as the chat model. Under the Trade gate the generic OPENAI_*
+    # variables are never used, so a MiniMax key and image cannot go to another host.
+    creds = get_llm_credentials(provider, model_name, allow_generic_openai_env=not provider_gate.ENFORCE)
+    api_key, base_url = creds["api_key"], creds["base_url"]
 
     model = model_override or model_name or ""
 

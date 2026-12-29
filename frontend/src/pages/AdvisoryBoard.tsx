@@ -195,7 +195,12 @@ export function AdvisoryBoard() {
         confirmed_mode: execMode.mode === "paper" ? "paper" : "live",
       });
       const mode = result.execution_mode === "paper" ? " (paper)" : "";
-      toast.success((result.message || "Basket order submitted") + mode);
+      if (result.status === "partial") {
+        // Some legs are live, some refused: stays on screen until dismissed.
+        toast.error(result.message || "Basket only partly placed. Do not resend; check positions.", { duration: Infinity, closeButton: true });
+      } else {
+        toast.success((result.message || "Basket order submitted") + mode);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 0) {
         toast.error(
