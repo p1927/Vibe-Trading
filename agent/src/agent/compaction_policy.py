@@ -6,6 +6,10 @@ this logic being spliced into its compaction machinery. Functions that are
 entangled with loop.py's own module-level lazy-constant system
 (``_override``/``_token_threshold``, both upstream's own mechanism) stay in
 loop.py rather than being awkwardly injected across this boundary.
+
+Protected results are never microcompacted, except for the read-only polls in
+``SUPERSEDABLE_TOOL_NAMES``: those keep only the latest successful result per
+(tool name, arguments); older repeats are cleared like unprotected results.
 """
 
 from __future__ import annotations
@@ -30,12 +34,34 @@ PROTECTED_TOOL_NAMES = frozenset(
     }
 )
 
-def is_protected_tool(name: str | None) -> bool:
+#: Protected read-only polls: a newer identical call makes the older result
+#: obsolete. Mutating and audit tools must never be added here.
+SUPERSEDABLE_TOOL_NAMES = frozenset(
+    {
+        "get_autonomous_agent_status",
+        "get_autonomous_market_feedback",
+        "get_research_status",
+        "get_options_trade_widget",
+        "get_stock_trade_widget",
+        "get_us_quote",
+        "get_stock_browse",
+    }
+)
+
+
+def _matches_tool(name: str | None, names: frozenset[str]) -> bool:
+    """True when ``name`` is one of ``names``, bare or behind a ``<server>_`` prefix."""
     if not name:
         return False
-    if name in PROTECTED_TOOL_NAMES:
-        return True
-    return any(name.endswith(f"_{protected}") or name == protected for protected in PROTECTED_TOOL_NAMES)
+    return name in names or any(name.endswith(f"_{n}") for n in names)
+
+
+def is_protected_tool(name: str | None) -> bool:
+    return _matches_tool(name, PROTECTED_TOOL_NAMES)
+
+
+def is_supersedable_tool(name: str | None) -> bool:
+    return _matches_tool(name, SUPERSEDABLE_TOOL_NAMES)
 
 
 def assistant_tool_batch_end(body: list, assistant_idx: int) -> int:
