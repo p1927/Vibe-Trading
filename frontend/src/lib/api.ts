@@ -67,6 +67,14 @@ export class ApiError extends Error {
 
 function formatApiDetail(detail: unknown): string {
   if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    // FastAPI's request-validation 422: one {loc, msg} per bad input.
+    const issues = detail.flatMap((issue) => {
+      const { loc, msg } = (issue ?? {}) as { loc?: unknown[]; msg?: unknown };
+      return typeof msg === "string" ? [`${loc?.[loc.length - 1] ?? "input"}: ${msg}`] : [];
+    });
+    if (issues.length) return issues.join("; ");
+  }
   if (detail && typeof detail === "object") {
     const d = detail as Record<string, unknown>;
     if (d.error === "open_positions") {

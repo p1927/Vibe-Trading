@@ -1,6 +1,7 @@
 import type { ConstituentFactor, ConstituentSignal } from "@/lib/api";
 import { displayText } from "@/lib/displayText";
 import { ConstituentHistoryPanel } from "@/components/prediction/ConstituentHistoryPanel";
+import { fmtWeight } from "@/components/prediction/ConstituentDrivers";
 
 const TYPE_LABELS: Record<string, string> = {
   news_sentiment: "Sentiment",
@@ -41,16 +42,14 @@ function renderEvents(signal: ConstituentSignal) {
 
 export function ConstituentDetailPanel({ signal }: Props) {
   const factors = signal.factors ?? [];
-  const weightPct =
-    signal.weight != null ? (signal.weight <= 1 ? signal.weight * 100 : signal.weight) : null;
-  const weightRaw = signal.weight != null ? (signal.weight <= 1 ? signal.weight : signal.weight / 100) : undefined;
+  const weightRaw = signal.weight ? (signal.weight <= 1 ? signal.weight : signal.weight / 100) : undefined;
 
   return (
     <div className="space-y-4 text-[11px]">
       <div className="grid gap-2 sm:grid-cols-3">
         <div>
           <span className="text-muted-foreground">Weight</span>
-          <p className="font-medium tabular-nums">{weightPct != null ? `${weightPct.toFixed(2)}%` : "—"}</p>
+          <p className="font-medium tabular-nums">{fmtWeight(signal.weight)}</p>
         </div>
         <div>
           <span className="text-muted-foreground">Sentiment</span>
