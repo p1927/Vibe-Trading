@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -140,3 +141,52 @@ def test_yahoo_bonus_issue_is_booked_in_native_shares(monkeypatch):
                                  datetime(2026, 12, 29, tzinfo=UTC))
     assert (bars[date(2026, 12, 24)].close, bars[date(2026, 12, 28)].close) == (100, 50)
     assert events == {date(2026, 12, 28): (2, 0)}
+
+
+def test_nse_journal_learns_and_backtests_as_a_personal_strategy(tmp_path, monkeypatch):
+    """The shadow path: NSE export, rule learning on the India benchmark, native backtest."""
+    from src.personal.experiment import experiment
+    from src.personal.learner import fit
+    from src.personal.study import journal, reconstruct
+
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
+    export = tmp_path / "nse.csv"
+    export.write_text(
+        "date,symbol,exchange,side,quantity,price,fee,currency\n"
+        "2025-01-06 10:00:00,RELIANCE,NSE,buy,10,₹1000,5,INR\n"
+    )
+    [trade] = journal(export)
+    assert (trade["symbol"], trade["price"]) == ("RELIANCE.NS", "1000.0")
+
+    rng = np.random.default_rng(27)
+    # Every calendar day: XBOM holds some Saturday sessions (e.g. Budget day).
+    dates = pd.DatetimeIndex([d for d in pd.date_range("2021-01-04", "2025-12-31") if session("in", d.date())])
+    codes = [f"{name}.NS" for name in ("RELIANCE", "TCS", "INFY", "SBIN", "ITC", "LT", "WIPRO", "CIPLA")]
+    frames, records = {}, []
+    for symbol in [*codes, "NIFTYBEES.NS"]:
+        returns = rng.normal(0, 0.012, len(dates))
+        close = 400 * (1 + returns).cumprod()
+        opens = np.roll(close, 1)
+        frames[symbol] = pd.DataFrame(
+            dict(open=opens, close=close, high=np.maximum(opens, close), low=np.minimum(opens, close),
+                 volume=rng.integers(1000, 3000, len(dates))),
+            index=dates,
+        )
+        entry = None
+        for i in range(265, len(dates)):
+            if symbol == "NIFTYBEES.NS" or (entry is not None and i - entry < 4):
+                continue
+            if entry is not None:
+                side, entry = "sell", None
+            elif i == 265 or returns[i - 1] < -0.02:
+                side, entry = "buy", i
+            else:
+                continue
+            records.append(dict(symbol=symbol, when=dates[i].isoformat(), side=side, qty=10, price=opens[i], fee=1))
+    study = reconstruct(sorted(records, key=lambda r: r["when"]), frames, 1_000_000)
+    assert (study.market, study.benchmark) == ("in", "NIFTYBEES.NS")
+    model, valid = fit(study, len(study.dates))
+    report = experiment(
+        model, study.frames, study.dates[valid].date().isoformat(), study.dates[-1].date().isoformat(), 1_000_000
+    )
+    assert report["market"] == "in" and report["metrics"]["total_trades"] > 0

@@ -1,8 +1,7 @@
 """vibetrading's one door to Trade's technical indicators (Trade D326).
 
 RSI has one formula, Trade's ``technical_features.compute_rsi`` (the one behind the stored
-``IN/nifty_rsi_14``); the indicator tool, the Shadow Account extractor/scanner and the generated
-Shadow signal engine all call it through here instead of carrying their own copy. NIFTY's
+``IN/nifty_rsi_14``); the indicator tool calls it through here instead of carrying its own copy. NIFTY's
 technicals are not computed at all: they are the stored values the prediction model serves
 (``history_loader.latest_nifty_technicals``, Trade D318). Sidecar module per
 docs/FORK_CONVENTIONS.md.

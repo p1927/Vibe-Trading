@@ -61,7 +61,7 @@ def replay(study: Study, model, begin, end, *, instruments=None, matched=False, 
     """
     dates = study.dates[begin:end]
     market = study.market
-    ccy = {"cn_a": "CNY", "us": "USD", "hk": "HKD"}[market]
+    ccy = {"cn_a": "CNY", "us": "USD", "hk": "HKD", "in": "INR"}[market]
     amount = study.ledger[study.dates[begin - 1].date().isoformat()]["nav"]
     if amount <= 0:
         raise ValueError("nonpositive_validation_nav")

@@ -10,7 +10,7 @@ from src.market_data import FIAT_CODES
 from src.paper.fees import decimal, money
 from src.tools.trade_journal_parsers import _CURRENCY_TOKEN_RE, _DIVIDEND_AMOUNT_KEYS, _fee_columns, _to_float
 
-_GLYPHS = {"€": "EUR", "£": "GBP", "$": "USD", "¥": "CNY", "￥": "CNY"}
+_GLYPHS = {"€": "EUR", "£": "GBP", "$": "USD", "¥": "CNY", "￥": "CNY", "₹": "INR", "RS": "INR", "RS.": "INR"}
 _RATE = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,12})?")
 _PRICE = ("price", "成交均价", "成交价格")
 _CREDIT = tuple(dict.fromkeys(k.lower().replace(" ", "_") for k in ("amount", "value", "notional", *_DIVIDEND_AMOUNT_KEYS)))

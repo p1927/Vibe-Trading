@@ -37,7 +37,7 @@ def _reconciliation_error(account: dict, positions: list[dict], fx: dict | None)
         return "portfolio_cash_not_verifiable"
     cash = infos[0]
     unit = cash.get("currency")
-    if unit not in ("USD", "HKD", "CNY"):
+    if unit not in ("USD", "HKD", "CNY", "INR"):
         return "portfolio_cash_not_verifiable"
     if any(cash.get(key) != 0 for key in ("frozen_cash", "settling_cash")):
         return "portfolio_unsettled_balance"

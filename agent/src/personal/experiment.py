@@ -164,7 +164,7 @@ def experiment(
     strategy = strategy_for(model, dates[0].date().isoformat(), end, amount)
     config = strategy.config
     config.update(
-        evaluation_start_date=start, source={"cn_a": "tencent", "hk": "tencent", "us": "yfinance"}[market]
+        evaluation_start_date=start, source={"cn_a": "tencent", "hk": "tencent", "us": "yfinance", "in": "yfinance"}[market]
     )
     run_id = "personal-" + uuid4().hex
     destination = get_runs_dir() / run_id

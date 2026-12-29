@@ -41,7 +41,7 @@ class PersonalAction(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
     action: Literal["import", "backtest", "review", "track", "switch", "stop", "combine"]
     account_ids: list[str] | None = Field(None, min_length=2, max_length=20)
-    base_currency: Literal["USD", "HKD", "CNY"] | None = None
+    base_currency: Literal["USD", "HKD", "CNY", "INR"] | None = None
     journal_path: str | None = None
     cash: Decimal | None = Field(None, ge=0, max_digits=18, decimal_places=2)
     through: date | None = None
