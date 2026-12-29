@@ -1046,6 +1046,14 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
 
     positioning = nifty_positioning(day=trading_day)
     summary["positioning_participants_date"] = positioning.get("participants_date")
+
+    # NSE publishes the participant report after the 18:00 factor snapshot has run, so this 20:30 run is the
+    # one that records the session's FII factors. Gap-fill only: held sessions cost no vendor call.
+    from trade_integrations.dataflows.index_research.participant_oi_backfill import backfill_participant_oi
+
+    summary["participant_oi"] = backfill_participant_oi(days=60, max_days=None)
+    if summary["participant_oi"].get("status") != "ok":
+        summary["had_errors"] = True
     return summary
 
 
