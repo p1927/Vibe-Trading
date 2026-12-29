@@ -10,6 +10,9 @@ rarely used but critical tools: execution, exits, positions/orders, decision and
 not listed here is not reachable on a scheduler turn; a user chat turn in the same session
 (no ``turn_kind``) keeps the whole registry except what the capability filter strips.
 
+A simulation agent has no live-web tool on any turn (``intent_capabilities.LIVE_WEB_TOOLS``): it decides
+on replay data, and today's web is after its time.
+
 Every turn of an autonomous agent session, a user chat turn included, loses the raw broker order
 tools (``intent_capabilities.RAW_ORDER_TOOLS``: place/modify/cancel/close orders directly). Its
 only order paths are ``execute_autonomous_basket`` and the ``submit_*`` bridge intents, which pass
@@ -43,6 +46,8 @@ _BLOCKED_TOOL_FRAGMENTS = (
 _RAW_ORDER_FALLBACK = re.compile(
     r"(place|modify|cancel)_\w*order|close_all_positions|analyzer_toggle|etoro_(close|cancel|edit|copy)"
 )
+# Same fallback for the live-web tools: without the resolver the simulation stamp is unread, so strip them.
+_LIVE_WEB_FALLBACK = re.compile(r"web_search|read_url|run_swarm|run_browser_task|run_nse_browser_mission")
 
 TURN_KINDS = ("bootstrap", "research", "strategy_revision", "post_execution", "watch_report")
 
@@ -154,17 +159,20 @@ def filter_registry_for_autonomous_agent(
 
         ensure_trade_stack_path()
         from trade_integrations.autonomous_agents.intent_capabilities import (
+            is_live_web_tool,
+            is_simulation_session,
             is_tool_allowed_for_capabilities,
             resolve_capabilities,
         )
     except Exception:
         logger.warning(
-            "autonomous tool filter unavailable; stripping widget/execute tools",
+            "autonomous tool filter unavailable; stripping widget/execute/order/web tools",
             exc_info=True,
         )
         caps = None
     else:
         caps = resolve_capabilities(session_config=session_config)
+        simulated = is_simulation_session(session_config)
     filtered = ToolRegistry()
     for name, tool in registry._tools.items():
         if turn_kind and not tool_in_turn_kind(name, turn_kind):
@@ -172,9 +180,9 @@ def filter_registry_for_autonomous_agent(
         if caps is None:
             if any(fragment in name.lower() for fragment in _BLOCKED_TOOL_FRAGMENTS):
                 continue
-            if _RAW_ORDER_FALLBACK.search(name.lower()):
+            if _RAW_ORDER_FALLBACK.search(name.lower()) or _LIVE_WEB_FALLBACK.search(name.lower()):
                 continue
-        elif not is_tool_allowed_for_capabilities(name, caps):
+        elif not is_tool_allowed_for_capabilities(name, caps) or (simulated and is_live_web_tool(name)):
             continue
         filtered.register(tool)
     return filtered
