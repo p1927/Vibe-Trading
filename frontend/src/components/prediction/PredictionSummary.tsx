@@ -92,6 +92,19 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
         ? `Reconciled ledger · ${sampleCount} matured forecasts · MAE ${mae != null ? `${mae.toFixed(2)}%` : "—"}`
         : "Forecasts need horizon to mature; calibration runs nightly";
 
+  // Only worth a line when label-only headlines are in the pool: then the one hit rate mixes two kinds of number.
+  const byBasis = accuracy.by_headline_basis ?? {};
+  const basisSplit = byBasis.no_model_edge
+    ? Object.entries(byBasis)
+        .map(([basis, m]) => {
+          const name = basis === "no_model_edge" ? "no model view" : basis;
+          const hit = m.direction_hit_rate != null ? `${Math.round(m.direction_hit_rate * 100)}% hit` : "hit —";
+          const miss = m.mae_pct != null ? `MAE ${m.mae_pct.toFixed(2)}%` : "MAE —";
+          return `${name}: ${hit}, ${miss} (${m.sample_count})`;
+        })
+        .join(" · ")
+    : null;
+
   const regimeSub = [
     regime.india_vix != null ? `VIX ${regime.india_vix.toFixed(2)}` : null,
     regime.trend_20d ? `20d ${regime.trend_20d}` : null,
@@ -305,7 +318,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       <StatCard
         label="Direction accuracy (OOS)"
         value={hitRate != null && Number.isFinite(Number(hitRate)) ? `${Math.round(Number(hitRate) * 100)}%` : "—"}
-        sub={accuracySub}
+        sub={basisSplit ? `${accuracySub} · Ledger by basis: ${basisSplit}` : accuracySub}
       />
       <StatCard
         label="Regime"
