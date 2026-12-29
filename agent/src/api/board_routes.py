@@ -57,8 +57,15 @@ def _require_agent(agent_id: str) -> None:
 @board_router.get("/agent/{agent_id}/summary")
 def get_agent_board_summary(agent_id: str) -> Dict[str, Any]:
     """Agent-actual vs. shadow-track P&L totals, plus the choice-alignment rate against
-    the prediction ledger — the top-level "how is this agent doing" card."""
-    from trade_integrations.autonomous_agents.shadow_pnl import shadow_vs_actual_summary
+    the prediction ledger — the top-level "how is this agent doing" card. Also the two tracks'
+    win-rate/expectancy twins, the strategy-review state and the newest 100 thesis snapshots."""
+    from trade_integrations.autonomous_agents.shadow_pnl import (
+        agent_actual_performance_from_outcomes,
+        shadow_strategy_performance,
+        shadow_vs_actual_summary,
+    )
+    from trade_integrations.autonomous_agents.strategy_review import get_strategy_review_status
+    from trade_integrations.autonomous_agents.strategy_snapshot_ledger import load_strategy_snapshots
     from trade_integrations.autonomous_agents.shadow_strategy import shadow_divergence_summary
 
     _require_agent(agent_id)
@@ -66,6 +73,14 @@ def get_agent_board_summary(agent_id: str) -> Dict[str, Any]:
         "agent_id": agent_id,
         "pnl_summary": shadow_vs_actual_summary(agent_id),
         "alignment": shadow_divergence_summary(agent_id),
+        "performance": {
+            "shadow": shadow_strategy_performance(agent_id),
+            "agent_actual": agent_actual_performance_from_outcomes(agent_id),
+        },
+        "strategy_review_state": get_strategy_review_status(agent_id)["strategy_review_state"],
+        "strategy_evolution": json.loads(
+            load_strategy_snapshots(agent_id).tail(100).to_json(orient="records", date_format="iso")
+        ),
     }
 
 

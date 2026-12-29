@@ -76,6 +76,20 @@ def test_summary_shape_for_a_fresh_agent(client: TestClient) -> None:
     assert body["alignment"]["total"] == 0
 
 
+def test_summary_reads_snapshots_performance_and_review_state(client: TestClient) -> None:
+    from trade_integrations.autonomous_agents.strategy_snapshot_ledger import record_strategy_snapshot
+
+    _make_agent()
+    record_strategy_snapshot("aa_test1", ticker="NIFTY", decision="HOLD", rationale="range bound")
+
+    body = client.get("/board/agent/aa_test1/summary").json()
+
+    assert [row["rationale"] for row in body["strategy_evolution"]] == ["range bound"]
+    assert body["performance"]["shadow"]["trade_count"] == 0
+    assert body["performance"]["agent_actual"]["trade_count"] == 0
+    assert body["strategy_review_state"] == {}
+
+
 def test_wealth_curve_empty_for_a_fresh_agent(client: TestClient) -> None:
     _make_agent()
     response = client.get("/board/agent/aa_test1/wealth-curve")
