@@ -226,6 +226,8 @@ async def after_attempt(service: "SessionService", session: Session, attempt: An
     if agent_id:
         try:
             await asyncio.to_thread(clear_agent_streaming, agent_id)
+            if attempt.status == AttemptStatus.FAILED:
+                await asyncio.to_thread(report_failed_agent_turn, agent_id, attempt)
             await drain_pending_post_execution(agent_id)
         except Exception:  # must not skip the guards or leave an unretrieved task exception
             logger.exception("autonomous turn finalize failed for session %s", session.session_id)
@@ -241,6 +243,17 @@ async def after_attempt(service: "SessionService", session: Session, attempt: An
         service, session, attempt.prompt, attempt.summary or "", tools_called,
         turn_kind=attempt.turn_kind, guard_retry=attempt.guard_retry,
     )
+
+
+def report_failed_agent_turn(agent_id: str, attempt: Any) -> None:
+    """The agent decided nothing (model quota, provider outage): say so where the owner looks (Trade D365)."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.autonomous_agents.agent_issues import emit_agent_issue
+
+    emit_agent_issue(agent_id, "agent_turn_failed",
+                     {"turn_kind": attempt.turn_kind, "error": str(attempt.error or "")[:200]})
 
 
 def run_as_pace_caller(turn_kind: Optional[str], fn: Callable[[], Any]) -> Any:
