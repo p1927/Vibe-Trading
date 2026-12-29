@@ -670,7 +670,11 @@ def redact_text(text: object) -> str:
     return _TEXT_TOKEN_PATTERN.sub(_REDACTED, s)
 
 
-_ERROR_PROSE_KEYS = frozenset({"message", "detail", "reason"})
+_ERROR_PROSE_KEYS = frozenset({"message", "detail", "reason", "text"})
+#: An object whose ``status``/``type``/``level``... says it failed: stream events are shaped this way.
+_FAILED_KEYS = ("status", "type", "level", "severity")
+_FAILED_VALUES = ("error", "failed")
+_MAYBE_ERROR = re.compile(r"err|fail", re.IGNORECASE)  # cheap skip for the frames that carry no error
 
 
 def _redact_error_strings(node: object, tainted: bool) -> object:
@@ -682,7 +686,7 @@ def _redact_error_strings(node: object, tainted: bool) -> object:
         return [_redact_error_strings(item, tainted) for item in node]
     if not isinstance(node, dict):
         return node
-    failed = node.get("status") == "error"
+    failed = any(node.get(k) in _FAILED_VALUES for k in _FAILED_KEYS)
     out = {}
     for key, value in node.items():
         mine = tainted or str(key).lower().endswith(("error", "errors")) or (failed and key in _ERROR_PROSE_KEYS)
@@ -712,35 +716,109 @@ def redact_error_body(status: int, body: bytes) -> bytes:
     return body if cleaned == data else json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode()
 
 
-class RedactErrorResponses:
-    """ASGI middleware: the one place the API's error responses are redacted, so no route has to.
+def redact_frame(text: str, *, tainted: bool = False) -> str:
+    """One websocket text frame or SSE data payload with its error text masked, by the rule for a 2xx body.
 
-    Covers error statuses and JSON error fields of 2xx answers. Not covered: event streams and websockets.
+    ``tainted`` (an error-named SSE event) masks every string. Returns the same object when nothing changes.
+    """
+    if not tainted and not _MAYBE_ERROR.search(text):
+        return text
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return redact_text(text) if tainted else text
+    cleaned = _redact_error_strings(data, tainted)
+    return text if cleaned == data else json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
+
+
+_SSE_BOUNDARY = re.compile(rb"(\r\n\r\n|\n\n|\r\r)")
+
+
+def _redact_sse_event(block: bytes) -> bytes:
+    lines = block.decode("utf-8", "replace").splitlines()
+    name, data, at = "", [], None
+    for i, line in enumerate(lines):
+        field, _, value = line.partition(":")
+        value = value.removeprefix(" ")
+        if field == "event":
+            name = value.lower()
+        elif field == "data":
+            at = i if at is None else at
+            data.append(value)
+    if at is None:
+        return block
+    payload = "\n".join(data)
+    masked = redact_frame(payload, tainted="error" in name or name.endswith("failed"))
+    if masked == payload:
+        return block
+    rest = [line for line in lines[at:] if line.partition(":")[0] != "data"]
+    return "\n".join([*lines[:at], *(f"data: {part}" for part in masked.split("\n")), *rest]).encode()
+
+
+class SSERedactor:
+    """Masks an event stream chunk by chunk, holding back only the unfinished event.
+
+    A client cannot act on an event before its blank line, so holding it adds no delay.
+    """
+
+    def __init__(self) -> None:
+        self._held = b""
+
+    def feed(self, chunk: bytes, *, last: bool = False) -> bytes:
+        parts = _SSE_BOUNDARY.split(self._held + chunk)
+        self._held = b"" if last else parts.pop()
+        return b"".join(part if i % 2 else _redact_sse_event(part) for i, part in enumerate(parts))
+
+
+class RedactErrorResponses:
+    """ASGI middleware: the one place the API's error text is redacted, so no route has to.
+
+    Covers error statuses, JSON error fields of 2xx answers, event-stream events and websocket frames.
     """
 
     def __init__(self, app: Any) -> None:
         self.app = app
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "websocket":
+
+            async def redacting_frames(message: Any) -> None:
+                if message["type"] == "websocket.send" and message.get("text"):
+                    message = {**message, "text": redact_frame(message["text"])}
+                elif message["type"] == "websocket.close" and message.get("reason"):
+                    message = {**message, "reason": redact_text(message["reason"])}
+                await send(message)
+
+            await self.app(scope, receive, redacting_frames)
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        stream = None
         start = None
         chunks: list[bytes] = []
 
         async def redacting_send(message: Any) -> None:
-            nonlocal start
+            nonlocal start, stream
             if message["type"] == "http.response.start":
                 headers = {k.lower(): v for k, v in message.get("headers", [])}
                 kind = headers.get(b"content-type", b"")
-                if (
+                if b"event-stream" in kind and b"content-encoding" not in headers:
+                    stream = SSERedactor()
+                    await send(message)
+                elif (
                     b"content-encoding" in headers
-                    or b"event-stream" in kind
                     or (message["status"] < 400 and b"json" not in kind)
                 ):
                     await send(message)
                 else:
                     start = message
+                return
+            if stream is not None and message["type"] == "http.response.body":
+                more = message.get("more_body", False)
+                body = stream.feed(message.get("body", b""), last=not more)
+                if body or not more:
+                    await send({**message, "body": body})
                 return
             if start is None or message["type"] != "http.response.body":
                 await send(message)
