@@ -453,7 +453,10 @@ def hub_market_data_option_expiries(
         # differ.
         from zoneinfo import ZoneInfo
 
-        today = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+        from trade_integrations.stock_simulator.options.synthesizer import effective_listing_day
+
+        # The one roll rule: today's contract is gone from the 15:30 close.
+        today = effective_listing_day(datetime.now(ZoneInfo("Asia/Kolkata"))).isoformat()
         upcoming = sorted(e for e in all_expiries if e >= today)
         return HubMarketDataOptionExpiriesResponse(
             status="ok", underlying=symbol.upper(), exchange=exchange.upper(),
@@ -574,7 +577,7 @@ def hub_index_history_bars(
     symbol: str = "NIFTY",
     exchange: str = "NSE_INDEX",
     since_ist: str = "2015-01-09T09:15:00",
-    until_ist: str = "2026-12-31T15:30:00",
+    until_ist: str = "2100-01-01T15:31:00",
     _auth: None = Depends(require_local_or_auth),
 ) -> HubIndexHistoryBarsResponse:
     from datetime import datetime

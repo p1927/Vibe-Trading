@@ -109,3 +109,11 @@ def test_any_other_order_failure_has_no_code(shared: _SharedClient) -> None:
     result = oa.cancel_order(_cfg(), "OA1", symbol="RELIANCE")
 
     assert result == {"status": "error", "error": "Invalid OpenAlgo API key"}
+
+
+@pytest.mark.parametrize("quantity", [1.5, float("inf"), float("nan"), "2.5", 0, -1])
+def test_a_quantity_that_is_not_a_positive_whole_number_sends_nothing(shared: _SharedClient, quantity) -> None:
+    result = oa.place_order(_cfg(), symbol="RELIANCE", side="buy", quantity=quantity)
+
+    assert result["status"] == "error" and "quantity" in result["error"]
+    assert shared.calls == []

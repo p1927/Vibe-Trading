@@ -429,6 +429,21 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     return planned ?? ((rec.legs || []) as Record<string, unknown>[]);
   }, [legsModified, legs, steps, rec.legs]);
 
+  // null = not answered or unreadable: shown as unavailable, never as 0.
+  const [margin, setMargin] = useState<number | null>(null);
+  useEffect(() => {
+    let current = true;
+    setMargin(null);
+    if (executeOrders.length === 0) return;
+    Promise.resolve()
+      .then(() => api.getTradeMargin(executeOrders))
+      .then((res) => current && setMargin(res.margin_inr))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [executeOrders]);
+
   // Approve arms the agent's own plan (only the widget id is sent), so it is offered only while that plan is shown.
   const showsAgentPlan =
     !agentPick ||
@@ -991,7 +1006,17 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                         (displayRec.unlimited_loss ? -Infinity : (displayRec.net_max_loss ?? displayRec.max_loss))),
                 )}
               </div>
+              {executeOrders.length > 0 && (
+                <div className="col-span-2">Margin required: {margin == null ? "unavailable" : formatInr(margin)}</div>
+              )}
             </div>
+            {!legsModified && (
+              <p className="text-[10px] text-muted-foreground">
+                {!payoffInputs && (displayRec.net_max_profit != null || displayRec.net_max_loss != null)
+                  ? "Max P / Max L are after estimated charges."
+                  : "Max P / Max L are before charges."}
+              </p>
+            )}
             {(legs.length > 0 ? strategyLegsToTradePlanLegs(legs) : displayRec.legs || rec.legs || []).length > 0 && (
               <ul className="space-y-0.5 text-[11px]">
                 {(legs.length > 0 ? strategyLegsToTradePlanLegs(legs) : displayRec.legs || rec.legs || []).map(

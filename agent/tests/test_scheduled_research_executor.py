@@ -2318,3 +2318,19 @@ def test_pause_between_read_and_claim_blocks_dispatch_write(tmp_path: Path) -> N
     job.status = JobStatus.RUNNING
     assert not store.update_current(job, validate=False, dispatch=True)
     assert store.get(job.id).status == JobStatus.PENDING
+
+
+def test_failed_dispatch_emits_no_second_error_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``emit_job_rollup`` owns a failed job's one issue; an error-level event here opens another."""
+    emitter = pytest.importorskip("trade_integrations.observability.emitter")
+    levels: dict[str, str] = {}
+    monkeypatch.setattr(emitter, "emit_job_rollup", lambda *a, **k: None)
+    monkeypatch.setattr(emitter, "emit", lambda module, event, *, level="info", **k: levels.update({event: level}))
+    store = _store(tmp_path)
+    store.upsert(_job("j", next_run_at=50))
+
+    async def dispatch(job: ScheduledResearchJob) -> None:
+        raise RuntimeError("boom")
+
+    asyncio.run(ScheduledResearchExecutor(store, dispatch).tick(100))
+    assert levels["job_dispatch_done"] == "warn"

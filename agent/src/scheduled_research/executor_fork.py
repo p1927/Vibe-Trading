@@ -522,7 +522,8 @@ class ForkExecutorBehaviour:
             module="schedule",
         )
         emit(
-            "schedule", "job_dispatch_done", level="error" if error else "info", job_id=job.id,
+            "schedule", "job_dispatch_done", level="warn" if error else "info", job_id=job.id,  # the rollup owns the one issue
+
             duration_ms=elapsed_ms,
             detail={"job_type": job_type, "final_status": final.value, "last_error": detail},
         )

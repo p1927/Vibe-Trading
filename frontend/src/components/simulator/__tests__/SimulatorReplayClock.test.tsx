@@ -114,7 +114,7 @@ describe("SimulatorReplayClock", () => {
     expect(call.symbol).toBe("NIFTY");
     expect(call.exchange).toBe("NSE_INDEX");
     expect(call.since_ist).toBe("2024-04-15T09:15:00+05:30");
-    expect(call.until_ist).toBe("2024-04-15T15:30:00+05:30");
+    expect(call.until_ist).toBe("2024-04-15T15:31:00+05:30");
   });
 
   it("paints emerald cells where bars exist and skips gaps", async () => {

@@ -253,3 +253,18 @@ def test_one_refused_leg_is_partial_and_named():
     response, _, _ = _run_execute_basket(_widget(), post=lambda *a, **k: reply)
     assert response.status == "partial"
     assert "NIFTYPE: margin short" in response.message and "Do not re-submit" in response.message
+
+
+@pytest.mark.parametrize("answer, status", [(5000.0, None), (None, 503)])
+def test_the_margin_quote_is_openalgos_figure_or_an_error_never_zero(answer, status):
+    from src.api.trade_execution_routes import TradeMarginRequest, trade_margin
+
+    request = TradeMarginRequest(orders=[{"symbol": "NIFTY31DEC3024000CE", "exchange": "NFO", "action": "BUY",
+                                          "quantity": 65, "product": "NRML"}])
+    with patch("nautilus_openalgo_bridge.openalgo_client.BridgeOpenAlgoClient.calculate_margin", return_value=answer):
+        if status is None:
+            assert trade_margin(request).margin_inr == answer
+        else:
+            with pytest.raises(HTTPException) as exc:
+                trade_margin(request)
+            assert exc.value.status_code == status

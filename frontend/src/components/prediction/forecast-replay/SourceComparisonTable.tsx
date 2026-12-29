@@ -21,6 +21,17 @@ interface Props {
   sources?: ReplaySource[];
 }
 
+/** One row per server summary. A source with both live and replay records is summarised per provenance
+ *  (`id:live`, `id:replay`), never pooled, so each row also counts only its own records. */
+function statsRows(id: string, stats: Stats, records: ReplayRecord[]) {
+  const keys = stats[id] ? [] : Object.keys(stats).filter((k) => k.startsWith(`${id}:`)).sort();
+  if (!keys.length) return [{ key: id, id, label: "", s: stats[id], rows: records }];
+  return keys.map((key) => {
+    const provenance = key.slice(id.length + 1);
+    return { key, id, label: ` (${provenance})`, s: stats[key], rows: records.filter((r) => r.provenance === provenance) };
+  });
+}
+
 /** Server-computed accuracy per source at the chosen horizon (no client recomputation). */
 export function SourceComparisonTable({ ids, stats, styles, records, horizon, sources = [] }: Props) {
   return (
@@ -37,16 +48,15 @@ export function SourceComparisonTable({ ids, stats, styles, records, horizon, so
           </tr>
         </thead>
         <tbody>
-          {ids.map((id) => {
-            const s = stats[id];
+          {ids.flatMap((id) => statsRows(id, stats, records)).map(({ key, id, label, s, rows: records }) => {
             const info = sources.find((x) => x.source_id === id);
             const state = rowState(records, s, id, horizon, info);
             const band = bandCount(records, id, horizon);
             return (
-              <tr key={id} className="border-b last:border-0">
+              <tr key={key} className="border-b last:border-0">
                 <td className="px-2 py-1">
                   <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: styles[id]?.color }} />
-                  {styles[id]?.label ?? id}
+                  {styles[id]?.label ?? id}{label}
                   <RecordBadges records={records.filter((r) => r.source_id === id)} />
                 </td>
                 {state !== "ok" ? (

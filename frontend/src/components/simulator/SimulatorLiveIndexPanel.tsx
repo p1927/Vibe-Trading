@@ -106,7 +106,7 @@ async function fetchLastSessionTicks(
       symbol,
       exchange,
       since_ist: `${day}T09:15:00+05:30`,
-      until_ist: `${day}T15:30:00+05:30`,
+      until_ist: `${day}T15:31:00+05:30`, // past the 15:30 closing bar
     });
     if (barsRes.status !== "ok" || !barsRes.bars.length) return null;
     const ticks: Tick[] = barsRes.bars.map((b) => ({
