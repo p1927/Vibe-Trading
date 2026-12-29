@@ -252,8 +252,12 @@ def report_failed_agent_turn(agent_id: str, attempt: Any) -> None:
     ensure_trade_stack_path()
     from trade_integrations.autonomous_agents.agent_issues import emit_agent_issue
 
+    error = str(attempt.error or "")[:200]
     emit_agent_issue(agent_id, "agent_turn_failed",
-                     {"turn_kind": attempt.turn_kind, "error": str(attempt.error or "")[:200]})
+                     {"turn_kind": attempt.turn_kind, "error": error,
+                      "message": f"Agent {agent_id}: its {attempt.turn_kind or 'agent'} turn failed, the model "
+                                 f"decided nothing (stops and flatten still run): {error[:80]}"},
+                     level="error")
 
 
 def run_as_pace_caller(turn_kind: Optional[str], fn: Callable[[], Any]) -> Any:
