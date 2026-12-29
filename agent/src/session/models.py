@@ -135,6 +135,10 @@ class Session:
         data = asdict(self)
         data["status"] = self.status.value
         data["owner"] = self.owner.to_dict() if self.owner else None
+        # Written only when set: an older release reads a session with ``cls(**data)`` and rejects unknown keys.
+        for key in ("forked_from_session_id", "forked_from_turn_id"):
+            if data[key] is None:
+                data.pop(key)
         return data
 
     @classmethod
@@ -232,6 +236,8 @@ class Attempt:
             data.pop("queued_input_id")
         if self.turn_kind is None:
             data.pop("turn_kind")
+        if not self.guard_retry:
+            data.pop("guard_retry")
         data["status"] = self.status.value
         return data
 
