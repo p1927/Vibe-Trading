@@ -3654,7 +3654,7 @@
     "workspace": "Ruang riset",
     "researchSymbol": "Analisis pergerakan harga terbaru {{symbol}} dan sertakan sumbernya.",
     "filingsFailed": "Laporan gagal dimuat. Coba lagi.",
-    "newsFailed": "Gagal memperbarui. Coba lagi atau pilih simbol lain.",
+    "newsFailed": "Gagal memperbarui. Coba lagi.",
     "noFilings": "Tidak ada laporan yang sesuai dalam rentang ini.",
     "broadcast": "Dengarkan berita",
     "readStory": "Bacakan berita ini",
