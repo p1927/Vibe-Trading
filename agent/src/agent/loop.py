@@ -315,6 +315,10 @@ def _format_timeout(seconds: float) -> str:
 def estimate_tokens(messages: list) -> int:
     """Rough token count estimate (~4 chars/token).
 
+    A message budget, not a full-prompt size: tool schemas (~37k tokens for
+    the 112 local tools) are left out on purpose. ``TOKEN_THRESHOLD`` (40k) is
+    tuned against messages alone, so counting them would compact every turn.
+
     Args:
         messages: Message list.
 
@@ -3226,7 +3230,6 @@ class AgentLoop:
         # One compact per burst (ff7db82e7: bootstrap reads were summarised away in a
         # loop), but a long turn must not grow unbounded after the first one: a further
         # auto compact needs a full threshold of fresh growth past the last compact.
-        # ponytail: the estimate omits tool schemas; a full-prompt estimate is the upgrade.
         if (
             not manual
             and self._auto_compact_count >= 1
