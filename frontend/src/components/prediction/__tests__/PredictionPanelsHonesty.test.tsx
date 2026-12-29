@@ -263,10 +263,11 @@ describe("a story that was never scored", () => {
     const report = {
       status: "ok",
       summary: { approved_count: 1, partial_count: 0 },
-      items: [{ id: "a", title: "A story", predicted_impact: {}, actual_impact: null }],
+      items: [{ id: "a", title: "A story", predicted_impact: {}, actual_impact: {} }],
     };
     render(<NewsImpactPanel horizonDays={14} externalReport={report as never} />);
     expect((await screen.findByText("Model predicted")).nextElementSibling).toHaveTextContent("Pending");
     expect(screen.queryByText("No forecast")).toBeNull();
+    expect(screen.getByText("Actual (at maturity)").nextElementSibling).toHaveTextContent("Pending");
   });
 });
