@@ -81,6 +81,7 @@ _READ_TOOLS = (
 _ACT_TOOLS = (
     "get_options_trade_widget", "get_index_trade_widget", "get_stock_trade_widget",
     "get_strategy_payoff", "get_trade_charges", "calculate_margin",
+    "draft_custom_strategy", "build_custom_strategy",  # a smaller plan after budget_exceeded
     "execute_autonomous_basket", "submit_bridge_execution_intent", "submit_partial_close",
     "submit_roll", "submit_strike_roll", "submit_hedge",
 )
