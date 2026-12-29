@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from src.agent.tools import BaseTool
 from src.hypotheses import HypothesisRegistry
+from src.tools.path_utils import safe_run_dir
 
 
 def _ok(payload: dict[str, Any]) -> str:
@@ -15,6 +17,23 @@ def _ok(payload: dict[str, Any]) -> str:
 
 def _error(exc: Exception) -> str:
     return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
+
+
+def _read_run_card(run_card_path: str, backtest_run_dir: str) -> dict[str, Any]:
+    """The linked run's own ``run_card.json``: metrics come from the run, never from the model. A missing
+    card gives ``{}`` (the link records no metrics); a card outside the run roots or unreadable raises."""
+    if run_card_path:
+        path = Path(run_card_path).expanduser()
+    elif backtest_run_dir:
+        path = Path(backtest_run_dir).expanduser() / "run_card.json"
+    else:
+        return {}
+    if not path.is_file():
+        return {}
+    card = json.loads((safe_run_dir(str(path.parent)) / path.name).read_text(encoding="utf-8"))
+    if not isinstance(card, dict):
+        raise ValueError(f"{path} is not a run card")
+    return card
 
 
 class CreateHypothesisTool(BaseTool):
@@ -130,7 +149,7 @@ class LinkBacktestTool(BaseTool):
     """Link a backtest run card to a hypothesis."""
 
     name = "link_backtest"
-    description = "Attach a run card or backtest run directory to a research hypothesis."
+    description = "Attach a run card or backtest run directory to a research hypothesis. Metrics are read from the run card."
     is_readonly = False
     repeatable = True
     parameters = {
@@ -139,7 +158,6 @@ class LinkBacktestTool(BaseTool):
             "hypothesis_id": {"type": "string", "description": "Hypothesis identifier"},
             "run_card_path": {"type": "string", "description": "Path to run_card.json"},
             "backtest_run_dir": {"type": "string", "description": "Backtest run directory"},
-            "metrics": {"type": "object", "description": "Optional metrics summary"},
             "notes": {"type": "string", "description": "Optional link note"},
         },
         "required": ["hypothesis_id"],
@@ -148,11 +166,15 @@ class LinkBacktestTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         """Link a backtest artifact and return the updated hypothesis."""
         try:
+            run_card_path = str(kwargs.get("run_card_path", ""))
+            backtest_run_dir = str(kwargs.get("backtest_run_dir", ""))
+            card = _read_run_card(run_card_path, backtest_run_dir)
             hyp = HypothesisRegistry().link_backtest(
                 str(kwargs.get("hypothesis_id", "")),
-                run_card_path=str(kwargs.get("run_card_path", "")),
-                backtest_run_dir=str(kwargs.get("backtest_run_dir", "")),
-                metrics=kwargs.get("metrics"),
+                run_card_path=run_card_path,
+                backtest_run_dir=backtest_run_dir,
+                metrics=card.get("metrics"),
+                validation=card.get("validation"),
                 notes=str(kwargs.get("notes", "")),
             )
             return _ok({"hypothesis": hyp.to_dict()})

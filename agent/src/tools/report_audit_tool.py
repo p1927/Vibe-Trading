@@ -33,12 +33,15 @@ from src.agent.tools import BaseTool
 # ---------------------------------------------------------------------------
 
 _KV_LABEL_RE = re.compile(
-    r"(?P<label>[一-龥A-Za-z][^|\n：:*]{1,30})[：:]\s*(?P<sign>[-−–]?)[~约]?\$?"
+    r"(?P<label>[一-龥A-Za-z][^|\n：:*]{1,30})[：:]\s*(?P<sign>[-−–]?)[~约]?(?:\$|₹|Rs\.?\s?|INR\s?)?"
     r"(?P<num>[\d,，.]+)\s*"
-    r"(?P<unit>亿[元美港]?元?|万亿|[xX倍]|%|[BMT])?"
+    r"(?P<unit>亿[元美港]?元?|万亿|(?i:lakh\s+crores?|crores?|cr\b|lakhs?|lacs?)|[xX倍]|%|[BMT])?"
 )
 
-_NUMUNIT_RE = re.compile(r"([-−–]?)[~约]?\$?([\d,，.]+)\s*(亿[元美港]?元?|万亿|[xX倍]|%|[BMT])?")
+_NUMUNIT_RE = re.compile(
+    r"([-−–]?)[~约]?(?:\$|₹|Rs\.?\s?|INR\s?)?([\d,，.]+)\s*"
+    r"(亿[元美港]?元?|万亿|(?i:lakh\s+crores?|crores?|cr\b|lakhs?|lacs?)|[xX倍]|%|[BMT])?"
+)
 _TABLE_SEP_RE = re.compile(r"^\|[\-\s|:]+\|$")
 
 _SKIP_LABELS = {
