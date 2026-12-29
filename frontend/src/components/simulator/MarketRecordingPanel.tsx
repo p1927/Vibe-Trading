@@ -162,7 +162,9 @@ export function MarketRecordingPanel({
             type="number"
             min={5}
             value={intervalSeconds}
-            onChange={(e) => setIntervalSeconds(Math.max(5, Number(e.target.value) || 5))}
+            onChange={(e) => setIntervalSeconds(Number(e.target.value))}
+            // the floor applies once the box is left: on each keystroke it turned "30" into 50
+            onBlur={() => setIntervalSeconds((n) => Math.max(5, n || 5))}
             className="w-16 rounded border bg-background px-1.5 py-1 text-xs"
           />
           seconds
