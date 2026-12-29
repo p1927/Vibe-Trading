@@ -756,7 +756,7 @@ export function AgentBoard() {
                       <th className="px-3 py-2">Trades</th>
                       <th className="px-3 py-2">Win rate</th>
                       <th className="px-3 py-2">Expectancy / trade</th>
-                      <th className="px-3 py-2">Net P&amp;L</th>
+                      <th className="px-3 py-2">Gross P&amp;L</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1053,13 +1053,17 @@ export function AgentBoard() {
                         </td>
                         <td className="px-3 py-2 font-medium">{entry.weight_id}</td>
                         <td className="px-3 py-2">
-                          {entry.value_before.toFixed(3)} → {entry.value_after.toFixed(3)}
+                          {/* a guidance or promotion proposal changes no number */}
+                          {entry.value_before != null && entry.value_after != null
+                            ? `${entry.value_before.toFixed(3)} → ${entry.value_after.toFixed(3)}`
+                            : "—"}
                         </td>
                         <td className="px-3 py-2">
                           {formatFractionPercent(entry.performance_before.win_rate)} → {formatFractionPercent(entry.performance_after.win_rate)}
                         </td>
                         <td className="px-3 py-2">
-                          {fmtInr(entry.performance_before.net_pnl)} → {fmtInr(entry.performance_after.net_pnl)}
+                          {fmtInr(entry.performance_before.trade_count ? entry.performance_before.net_pnl : null)} →{" "}
+                          {fmtInr(entry.performance_after.trade_count ? entry.performance_after.net_pnl : null)}
                         </td>
                       </tr>
                     ))}
