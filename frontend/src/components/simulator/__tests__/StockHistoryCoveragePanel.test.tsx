@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { StockHistoryCoveragePanel } from "../StockHistoryCoveragePanel";
+import { isKnownUnfillable, StockHistoryCoveragePanel } from "../StockHistoryCoveragePanel";
 import { api } from "@/lib/api";
 
 vi.mock("@/components/scheduler/LiveLogTail", () => ({ LiveLogTail: () => null }));
@@ -70,5 +70,16 @@ describe("StockHistoryCoveragePanel day drawer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "10-13" }));
     await waitFor(() => expect(screen.getByText(/Every selected bucket is present on 2026-10-13/)).toBeInTheDocument());
     expect(screen.queryByTestId("day-unknown-buckets")).toBeNull();
+  });
+});
+
+describe("isKnownUnfillable", () => {
+  it("treats the IST day as today while the UTC day is still yesterday", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-15T20:00:00Z")); // 16 Oct 01:30 IST
+    const status = { fallback: "Not backfillable" } as Parameters<typeof isKnownUnfillable>[1];
+    expect(isKnownUnfillable("2026-10-16", status)).toBe(false);
+    expect(isKnownUnfillable("2026-10-15", status)).toBe(true);
+    vi.useRealTimers();
   });
 });

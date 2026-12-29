@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { istToday } from "@/lib/istTime";
 import { cn, localIsoDate } from "@/lib/utils";
 import { type ReplayCalendarDay } from "@/lib/api";
 
@@ -219,7 +220,7 @@ export function SimulatorReplayCalendar({
     [days, effectiveWindowEnd],
   );
 
-  const today = useMemo(() => new Date(), []);
+  const today = useMemo(() => istToday(), []);
   const [anchor, setAnchor] = useState<string | null>(range ? range.start : null);
   const [hovered, setHovered] = useState<string | null>(null);
 

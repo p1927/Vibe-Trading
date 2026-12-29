@@ -57,6 +57,11 @@ export function istTodayIso(now: Date = new Date()): string {
   return IST_YMD.format(now);
 }
 
+/** The IST day as a local-midnight `Date`, for calendar grids built with local getters. */
+export function istToday(now: Date = new Date()): Date {
+  return new Date(`${istTodayIso(now)}T00:00:00`);
+}
+
 const DATE_Y = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
 const DATE_NO_Y = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
 

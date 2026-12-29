@@ -43,6 +43,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { istToday, istTodayIso } from "@/lib/istTime";
 import { cn, localIsoDate } from "@/lib/utils";
 import {
   type HubStockHistoryBackfillRun,
@@ -84,9 +85,9 @@ interface SelectedCell {
 
 /** A source whose `fallback` says "not backfillable" only has a live snapshot for today, so any
  *  other day can't be filled (the backend handler would only skip it). */
-function isKnownUnfillable(day: string, status: HubStockHistoryCoverageBucketStatus): boolean {
+export function isKnownUnfillable(day: string, status: HubStockHistoryCoverageBucketStatus): boolean {
   return (
-    day !== localIsoDate(new Date()) &&
+    day !== istTodayIso() &&
     (status.fallback ?? "").toLowerCase().includes("not backfillable")
   );
 }
@@ -266,7 +267,7 @@ export function StockHistoryCoveragePanel({
   const [view, setView] = useState<ViewMode>("week");
   const [weekStart, setWeekStart] = useState<Date>(() => {
     if (initialWeekStart) return mondayOf(parseIsoDate(initialWeekStart));
-    return mondayOf(new Date());
+    return mondayOf(istToday());
   });
   const [report, setReport] = useState<HubStockHistoryCoverageResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -281,7 +282,7 @@ export function StockHistoryCoveragePanel({
   // Year-view state: a window-end date and a stitched coverage response
   // covering that date's preceding 52 weeks. We fetch each week in
   // parallel (small JSON responses, ~26 buckets × 5 days).
-  const [yearEnd, setYearEnd] = useState<string>(() => isoDate(new Date()));
+  const [yearEnd, setYearEnd] = useState<string>(() => istTodayIso());
   const [yearReport, setYearReport] = useState<HubStockHistoryCoverageResponse | null>(null);
   const [yearLoading, setYearLoading] = useState(false);
   const [yearError, setYearError] = useState<string | null>(null);
@@ -916,7 +917,7 @@ function DateRangePicker({
     });
   };
 
-  const today = new Date();
+  const today = istToday();
   const todayIso = isoDate(today);
   // Build the 6×7 grid for the visible month. Start at the Sunday on
   // or before the 1st of the month so the grid is always a rectangle.
@@ -1592,7 +1593,7 @@ function YearHeatmap({
   // Re-anchor start to Monday of the week containing startSunday.
   const gridStart = addDays(startSunday, -((startSunday.getDay() + 6) % 7));
 
-  const today = new Date();
+  const today = istToday();
   const ROW_LABELS = ["", "Mon", "", "Wed", "", "Fri", ""];
   const CELL_PX = 11;
   const CELL_GAP_PX = 3;
