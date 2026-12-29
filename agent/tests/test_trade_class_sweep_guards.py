@@ -222,8 +222,7 @@ def hostpath_sites(tree: ast.AST) -> list:
     return out
 
 
-CLOCK_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/trade_prediction_jobs_routes.py': (1, "'today' reference of a read-only historical-events listing, not a stored key"),
- 'agent/src/scheduled_research/factor_health_jobs.py': (1,
+CLOCK_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/scheduled_research/factor_health_jobs.py': (1,
                                                         "end of the factor reference-check window (same as Trade's factors/plan.py "
                                                         'allow-list entry)'),
  'agent/src/tools/technical_indicator_tool.py': (1,
