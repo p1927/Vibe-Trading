@@ -44,6 +44,7 @@ function sortKey(row: JobRow): number {
     if (row.run.paused) return 1;
     return 3;
   }
+  if (row.entry.status === "failed") return 0; // a broken capture loop goes to the top
   return row.entry.source === "stock_simulator" ? 2 : 3;
 }
 
@@ -72,7 +73,7 @@ export function JobsPanel({
   const autoPaused = runs.filter((run) => run.paused && run.auto_paused_reason);
   const runningNow = runs.filter((run) => run.status === "running").length;
   const pausedCount = runs.filter((run) => run.paused).length;
-  const alwaysOnCount = registryEntries.filter((entry) => entry.source === "stock_simulator").length;
+  const alwaysOnCount = registryEntries.filter((entry) => entry.source === "stock_simulator" && entry.status !== "failed").length;
   const openalgoCount = registryEntries.filter((entry) => entry.source === "openalgo").length;
 
   const merged: JobRow[] = [
@@ -301,7 +302,9 @@ function RegistryRow({
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{entry.label}</span>
-          {isAlwaysOn ? (
+          {entry.status === "failed" ? (
+            <StatusPill label={t("scheduled.statusFailed")} tone="danger" />
+          ) : isAlwaysOn ? (
             <StatusPill label={t("scheduled.jobsAlwaysOn")} tone="neutral" />
           ) : (
             <StatusPill
@@ -314,6 +317,9 @@ function RegistryRow({
           )}
         </div>
         <p className={hintClass}>{entry.schedule_display}</p>
+        {entry.last_error && (
+          <p className="break-words text-xs text-danger">{t("scheduled.lastError", { error: entry.last_error })}</p>
+        )}
         {entry.next_run_at != null && (
           <p className={hintClass}>{t("scheduled.nextRun", { when: formatIst(entry.next_run_at) })}</p>
         )}

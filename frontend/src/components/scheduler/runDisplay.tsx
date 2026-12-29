@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { ScheduledRun } from "@/lib/api";
+import { formatIst } from "@/lib/istTime";
 import type { StatusTone } from "@/components/scheduler/StatusPill";
 
 export const reviewInstruction = "When citing a saved financial revision, use facts:note_ID_rN.";
@@ -75,13 +76,32 @@ export function resultNote(run: ScheduledRun): { tone: StatusTone; text: string 
   return { tone: failed ? "danger" : "warning", text: `Last result: ${label}${detail ? ` — ${detail}` : ""}` };
 }
 
+/** Scheduled collection runs that never happened (`config._missed_runs`, scheduled_research/missed_runs.py). */
+function missedRuns(run: ScheduledRun): { count: number; from: number; until: number } | null {
+  const raw = run.config?._missed_runs as { count?: unknown; from?: unknown; until?: unknown } | undefined;
+  return raw && typeof raw.count === "number" && typeof raw.from === "number" && typeof raw.until === "number"
+    ? { count: raw.count, from: raw.from, until: raw.until }
+    : null;
+}
+
 /** Status pills + the last-error / dispatch-blocked / result-summary lines shared by both run rows. */
 export function RunNotes({ run, t, hideError = false }: { run: ScheduledRun; t: TFunction; hideError?: boolean }) {
   const note = resultNote(run);
+  const missed = missedRuns(run);
   return (
     <>
       {!hideError && run.last_error && (
         <p className="break-words text-xs text-danger">{t("scheduled.lastError", { error: run.last_error })}</p>
+      )}
+      {missed && (
+        <p className="break-words text-xs text-warning" data-testid={`missed-runs-${run.id}`}>
+          {t("scheduled.missedRuns", {
+            total: missed.count,
+            from: formatIst(missed.from),
+            until: formatIst(missed.until),
+            defaultValue: "{{total}} scheduled run(s) did not happen between {{from}} and {{until}}",
+          })}
+        </p>
       )}
       {run.dispatch_blocked_reason && (
         <p className="break-words text-xs text-warning" data-testid={`dispatch-blocked-${run.id}`}>

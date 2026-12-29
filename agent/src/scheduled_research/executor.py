@@ -53,6 +53,7 @@ from src.scheduled_research.executor_fork import (
 )
 from src.scheduled_research.index_jobs import HubNewsIngestCollectedNothingError
 from src.scheduled_research.job_tier_policy import is_operational_tier_job
+from src.scheduled_research.missed_runs import record_missed_runs
 from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY as LAST_RESULT_CONFIG_KEY
 # Stale-run detection lives in staleness.py and is re-exported for external importers.
 from src.scheduled_research.staleness import (
@@ -533,6 +534,7 @@ class ScheduledResearchExecutor(ForkExecutorBehaviour):
                     job.execution_result = "skipped"
                     self._store.update_current(job, validate=False, dispatch=True)
                     return
+        record_missed_runs(job, now_ms)  # fork: missed_runs.py (persisted by the RUNNING write below)
 
         # A persisted schedule the current grammar rejects (an older release
         # accepted a form since narrowed) must surface as a failed job, not as
