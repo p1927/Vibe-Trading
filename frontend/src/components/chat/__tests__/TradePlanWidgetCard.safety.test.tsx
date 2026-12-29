@@ -210,4 +210,16 @@ describe("TradePlanWidgetCard order safety", () => {
     await screen.findByText(/Also ranked/);
     expect(document.body.textContent).not.toContain("undefined");
   });
+
+  it("a waiting plan it cannot draw still says so and can be rejected", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    const reject = vi.spyOn(api, "rejectAutonomousPlan").mockResolvedValue({ status: "ok" } as never);
+    const bare = { type: "trade_plan.widget", widget_id: "w3", asset_type: "options", underlying: "NIFTY",
+      recommended: { name: "bull_call_spread", legs: [{ symbol: "NIFTY31DEC2625000CE", side: "BUY", quantity: 75 }] },
+    } as unknown as TradePlanWidget;
+    render(<TradePlanWidgetCard widget={bare} autonomousMode approvalState="pending" agentId="aa_1" />);
+    expect(screen.getByRole("alert").textContent).toMatch(/cannot be shown/);
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(reject).toHaveBeenCalledWith("aa_1"));
+  });
 });

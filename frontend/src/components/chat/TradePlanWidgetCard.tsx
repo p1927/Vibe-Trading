@@ -648,7 +648,24 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     ranked.length === 0 &&
     !(widget.payoff?.samples?.length)
   ) {
-    return null;
+    // A plan waiting for approval must not vanish: the agent would wait with nothing to press.
+    if (!isPendingApproval) return null;
+    return (
+      <div role="alert" className="rounded-xl border border-warning/40 bg-warning/5 p-4 text-sm">
+        <p>
+          The {formatStrategyName(widget.recommended?.name || "trade")} plan for {widget.underlying} cannot be shown
+          (it has no underlying price), so it cannot be approved here. Reject it to ask for a new one.
+        </p>
+        <button
+          type="button"
+          disabled={approvalLoading}
+          onClick={() => void handleRejectPlan()}
+          className="mt-2 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+        >
+          Reject
+        </button>
+      </div>
+    );
   }
 
   if (
