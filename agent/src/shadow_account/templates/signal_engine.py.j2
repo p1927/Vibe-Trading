@@ -23,6 +23,8 @@ def _market_of(code: str) -> str:
     c = (code or "").upper()
     if c.endswith(".SH") or c.endswith(".SZ") or c.endswith(".BJ"):
         return "china_a"
+    if c.endswith(".NS") or c.endswith(".BO"):
+        return "india"
     if c.endswith(".HK"):
         return "hk"
     if "-USDT" in c or "-USD" in c or "/" in c:

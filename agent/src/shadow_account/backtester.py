@@ -39,9 +39,10 @@ from src.tools.trade_journal_tool import build_frame_adjust, pair_trades_fifo
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_MARKETS: tuple[str, ...] = ("china_a", "hk", "us", "crypto")
+SUPPORTED_MARKETS: tuple[str, ...] = ("india", "china_a", "hk", "us", "crypto")
 
 _LIQUID_BASKETS: dict[str, list[str]] = {
+    "india":   ["RELIANCE.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS", "TCS.NS"],
     "china_a": ["600519.SH", "000858.SZ", "300750.SZ", "600036.SH", "000001.SZ"],
     "hk":      ["00700.HK", "09988.HK", "03690.HK", "00388.HK", "01810.HK"],
     "us":      ["AAPL.US", "MSFT.US", "NVDA.US", "AMZN.US", "GOOGL.US"],
@@ -179,7 +180,7 @@ def run_shadow_backtest(
     Markets are backtested per settlement currency: the composite engine
     refuses a mixed-currency code set (its shared capital pool has no FX
     translation), so the selection is split into one run per currency pool —
-    e.g. the default four markets produce three runs: CNY (china_a),
+    e.g. the default five markets produce four runs: INR (india), CNY (china_a),
     HKD (hk) and USD (us + crypto sharing one pool). Each pool starts with
     the full ``initial_capital``; there is no cross-currency aggregation.
 
