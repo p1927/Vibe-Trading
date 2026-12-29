@@ -25,8 +25,8 @@ def _light_refresh_skip_reason(key: str) -> str | None:
     from trade_integrations.stock_simulator.integration import simulator_status
 
     market = market_for_ticker(key)
-    market_open = is_market_open_for_market(market)
     try:
+        market_open = is_market_open_for_market(market)  # asks the simulator for the session, so it fails with it
         # The simulator also replays by itself while the market is shut (`market_closed_fallback`): that is
         # a closed market, not an armed replay, and the page must say so.
         if is_replaying(market) and (market_open or simulator_status().get("reason") == "explicit"):

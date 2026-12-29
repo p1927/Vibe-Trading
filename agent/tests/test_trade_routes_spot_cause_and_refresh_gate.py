@@ -11,7 +11,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.api import security, trade_refresh_routes, trade_routes
+from src.api import security, trade_routes  # trade_routes first: it imports the split route modules
+from src.api import trade_refresh_routes
 from trade_integrations.stock_simulator.client import StockSimulatorClient, StockSimulatorClientError
 
 
@@ -65,3 +66,13 @@ def test_refresh_gate_reports_the_same_rule_the_post_applies(client, monkeypatch
     if reason:
         post = client.post("/trade/index-prediction/refresh", json={"ticker": "NIFTY"}).json()
         assert post["status"] == "skipped" and post["reason"] == reason
+
+
+def test_refresh_gate_with_the_simulator_down_says_so_instead_of_500(monkeypatch):
+    from nautilus_openalgo_bridge import market_hours
+
+    def _down(*_a, **_k):
+        raise ConnectionError("simulator down")
+
+    monkeypatch.setattr(market_hours, "is_market_open_for_market", _down)
+    assert trade_refresh_routes._light_refresh_skip_reason("NIFTY") == "simulator_unavailable"
