@@ -112,7 +112,7 @@ SCHEDULER_ENABLED_ENV = "VIBE_TRADING_ENABLE_SCHEDULER"
 #: `/scheduled-runs` list call, so one handler's step result (hub-evening-maintenance carried 995 KB
 #: of scenario drafts, 2026-10-13-scenario-autogen-summary-bloats-scheduled-runs) made the list 1.3 MB
 #: and unreadable to check_dev_ports. Env-overridable; already-stored records are left as they are.
-RESULT_SUMMARY_MAX_BYTES = int(os.environ.get("SCHEDULED_RESEARCH_RESULT_SUMMARY_MAX_BYTES", "65536"))
+RESULT_SUMMARY_MAX_BYTES = int(os.environ.get("SCHEDULED_RESEARCH_RESULT_SUMMARY_MAX_BYTES", "49152"))
 
 
 def cap_result_summary(summary: dict[str, Any], max_bytes: int | None = None) -> dict[str, Any]:
@@ -133,21 +133,62 @@ def _json_size(value: Any) -> int:
         return 10**9  # unserialisable: treated as oversized, replaced by a marker
 
 
+#: What says why a part failed or declined: never cut away with the bulk around it.
+_WHY_KEYS = ("error", "errors", "reason", "refused")
+
+
+def _bounded(value: Any, depth: int = 0) -> Any:
+    """A short copy: first items of a list or dict, long strings clipped."""
+    if isinstance(value, str):
+        return value if len(value) <= 500 else value[:500] + "…[truncated]"
+    if not isinstance(value, (dict, list, tuple)):
+        return value
+    if depth >= 2:
+        return "…[truncated]"
+    if isinstance(value, dict):
+        return {k: _bounded(v, depth + 1) for k, v in list(value.items())[:8]}
+    return [_bounded(v, depth + 1) for v in value[:3]]
+
+
+def _diagnostics(node: dict[str, Any], depth: int = 0) -> dict[str, Any]:
+    """The parts of a dropped dict that explain it: its why-keys and status flags, and the same for
+    nested parts that carry a why-key (to the depth ``run_error_detail`` reads)."""
+    out: dict[str, Any] = {k: _bounded(node[k]) for k in _WHY_KEYS if node.get(k)}
+    if depth < 4:
+        nested = ((k, _diagnostics(v, depth + 1)) for k, v in node.items() if isinstance(v, dict))
+        out.update(list((k, found) for k, found in nested if found)[:20])
+    if out:
+        out.update({k: _bounded(node[k]) for k in ("status", "had_errors", "ok", "synced", "skipped") if k in node})
+    return out
+
+
 def _shrink(node: dict[str, Any], limit: int) -> dict[str, Any]:
     """Largest fields first: a nested dict keeps its small siblings (per-step statuses, counts) and
-    loses only what does not fit; anything else too big becomes `{"truncated": True, "bytes": n}`."""
+    loses only what does not fit; anything else too big becomes `{"truncated": True, "bytes": n}`, which
+    still carries a dict's diagnostics and a list's count and first items."""
     out = dict(node)
     for key in sorted(out, key=lambda k: -_json_size(out[k])):
         if _json_size(out) <= limit:
             break
         child = out[key]
+        if key in _WHY_KEYS:
+            out[key] = _bounded(child)
+            continue
         if isinstance(child, str):  # an error text stays readable, just bounded
             out[key] = child[:500] + "…[truncated]"
             continue
         if isinstance(child, dict) and len(child) > 1:
             out[key] = _shrink(child, max(limit // 2, 256))
         if _json_size(out) > limit or _json_size(out[key]) > limit:
-            out[key] = {"truncated": True, "bytes": _json_size(child)}
+            marker: dict[str, Any] = {"truncated": True, "bytes": _json_size(child)}
+            if isinstance(child, dict):
+                marker.update(_diagnostics(child))
+            elif isinstance(child, (list, tuple)):
+                sample = _bounded(child)
+                marker["count"] = len(child)
+                if _json_size(sample) <= limit // 8:
+                    marker["first"] = sample
+            out[key] = marker
     return out
 
 

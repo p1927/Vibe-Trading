@@ -16,6 +16,7 @@ from src.scheduled_research.executor import (
     cap_result_summary,
 )
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
+from src.scheduled_research.run_outcome import run_error_detail
 from src.scheduled_research.store import ScheduledResearchJobStore
 
 LIMIT = 4096
@@ -114,3 +115,24 @@ def test_already_stored_oversized_record_is_not_rewritten(tmp_path: Path) -> Non
         created_at=0, last_result_summary=old,
     ))
     assert store.get("legacy").last_result_summary == old  # migration-free: only new writes are capped
+
+
+def test_why_a_late_stage_failed_survives_a_2mb_summary() -> None:
+    bulk = [{"id": i, "body": "x" * 2000} for i in range(330)]
+    summary = {
+        "had_errors": True,
+        "news_impact_refresh": {"status": "ok", "rows": bulk},
+        "strategy_concepts_drain": {"items": bulk, "drain": {"ok": False, "reason": "quota spent"}},
+        "wiki_orphan_cleanup": {"rows": bulk, "refused": "would remove 525 of 803 exports"},
+        "index_news_sync": {"rows": bulk, "errors": ["index sync timed out"]},
+    }
+    assert _size(summary) > 2_000_000
+
+    capped = cap_result_summary(summary)
+
+    assert _size(capped) < 50_000
+    detail = run_error_detail(capped)
+    assert "quota spent" in detail and "index sync timed out" in detail
+    assert capped["wiki_orphan_cleanup"]["refused"] == "would remove 525 of 803 exports"
+    rows = capped["news_impact_refresh"]["rows"]
+    assert rows["count"] == 330 and len(rows["first"]) == 3

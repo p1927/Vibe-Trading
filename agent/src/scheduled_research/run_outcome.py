@@ -76,7 +76,14 @@ def run_error_detail(summary: Any) -> str:
     def walk(node: Any, path: str, depth: int) -> None:
         if not isinstance(node, dict) or depth > 4:
             return
-        text = node.get("error") or (node.get("reason") if node.get("status") == "error" else None)
+        failed = node.get("status") == "error" or node.get("had_errors") is True or (
+            (node.get("ok") is False or node.get("synced") is False)
+            and not node.get("skipped") and not node.get("refused")
+        )
+        text = node.get("error") or (node.get("reason") if failed else None)
+        errors = node.get("errors")
+        if not text and isinstance(errors, list) and errors:
+            text = "; ".join(str(e)[:200] for e in errors[:2])
         if text:
             parts.append(f"{path}: {text}" if path else str(text))
         for key, child in node.items():
