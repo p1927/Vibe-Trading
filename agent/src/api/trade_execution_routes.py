@@ -280,6 +280,8 @@ def execute_basket(
     payload = {"apikey": api_key, "strategy": body.strategy, "orders": orders}
     if execution_mode == "paper":
         payload["require_analyze"] = True  # closes the window between the check above and the send
+    from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
+
     try:
         from trade_integrations.openalgo.rest_client import get_rest_client
 
@@ -288,6 +290,9 @@ def execute_basket(
             payload,
             timeout=45,
         )
+    except OrderQueuedForApproval as exc:
+        # Semi-auto OpenAlgo: nothing is placed until a human approves, so nothing is booked.
+        return ExecuteBasketResponse(status="queued", message=str(exc), execution_mode=execution_mode)
     except RuntimeError as exc:
         logger.warning("OpenAlgo basket order failed: %s", exc)
         raise HTTPException(status_code=502, detail=f"OpenAlgo request failed: {redacted_error_detail(exc)}") from exc

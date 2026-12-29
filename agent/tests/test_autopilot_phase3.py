@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from src.hypotheses import HypothesisRegistry
+from src.tools.hypothesis_tool import LinkBacktestTool
 from src.tools.autopilot_tool import (
     LinkAutopilotBacktestTool,
     ScaffoldSignalEngineTool,
@@ -262,3 +263,15 @@ def test_link_absent_metrics_degrades_with_warning(isolated_env: Path) -> None:
     assert result["metrics"] == {}
     assert "warning" in result
     assert "empty metrics" in result["warning"]
+
+
+def test_both_link_tools_record_a_run_card_the_same_way(isolated_env: Path) -> None:
+    """One link path: a card whose ``metrics`` is not an object is never stored as metrics by either tool."""
+    run_dir = _run_dir(isolated_env)
+    _write_run_card(run_dir, ["not", "an", "object"])
+    first, second = _make_hypothesis(), _make_hypothesis(title="second")
+    LinkBacktestTool().execute(hypothesis_id=first, backtest_run_dir=str(run_dir))
+    LinkAutopilotBacktestTool().execute(hypothesis_id=second, run_dir=str(run_dir))
+    registry = HypothesisRegistry()
+    stored = {h.hypothesis_id: h.run_cards[0]["metrics"] for h in registry.list()}
+    assert stored[first] == stored[second] == {}

@@ -264,10 +264,9 @@ def _order_error(exc: Exception) -> dict[str, Any]:
     if isinstance(exc, _ModeRefused):
         return exc.envelope
     out: dict[str, Any] = {"status": "error", "error": str(exc)}
-    code = {
-        "DuplicateOrderBlocked": "duplicate_order_blocked",
-        "AmbiguousOrderOutcome": "order_outcome_unknown",
-    }.get(type(exc).__name__)
+    codes = {"DuplicateOrderBlocked": "duplicate_order_blocked", "AmbiguousOrderOutcome": "order_outcome_unknown"}
+    # by MRO name, so a subclass (OrderQueuedForApproval) keeps its parent's code
+    code = next((codes[c.__name__] for c in type(exc).__mro__ if c.__name__ in codes), None)
     if code:
         out["code"] = code
     return out

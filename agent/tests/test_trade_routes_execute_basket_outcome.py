@@ -42,14 +42,14 @@ def _paper_mode_config(monkeypatch: pytest.MonkeyPatch):
     yield
 
 
-def _run_execute_basket(widget: dict, *, orders: list[dict] | None = None):
+def _run_execute_basket(widget: dict, *, orders: list[dict] | None = None, post=None):
     request = ExecuteBasketRequest(widget_id="tp_NIFTY_abc123def456", orders=orders or [], confirmed_mode="paper")
 
     fake_rest_client = SimpleNamespace(
-        post=lambda endpoint, payload, timeout=45: {
+        post=post or (lambda endpoint, payload, timeout=45: {
             "status": "success",
             "results": [{"orderid": "1", "status": "success"}],
-        }
+        })
     )
 
     with (
@@ -114,6 +114,22 @@ def test_agent_attributed_widget_gets_tagged_vibe_basket():
     assert kwargs["intent_source"] == "vibe_basket"
     assert kwargs["agent_id"] == "agent-1"
     assert kwargs["widget_id"] == "tp_NIFTY_abc123def456"
+
+
+@pytest.mark.unit
+def test_basket_queued_for_approval_is_not_booked_as_placed():
+    """Semi-auto OpenAlgo only queues the basket: no execution record, no ENTER outcome."""
+    from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
+
+    def _queued(endpoint, payload, timeout=45):
+        raise OrderQueuedForApproval("Order queued for approval")
+
+    response, mock_append, mock_reconcile = _run_execute_basket(_widget(), post=_queued)
+
+    assert response.status == "queued"
+    assert response.results == []
+    mock_append.assert_not_called()
+    mock_reconcile.assert_not_called()
 
 
 @pytest.mark.unit

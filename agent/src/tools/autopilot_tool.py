@@ -19,6 +19,7 @@ from typing import Any
 from src.core.atomic_write import write_json_atomic
 from src.agent.tools import BaseTool
 from src.hypotheses import HypothesisRegistry
+from src.tools.hypothesis_tool import link_run_card
 
 
 def _ok(payload: dict[str, Any]) -> str:
@@ -575,10 +576,9 @@ class ScaffoldSignalEngineTool(BaseTool):
 class LinkAutopilotBacktestTool(BaseTool):
     """Read run_card.json metrics and link the run to a hypothesis.
 
-    After a backtest completes, its metrics live in ``run_card.json``. The
-    existing ``link_backtest`` tool requires the agent to hand-extract that
-    metrics dict. This tool reads the run card, extracts the scalar metrics,
-    and links the run in one step, returning the metrics for thesis evaluation.
+    Links through ``hypothesis_tool.link_run_card`` (the one path ``link_backtest``
+    uses too); unlike it, a missing run card is an error, and the metrics are
+    returned for thesis evaluation.
     """
 
     name = "link_autopilot_backtest"
@@ -634,45 +634,21 @@ class LinkAutopilotBacktestTool(BaseTool):
                     {"status": "error", "error": str(exc)}, ensure_ascii=False
                 )
 
-            card_path = run_path / "run_card.json"
-            if not card_path.exists():
+            try:
+                hypothesis, metrics, validation = link_run_card(
+                    hypothesis_id,
+                    backtest_run_dir=str(run_path),
+                    notes=str(kwargs.get("notes", "")),
+                    require_card=True,
+                )
+            except FileNotFoundError as exc:
                 return json.dumps(
                     {
                         "status": "error",
-                        "error": f"run_card.json not found in {run_path}",
+                        "error": str(exc),
                         "hint": "Run the backtest tool first; it writes run_card.json.",
                     },
                     ensure_ascii=False,
-                )
-
-            try:
-                card = json.loads(card_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
-                return json.dumps(
-                    {
-                        "status": "error",
-                        "error": f"run_card.json parse error: {exc}",
-                    },
-                    ensure_ascii=False,
-                )
-
-            warning: str | None = None
-            metrics = card.get("metrics") if isinstance(card, dict) else None
-            if not isinstance(metrics, dict):
-                metrics = {}
-                warning = "run_card.json had no 'metrics' object; linked with empty metrics"
-
-            validation = card.get("validation") if isinstance(card, dict) else None
-            if not isinstance(validation, dict):
-                validation = None
-
-            try:
-                hypothesis = HypothesisRegistry().link_backtest(
-                    hypothesis_id,
-                    backtest_run_dir=str(run_path),
-                    metrics=metrics,
-                    validation=validation,
-                    notes=str(kwargs.get("notes", "")),
                 )
             except KeyError:
                 return json.dumps(
@@ -683,6 +659,11 @@ class LinkAutopilotBacktestTool(BaseTool):
                     },
                     ensure_ascii=False,
                 )
+
+            warning: str | None = None
+            if metrics is None:
+                metrics = {}
+                warning = "run_card.json had no 'metrics' object; linked with empty metrics"
 
             payload: dict[str, Any] = {
                 "metrics": metrics,
