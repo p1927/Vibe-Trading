@@ -468,6 +468,18 @@ export const RunnerStatus = memo(function RunnerStatus({
   onRefresh,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [, setVisibilityRefresh] = useState(0);
+
+  // A restored tab re-reads status at once and re-renders the relative timestamps.
+  useEffect(() => {
+    const refreshOnTabRestore = () => {
+      if (document.visibilityState !== "visible") return;
+      setVisibilityRefresh(Date.now());
+      onRefresh();
+    };
+    document.addEventListener("visibilitychange", refreshOnTabRestore);
+    return () => document.removeEventListener("visibilitychange", refreshOnTabRestore);
+  }, [onRefresh]);
 
   const selectedProfile = connectors?.profiles.find((p) => p.selected) ?? null;
   const sdkReady = connectorCheck?.status === "ok";
