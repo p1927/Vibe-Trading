@@ -327,7 +327,10 @@ def execute_basket(
         from trade_integrations.execution.openalgo_client import OpenAlgoClient
 
         client = OpenAlgoClient(host=host, api_key=api_key)
-        ctx = ensure_paper_execution_ready(client, env_paper_lock=True)
+        try:
+            ctx = ensure_paper_execution_ready(client, env_paper_lock=True)
+        except RuntimeError as exc:  # OpenAlgo unreachable, or not in the paper state the lock requires
+            raise HTTPException(status_code=503, detail=f"Nothing was sent: {redacted_error_detail(exc)}") from exc
         analyze = ctx.analyze_mode
     else:
         from trade_integrations.openalgo.market_context import fetch_market_context
