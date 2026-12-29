@@ -3924,6 +3924,8 @@ export interface ExecuteTradeBasketRequest {
   widget_id?: string;
   orders?: Array<Record<string, unknown>>;
   strategy?: string;
+  /** The mode the confirm dialog showed; the server refuses (409) if it changed. */
+  confirmed_mode: "paper" | "live";
 }
 
 export interface ExecuteTradeBasketResponse {

@@ -43,7 +43,7 @@ def _paper_mode_config(monkeypatch: pytest.MonkeyPatch):
 
 
 def _run_execute_basket(widget: dict, *, orders: list[dict] | None = None):
-    request = ExecuteBasketRequest(widget_id="tp_NIFTY_abc123def456", orders=orders or [])
+    request = ExecuteBasketRequest(widget_id="tp_NIFTY_abc123def456", orders=orders or [], confirmed_mode="paper")
 
     fake_rest_client = SimpleNamespace(
         post=lambda endpoint, payload, timeout=45: {
@@ -75,6 +75,7 @@ def _run_execute_basket(widget: dict, *, orders: list[dict] | None = None):
             # the "no orders to execute" guard doesn't short-circuit before
             # reaching the outcome-ledger tagging logic under test.
             request = ExecuteBasketRequest(
+                confirmed_mode="paper",
                 widget_id="tp_NIFTY_abc123def456",
                 orders=[{"symbol": "NIFTY", "action": "BUY", "quantity": 50}],
             )

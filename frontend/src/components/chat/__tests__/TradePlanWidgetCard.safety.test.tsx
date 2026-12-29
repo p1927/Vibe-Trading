@@ -116,11 +116,12 @@ describe("TradePlanWidgetCard order safety", () => {
 
   it("an executed basket does not stay 'Submitted' when the card is given another plan", async () => {
     vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
-    vi.spyOn(api, "executeTradeBasket").mockResolvedValue({ message: "ok", execution_mode: "paper" } as never);
+    const exec = vi.spyOn(api, "executeTradeBasket").mockResolvedValue({ message: "ok", execution_mode: "paper" } as never);
     const { rerender } = render(<TradePlanWidgetCard widget={planWidget} />);
     fireEvent.click(await screen.findByText("Execute (Paper)"));
     fireEvent.click(await screen.findByRole("button", { name: "Place paper basket" }));
     expect(await screen.findByText("Submitted")).toBeTruthy();
+    expect(exec.mock.calls[0][0]).toMatchObject({ confirmed_mode: "paper" });
     rerender(<TradePlanWidgetCard widget={{ ...planWidget, widget_id: "w3" } as TradePlanWidget} />);
     await waitFor(() => expect(screen.getByText("Execute (Paper)")).toBeTruthy());
   });

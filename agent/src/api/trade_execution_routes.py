@@ -9,7 +9,7 @@ from src.api.security import require_local_or_auth
 from src.config.accessor import get_env_config
 from trade_integrations.trade_widgets.store import load_trade_widget
 from trade_integrations.ui_links import trade_ui_deep_link
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Literal
 from .trade_routes import logger, trade_router
 
 
@@ -17,6 +17,8 @@ class ExecuteBasketRequest(BaseModel):
     widget_id: str | None = None
     orders: List[Dict[str, Any]] = Field(default_factory=list)
     strategy: str = "vibe_trade_plan"
+    # The mode the human saw on the confirm dialog; a basket never goes out in another one.
+    confirmed_mode: Literal["paper", "live"]
 
 
 class ExecuteBasketResponse(BaseModel):
@@ -263,11 +265,20 @@ def execute_basket(
             analyze = ctx.analyze_mode
         except Exception:
             analyze = _openalgo_analyzer_status(host, api_key)
+    if analyze is None:
+        raise HTTPException(status_code=503, detail="OpenAlgo did not report its mode; nothing was sent")
     _assert_execution_allowed(analyze)
     execution_mode = "paper" if analyze else "live"
+    if execution_mode != body.confirmed_mode:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Order mode is now {execution_mode.upper()}, not {body.confirmed_mode.upper()} as confirmed. Nothing was sent; confirm again.",
+        )
     manual_principal_id = _assert_basket_passes_risk_gate(host, api_key, orders, widget, body.widget_id, agent_id)
 
     payload = {"apikey": api_key, "strategy": body.strategy, "orders": orders}
+    if execution_mode == "paper":
+        payload["require_analyze"] = True  # closes the window between the check above and the send
     try:
         from trade_integrations.openalgo.rest_client import get_rest_client
 
@@ -286,6 +297,8 @@ def execute_basket(
             detail=body_json.get("message") or str(body_json),
         )
 
+    if body_json.get("mode") == "analyze":
+        execution_mode = "paper"  # record where the orders went, not what was read before sending
     results = body_json.get("results") or body_json.get("data") or []
     if isinstance(results, dict):
         results = [results]

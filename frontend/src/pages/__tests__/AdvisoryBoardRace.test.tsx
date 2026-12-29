@@ -48,10 +48,13 @@ describe("AdvisoryBoard live candidates", () => {
     vi.spyOn(api, "prepareAdvisoryWidget").mockResolvedValue({ widget_id: "w1", orders: [{ symbol: "NIFTY" }] } as never);
     let finish: (v: unknown) => void = () => {};
     const exec = vi.spyOn(api, "executeTradeBasket").mockImplementation((() => new Promise((resolve) => { finish = resolve; })) as never);
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue({ mode: "live", analyze_mode: false, paper_env: false, live_allowed: true });
     renderBoard();
     await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await userEvent.dblClick(await screen.findByRole("button", { name: "Approve & execute" }));
+    expect(await screen.findByText(/LIVE order: this reaches your broker with real money/)).toBeInTheDocument();
+    await userEvent.dblClick(screen.getByRole("button", { name: "Approve & execute" }));
     expect(exec).toHaveBeenCalledTimes(1);
+    expect(exec.mock.calls[0][0]).toMatchObject({ confirmed_mode: "live" });
     finish({ message: "ok", execution_mode: "paper" });
   });
   it("an exit plan without a profit fraction shows the target day, not a measured 0% profit (D410)", async () => {

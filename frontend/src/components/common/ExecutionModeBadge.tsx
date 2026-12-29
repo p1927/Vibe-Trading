@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useExecutionMode } from "@/hooks/useExecutionMode";
 import { cn } from "@/lib/utils";
 
 const TONE = {
@@ -10,24 +9,8 @@ const TONE = {
 
 /** OpenAlgo's order mode, re-read on window focus. Anything unreadable shows UNKNOWN, never PAPER. */
 export function ExecutionModeBadge() {
-  const [mode, setMode] = useState<keyof typeof TONE>("unknown");
-
-  useEffect(() => {
-    let latest = 0;
-    const load = () => {
-      const mine = ++latest;
-      api
-        .getTradeExecutionMode()
-        .then((m) => mine === latest && setMode(m.analyze_mode ? "paper" : "live"))
-        .catch(() => mine === latest && setMode("unknown"));
-    };
-    load();
-    window.addEventListener("focus", load);
-    return () => {
-      latest = -1;
-      window.removeEventListener("focus", load);
-    };
-  }, []);
+  const read = useExecutionMode().mode;
+  const mode: keyof typeof TONE = read ? (read.analyze_mode ? "paper" : "live") : "unknown";
 
   return (
     <span

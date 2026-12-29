@@ -8,6 +8,7 @@ import type { SelectorCandidate, SelectorRankBy, SelectorResponseData } from "@/
 import { formatCurrency } from "@/lib/marketConfig";
 import { formatIst } from "@/lib/istTime";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { formatNumber, formatFractionPercent } from "@/lib/formatters";
 
@@ -222,11 +223,21 @@ export function IndiaSelectorPanel({ underlying }: Props) {
     [data?.ticker, beginPrepare],
   );
 
+  const { mode: execMode } = useExecutionMode(pending);
+
   const handleConfirm = useCallback(async () => {
     if (!pending) return;
+    if (!execMode) {
+      toast.error(orderModeNotice(null));
+      return;
+    }
     setExecuting(true);
     try {
-      const result = await api.executeTradeBasket({ widget_id: pending.widgetId, orders: pending.orders });
+      const result = await api.executeTradeBasket({
+        widget_id: pending.widgetId,
+        orders: pending.orders,
+        confirmed_mode: execMode.mode === "paper" ? "paper" : "live",
+      });
       const mode = result.execution_mode === "paper" ? " (paper)" : "";
       toast.success((result.message || "Basket order submitted") + mode);
     } catch (err) {
@@ -242,7 +253,7 @@ export function IndiaSelectorPanel({ underlying }: Props) {
       setExecuting(false);
       setPending(null);
     }
-  }, [pending]);
+  }, [execMode, pending]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -364,12 +375,12 @@ export function IndiaSelectorPanel({ underlying }: Props) {
         title={t("options.india.selector.placeOrder", { defaultValue: "Place order" })}
         description={
           pending
-            ? t("options.india.selector.placeOrderDescription", {
-                defaultValue: `Place ${pending.orders.length} leg(s) for ${pending.ticker} — ${pending.candidate.name}. This submits a real order.`,
+            ? `${t("options.india.selector.placeOrderDescription", {
+                defaultValue: `Place ${pending.orders.length} leg(s) for ${pending.ticker} — ${pending.candidate.name}.`,
                 count: pending.orders.length,
                 ticker: pending.ticker,
                 strategy: pending.candidate.name,
-              })
+              })} ${orderModeNotice(execMode)}`
             : undefined
         }
         confirmLabel={

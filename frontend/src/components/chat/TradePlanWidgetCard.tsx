@@ -18,7 +18,6 @@ import {
   type TradePlanScenario,
   type TradePlanStrategyVariant,
   type TradePlanWidget,
-  type TradeExecutionMode,
 } from "@/lib/api";
 import { AgentAvatar } from "./AgentAvatar";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -47,6 +46,7 @@ import {
 import { useLivePlanContext } from "@/hooks/useLivePlanContext";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { useConfirm } from "@/components/common/useConfirm";
+import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { safeHttpUrl } from "@/lib/safeUrl";
 
 const PayoffChart = lazy(() =>
@@ -139,9 +139,6 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const [executing, setExecuting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [executed, setExecuted] = useState(false);
-  const [execMode, setExecMode] = useState<TradeExecutionMode | null>(null);
-  // A failed mode read must not look like "Live": the card cannot tell paper from live, so it says so and blocks Execute.
-  const [execModeError, setExecModeError] = useState<string | null>(null);
   const [legs, setLegs] = useState<StrategyLeg[]>([]);
   const [draggedCharges, setDraggedCharges] = useState<TradePlanWidget["charges"] | null>(null);
   const [chargesLoading, setChargesLoading] = useState(false);
@@ -149,33 +146,11 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const baselineLegsRef = useRef<TradePlanLeg[]>([]);
   const widgetIdRef = useRef(widget.widget_id);
 
-  const beginModeRead = useLatestRequest();
   const beginChargesRead = useLatestRequest();
+  // A failed mode read must not look like "Live": the card cannot tell paper from live, so it says so and blocks Execute.
+  const { mode: execMode, error: execModeError } = useExecutionMode(confirmOpen);
   const [confirm, confirmDialog] = useConfirm();
   const approvingRef = useRef(false);
-
-  useEffect(() => {
-    // The mode decides whether this card says Paper or Live: only the latest read may set it, and a failed
-    // re-read forgets the old answer (it can no longer be trusted) instead of leaving a stale Paper/Live.
-    const loadMode = () => {
-      const isCurrent = beginModeRead();
-      api
-        .getTradeExecutionMode()
-        .then((mode) => {
-          if (!isCurrent()) return;
-          setExecMode(mode);
-          setExecModeError(null);
-        })
-        .catch((err: unknown) => {
-          if (!isCurrent()) return;
-          setExecMode(null);
-          setExecModeError(err instanceof Error ? err.message : "request failed");
-        });
-    };
-    loadMode();
-    window.addEventListener("focus", loadMode);
-    return () => window.removeEventListener("focus", loadMode);
-  }, [beginModeRead]);
 
   // A basket submitted for one plan is not "Submitted" for the next plan this card is given.
   useEffect(() => {
@@ -504,11 +479,16 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   }, [legsModified, legs, steps, rec.legs]);
 
   const handleExecute = useCallback(async () => {
+    if (!execMode) {
+      toast.error(orderModeNotice(null));
+      return;
+    }
     setExecuting(true);
     try {
       const result = await api.executeTradeBasket({
         widget_id: widget.widget_id,
         orders: executeOrders,
+        confirmed_mode: execMode.mode === "paper" ? "paper" : "live",
       });
       setExecuted(true);
       const mode = result.execution_mode === "paper" ? " (paper)" : "";
@@ -531,7 +511,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       setExecuting(false);
       setConfirmOpen(false);
     }
-  }, [executeOrders, widget.widget_id]);
+  }, [execMode, executeOrders, widget.widget_id]);
 
   const builderUrl = safeHttpUrl(widget.meta?.strategy_builder_execute_url || widget.meta?.strategy_builder_url);
   const executeLabel = isPaper ? "Execute (Paper)" : "Execute (Live)";
@@ -1151,9 +1131,9 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
 
         <ConfirmDialog
           open={confirmOpen}
-          title={isPaper ? "Execute trade plan (paper)?" : "Execute trade plan?"}
-          description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo${isPaper ? " sandbox (no live broker)" : ""}. Net debit/credit ${formatInr(charges.net_debit_credit)}.`}
-          confirmLabel={isPaper ? "Place paper basket" : "Place basket order"}
+          title={isPaper ? "Execute trade plan (paper)?" : "Execute trade plan (LIVE)?"}
+          description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo. ${orderModeNotice(execMode)} Net debit/credit ${formatInr(charges.net_debit_credit)}.`}
+          confirmLabel={isPaper ? "Place paper basket" : "Place LIVE order"}
           cancelLabel="Cancel"
           onConfirm={handleExecute}
           onCancel={() => setConfirmOpen(false)}

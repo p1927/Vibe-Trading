@@ -98,7 +98,7 @@ def env(monkeypatch: pytest.MonkeyPatch):
     return e
 
 
-def _run(env: _Env, *, widget: dict | None, orders: list[dict] | None, widget_id: str | None = WIDGET_ID):
+def _run(env: _Env, *, widget: dict | None, orders: list[dict] | None, widget_id: str | None = WIDGET_ID, confirmed: str | None = None):
     def _post(endpoint, payload, timeout=45):
         env.posts.append((endpoint, payload))
         return {"status": "success", "results": [{"orderid": "1", "status": "success"}]}
@@ -119,7 +119,9 @@ def _run(env: _Env, *, widget: dict | None, orders: list[dict] | None, widget_id
         patch("trade_integrations.autonomous_agents.shadow_strategy.record_shadow_alignment"),
         patch("trade_integrations.monitor.execution_ledger.reconcile_underlying"),
     ):
-        request = ExecuteBasketRequest(widget_id=widget_id, orders=orders or [])
+        request = ExecuteBasketRequest(
+            widget_id=widget_id, orders=orders or [], confirmed_mode=confirmed or ("paper" if env.analyze else "live")
+        )
         return execute_basket(request, _auth=None)
 
 
@@ -294,3 +296,25 @@ def test_unreadable_or_non_positive_quantity_is_refused(env, quantity):
 @pytest.mark.unit
 def test_one_bad_leg_in_a_basket_refuses_the_whole_basket(env):
     _refused(env, 400, orders=[ORDER, {**ORDER, "symbol": "", "quantity": 75}])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("confirmed, analyze", [("paper", False), ("live", True), ("paper", None), ("live", None)])
+def test_a_basket_never_goes_out_in_another_mode_than_confirmed(env, monkeypatch, confirmed, analyze):
+    """The mode changed (or cannot be read) between the confirm dialog and the send: nothing is sent."""
+    monkeypatch.setenv("OPENALGO_PAPER_MODE", "false")
+    env.analyze = analyze
+    with pytest.raises(HTTPException) as exc:
+        _run(env, widget=_widget(), orders=[ORDER], confirmed=confirmed)
+    assert exc.value.status_code == (503 if analyze is None else 409), exc.value.detail
+    assert _basket_posts(env) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("analyze", [True, False])
+def test_only_a_paper_basket_asks_openalgo_to_refuse_live(env, monkeypatch, analyze):
+    """OpenAlgo re-checks on the branch that routes the order, so a toggle after our check stays paper-only."""
+    monkeypatch.setenv("OPENALGO_PAPER_MODE", "false")
+    env.analyze = analyze
+    _run(env, widget=_widget(), orders=[ORDER])
+    assert _basket_posts(env)[0][1].get("require_analyze", False) is analyze

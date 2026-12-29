@@ -3,6 +3,7 @@ import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { MiniPayoffChart } from "@/components/charts/MiniPayoffChart";
 import { PnlForecastBandChart } from "@/components/board/PnlForecastBandChart";
 import { AdvisoryCandidateDetailModal } from "@/components/board/AdvisoryCandidateDetailModal";
@@ -178,11 +179,21 @@ export function AdvisoryBoard() {
     }
   }, []);
 
+  const { mode: execMode } = useExecutionMode(pending);
+
   const handleConfirm = useCallback(async () => {
     if (!pending) return;
+    if (!execMode) {
+      toast.error(orderModeNotice(null));
+      return;
+    }
     setExecuting(true);
     try {
-      const result = await api.executeTradeBasket({ widget_id: pending.widgetId, orders: pending.orders });
+      const result = await api.executeTradeBasket({
+        widget_id: pending.widgetId,
+        orders: pending.orders,
+        confirmed_mode: execMode.mode === "paper" ? "paper" : "live",
+      });
       const mode = result.execution_mode === "paper" ? " (paper)" : "";
       toast.success((result.message || "Basket order submitted") + mode);
     } catch (err) {
@@ -198,7 +209,7 @@ export function AdvisoryBoard() {
       setExecuting(false);
       setPending(null);
     }
-  }, [pending]);
+  }, [execMode, pending]);
 
   const tickers = Object.keys(data);
 
@@ -287,7 +298,7 @@ export function AdvisoryBoard() {
         title="Place order"
         description={
           pending
-            ? `Place ${pending.orders.length} leg(s) for ${pending.ticker} — ${pending.candidate.name}. This submits a real order.`
+            ? `Place ${pending.orders.length} leg(s) for ${pending.ticker} — ${pending.candidate.name}. ${orderModeNotice(execMode)}`
             : undefined
         }
         confirmLabel={executing ? "Submitting…" : "Approve & execute"}

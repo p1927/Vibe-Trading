@@ -37,6 +37,7 @@ def _paper_mode_config(monkeypatch: pytest.MonkeyPatch):
 
 def _run(widget: dict, *, strategy: str = "bear_put_spread"):
     request = ExecuteBasketRequest(
+        confirmed_mode="paper",
         widget_id="tp_NIFTY_abc123def456",
         orders=[{"symbol": "NIFTY", "action": "BUY", "quantity": 50}],
         strategy=strategy,
@@ -96,6 +97,7 @@ def test_skips_risk_profile_when_widget_has_no_max_loss():
 @pytest.mark.unit
 def test_riskprofile_write_failure_does_not_fail_execution():
     request = ExecuteBasketRequest(
+        confirmed_mode="paper",
         widget_id="tp_NIFTY_abc123def456",
         orders=[{"symbol": "NIFTY", "action": "BUY", "quantity": 50}],
         strategy="bear_put_spread",
