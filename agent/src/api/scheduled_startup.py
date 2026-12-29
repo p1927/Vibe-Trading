@@ -21,17 +21,11 @@ logger = logging.getLogger(__name__)
 
 
 def register_persisted_autonomous_agent_jobs() -> None:
-    """Re-register scheduler jobs for running autonomous agents after API restart.
+    """Re-register scheduler jobs for autonomous agents after API restart.
 
-    Checked 2026-09-07 as a possible third instance of the boot-recovery-neutered bug
-    (`status == "running"` filtered out every agent just force-paused by
-    `pause_running_agents_on_boot()` earlier in the same boot sequence) — it is not:
-    `register_agent_jobs` itself refuses to register anything for a `paused`/`stopped`
-    agent (`autonomous_agent_jobs.py`'s own `if status in {"paused", "stopped"}: return`),
-    so the outer filter here is redundant with, not a workaround defeating, that inner
-    guard. The real re-registration for a restart-paused agent happens correctly on
-    resume, once `status` is back to `running`. See
-    .claude/backlog/items/2026-09-07-boot-recovery-neutered.md.
+    `register_agent_jobs` decides what each gets: every job for a running agent; for a paused or stopped one only the
+    watch tick, and only while it holds a position (Trade D599). The full set of a restart-paused agent comes back on
+    resume. Infra-paused agents keep their persisted heal job.
     """
     try:
         from src.trade.hub_bridge import ensure_trade_stack_path
@@ -41,7 +35,8 @@ def register_persisted_autonomous_agent_jobs() -> None:
         from src.scheduled_research.autonomous_agent_jobs import register_agent_jobs
 
         for agent in list_agents():
-            if str(agent.get("status")) == "running":
+            # paused and stopped too: register_agent_jobs keeps only the watch tick of one holding a position
+            if str(agent.get("status")) in {"running", "paused", "stopped"} and agent.get("pause_reason") != "infra":
                 register_agent_jobs(agent)
     except Exception:
         logger.exception("failed to register persisted autonomous agent jobs")
