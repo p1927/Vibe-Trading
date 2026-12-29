@@ -189,6 +189,25 @@ def test_sweep_names_failed_buckets_in_last_error(monkeypatch):
 
 
 @pytest.mark.unit
+def test_a_truncated_sweep_names_the_buckets_it_never_reached(monkeypatch):
+    """A run that ran out of budget is not a clean one: the job record says which buckets are still behind."""
+    message = "sweep budget of 1200s exhausted before this bucket was reached; this run is TRUNCATED, not clean"
+    _autospec_stock_history(
+        monkeypatch,
+        summary=dict(
+            had_errors=False, ok_count=1, failed_count=0, skipped_count=2,
+            results=[
+                {"bucket": "news", "status": "ok", "handler_type": "inline", "duration_ms": 10},
+                {"bucket": "equity_ohlcv", "status": "skipped", "handler_type": "noop", "message": message},
+                {"bucket": "stream_x", "status": "skipped", "handler_type": "inline", "message": "no backfill"},
+            ],
+        ),
+    )
+
+    assert index_jobs.run_stock_history_coverage_sweep_job({})["truncated"] == ["equity_ohlcv"]
+
+
+@pytest.mark.unit
 def test_volume_snapshot_skips_outside_nse_session(monkeypatch):
     monkeypatch.setattr("nautilus_openalgo_bridge.market_hours.is_real_nse_market_open", lambda **k: False)
     result = index_jobs.run_constituent_volume_snapshot_job({})

@@ -839,6 +839,10 @@ def run_stock_history_coverage_sweep_job(config: dict[str, Any] | None = None) -
             "skipped_count": summary["skipped_count"],
             "had_errors": summary["had_errors"],
             "results": failed,
+            # Buckets the budget never reached: still behind, though not an error (no auto-pause).
+            "truncated": [
+                r["bucket"] for r in summary.get("results", []) if "TRUNCATED" in (r.get("message") or "")
+            ],
             # Every bucket that ran (a budget-truncated or cancelled one is a "noop" with no time).
             "durations": {
                 r["bucket"]: round(r.get("duration_ms", 0) / 1000, 1)
