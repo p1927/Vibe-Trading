@@ -124,13 +124,18 @@ function StrategyLab() {
     market: "us" as MarketId,
     source: "stock_simulator" as IndiaOptionsSource,
     underlying: "NIFTY",
+    /** Ticker whose chain supplied `params.multiplier`; null when it is not a chain's lot. */
+    lotTicker: null as string | null,
   });
   const { params, legs, activePresetId, result, resultRequest, updatedAt, market, source, underlying } = draft;
   const label = draft.label ?? t("options.comparison.current");
   const alternatives = draft.alternatives ?? [];
   const setParams = (params: OptionsLabParams) => setDraft((d) => ({ ...d, params }));
   const setSource = (source: IndiaOptionsSource) => setDraft((d) => ({ ...d, source }));
-  const setUnderlying = (underlying: string) => setDraft((d) => ({ ...d, underlying }));
+  // Another ticker's lot never carries over: 1 (per unit) until this one's chain says its lot.
+  const dropLot = <D extends { params: OptionsLabParams; lotTicker: string | null }>(d: D): D =>
+    d.lotTicker ? { ...d, lotTicker: null, params: { ...d.params, multiplier: 1 } } : d;
+  const setUnderlying = (underlying: string) => setDraft((d) => ({ ...dropLot(d), underlying }));
   const [retry, setRetry] = useState(0);
   const [timeOpen, setTimeOpen] = useState(false);
   const [chainOpen, setChainOpen] = useState(false);
@@ -197,17 +202,18 @@ function StrategyLab() {
   // Snap entry_spot/strikes and the multiplier to a market-appropriate scale on switch; the chain's
   // onChainMeta then refines both to the real spot and lot size.
   const setMarket = (market: MarketId) => {
-    setDraft((d) => ({ ...d, market, params: { ...d.params, multiplier: DEFAULT_PARAMS.multiplier } }));
+    setDraft((d) => ({ ...d, market, lotTicker: null, params: { ...d.params, multiplier: DEFAULT_PARAMS.multiplier } }));
     applySpot(MARKETS[market].defaultSpotGuess);
   };
 
   // US/Yahoo carries neither field, and not every India source carries lot_size.
   const handleChainMeta = useCallback(
-    (meta: { spot?: number; lotSize?: number }) => {
-      if (meta.spot !== undefined) applySpot(meta.spot);
-      if (meta.lotSize !== undefined) {
-        setDraft((d) => ({ ...d, params: { ...d.params, multiplier: meta.lotSize as number } }));
-      }
+    ({ ticker, spot, lotSize }: { ticker: string; spot?: number; lotSize?: number }) => {
+      if (spot !== undefined) applySpot(spot);
+      setDraft((d) => {
+        if (lotSize !== undefined) return { ...d, lotTicker: ticker, params: { ...d.params, multiplier: lotSize } };
+        return d.lotTicker === ticker ? d : dropLot(d);
+      });
     },
     [applySpot, setDraft],
   );
