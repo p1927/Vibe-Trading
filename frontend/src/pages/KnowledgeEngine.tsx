@@ -78,7 +78,9 @@ function WikiTab() {
       setError(null);
       setResults(res.results);
     } catch (e) {
-      if (isCurrent()) setError(e instanceof ApiError ? e.message : t("knowledgeEngine.requestFailed"));
+      if (!isCurrent()) return;
+      setResults(null); // the previous query's results are not this query's answer
+      setError(e instanceof ApiError ? e.message : t("knowledgeEngine.requestFailed"));
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -229,7 +231,9 @@ function StrategiesTab() {
       setError(null);
       setResults(res.results);
     } catch (e) {
-      if (isCurrent()) setError(e instanceof ApiError ? e.message : t("knowledgeEngine.requestFailed"));
+      if (!isCurrent()) return;
+      setResults(null); // the previous query's results are not this query's answer
+      setError(e instanceof ApiError ? e.message : t("knowledgeEngine.requestFailed"));
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -318,7 +322,9 @@ function NewsDerivedTab() {
       setError(null);
       setResults(res.results);
     } catch (e) {
-      if (isCurrent()) setError(e instanceof ApiError ? e.message : t("knowledgeEngine.requestFailed"));
+      if (!isCurrent()) return;
+      setResults(null); // the previous query's results are not this query's answer
+      setError(e instanceof ApiError ? e.message : t("knowledgeEngine.requestFailed"));
     } finally {
       if (isCurrent()) setLoading(false);
     }

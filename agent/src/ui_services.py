@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from itertools import islice
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from src.tools.redaction import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -550,7 +551,7 @@ def reconstruct_price_series(run_dir: Path) -> List[Dict[str, Any]]:
         )
         data_map = fetch_data_map(fetch_config, roots=FileRoots.from_config(get_env_config().api)).data_map
     except Exception as exc:
-        print(f"[WARN] reconstruct_price_series: DataLoader failed ({exc})")
+        print(f"[WARN] reconstruct_price_series: DataLoader failed ({redact_text(exc)})")
         return []
 
     if not data_map:

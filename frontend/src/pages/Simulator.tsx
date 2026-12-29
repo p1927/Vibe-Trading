@@ -190,6 +190,8 @@ export function Simulator() {
   const [replayStatusError, setReplayStatusError] = useState<string | null>(null);
   const [calendarDays, setCalendarDays] = useState<ReplayCalendarDay[]>([]);
   const [calendarError, setCalendarError] = useState<string | null>(null);
+  // Only an answer from a configured calendar may say "no replay data"; no answer yet is not an empty disk.
+  const [calendarLoaded, setCalendarLoaded] = useState(false);
   // Distinct from calendarError: the token simply isn't set up yet, not a
   // fetch failure — no "Retry" button, since retrying can't fix a missing
   // env var.
@@ -272,6 +274,7 @@ export function Simulator() {
       .getReplayCalendar()
       .then((res) => {
         setCalendarDays(res.days || []);
+        setCalendarLoaded(res.configured !== false);
         if (res.configured === false) {
           setReplayNotConfigured(
             res.message || "Replay isn't configured on this OpenAlgo instance yet.",
@@ -651,7 +654,9 @@ export function Simulator() {
               Market is closed right now.
               {calendarDays[0]
                 ? ` Replay the most recent recorded session (${calendarDays[0].date}) to see it moving.`
-                : " Record a full session (below) to enable replay."}
+                : calendarLoaded
+                  ? " Record a full session (below) to enable replay."
+                  : ""}
             </span>
             {calendarDays[0] ? (
               <button
@@ -901,14 +906,18 @@ export function Simulator() {
               </div>
             ) : null}
 
-            <SimulatorReplayCalendar
-              days={calendarDays}
-              range={replayRange}
-              armedRange={armedRange}
-              onRangeSelect={(range) => setReplayRange(range)}
-              onDaySelect={setSelectedReplayDay}
-              selectedDate={selectedReplayDay?.date ?? null}
-            />
+            {calendarLoaded ? (
+              <SimulatorReplayCalendar
+                days={calendarDays}
+                range={replayRange}
+                armedRange={armedRange}
+                onRangeSelect={(range) => setReplayRange(range)}
+                onDaySelect={setSelectedReplayDay}
+                selectedDate={selectedReplayDay?.date ?? null}
+              />
+            ) : calendarError || replayNotConfigured ? null : (
+              <p className="text-sm text-muted-foreground">Loading the recording calendar…</p>
+            )}
 
             <SimulatorReplayClock
               armedRange={armedRange}

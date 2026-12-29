@@ -1597,7 +1597,7 @@ export function Hub() {
         </StatCard>
 
         <StatCard title={t("hub.cardFactorCoverage")}>
-          {factorCoverage ? (
+          {factorCoverage && factorCoverage.trading_days !== 0 ? ( // 0 days = no history was read, not 0% coverage
             <div className="space-y-1 text-sm">
               <p>
                 <span className="text-muted-foreground">{t("hub.gateMin")}</span>{" "}

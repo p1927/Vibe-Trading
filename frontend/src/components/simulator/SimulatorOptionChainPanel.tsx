@@ -389,7 +389,7 @@ export function SimulatorOptionChainPanel({
               No strikes returned for this underlying.
             </p>
           )}
-          {strikes.length === 0 && !error && (
+          {strikes.length === 0 && loading && !error && (
             <p className="px-4 py-6 text-center text-xs text-muted-foreground">Loading…</p>
           )}
           {strikes.length > 0 && (
