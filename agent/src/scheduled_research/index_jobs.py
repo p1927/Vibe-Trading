@@ -1015,7 +1015,7 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
     every other daily accumulator in this file.
 
     Persists one day's raw futures rows via
-    ``futures_positioning_store.persist_futures_day`` (never re-fetches or
+    ``futures_positioning_store.refresh_futures_history`` (never re-fetches or
     re-implements that logic here). Uses IST "today" as the default trading
     day, same convention ``run_max_pain_bhavcopy_job`` already uses, since
     NSE's F&O bhavcopy is published against IST trading days.
@@ -1033,14 +1033,14 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
     """
     _ensure_trade_integrations_on_path()
     from trade_integrations.dataflows.index_research.futures_positioning_store import (
-        persist_futures_day,
+        refresh_futures_history,
     )
 
     cfg = config or {}
     trading_day = cfg.get("trading_day") or (
         datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
     )
-    summary = persist_futures_day(trading_day)
+    summary = refresh_futures_history(trading_day)  # refetches recent missed sessions too
 
     # Warm the positioning view's per-day report cache (strike ladder, participant OI/volume), so its
     # first page load does not fetch ~40 NSE files. Only days not yet cached are fetched.
