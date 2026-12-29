@@ -86,7 +86,13 @@ def run_nse_macro_refresh_job(config: dict[str, Any] | None = None) -> dict[str,
     from trade_integrations.nse_browser.repository import ingest_repository_to_hub, sync_light_repo_seed_layers
 
     cfg = config or {}
-    counts = sync_light_repo_seed_layers(allow_live_fetch=bool(cfg.get("allow_live_fetch", True)))
+    from tradingagents.dataflows.errors import VendorUnavailableError
+
+    seed_error = ""
+    try:
+        counts = sync_light_repo_seed_layers(allow_live_fetch=bool(cfg.get("allow_live_fetch", True)))
+    except VendorUnavailableError as exc:  # one flow vendor down must not stop the repo -> hub mirror
+        counts, seed_error = {}, str(exc)
     repo_counts = ingest_repository_to_hub(skip_repo_sync=True, allow_live_fetch=False)
     # The scheduler fails a run only on `had_errors` / `status == "error"`: a mirror that ingested no row must say so, or it ends
     # `completed`. An unchanged-fingerprint skip (`hub_mirror_skipped`) is the mirror already being current, not an outage.
@@ -94,6 +100,8 @@ def run_nse_macro_refresh_job(config: dict[str, Any] | None = None) -> dict[str,
     summary: dict[str, Any] = {"status": "ok", "seed_layers": counts, "repository": repo_counts}
     if ingested <= 0 and not repo_counts.get("hub_mirror_skipped"):
         summary.update(status="no_data", had_errors=True, error="nse macro refresh ingested 0 repository rows")
+    if seed_error:
+        summary.update(status="error", had_errors=True, error=f"flow source unavailable: {seed_error}")
     logger.info("nse macro refresh: %s", summary)
     return summary
 
