@@ -11,7 +11,9 @@ vi.mock("@/components/charts/IndexEventsForecastChart", () => ({
   ),
 }));
 vi.mock("@/components/charts/PriorDayPriceStrip", () => ({ PriorDayPriceStrip: () => null }));
-vi.mock("@/components/prediction/NewsImpactPanel", () => ({ NewsImpactPanel: () => null }));
+vi.mock("@/components/prediction/NewsImpactPanel", () => ({
+  NewsImpactPanel: (p: { dataWarnings?: string[] }) => <div data-testid="news-panel">{p.dataWarnings?.join("|")}</div>,
+}));
 vi.mock("@/components/news/EventsCalendar", () => ({ EventsCalendar: () => null }));
 
 // useSSE is the transport; the page's own logic (per-leg errors, placeholders) is what is tested.
@@ -144,6 +146,16 @@ describe("CommandCenter page", () => {
     expect(screen.getAllByText("NIFTYOLD").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "a2" } });
     await waitFor(() => expect(screen.queryByText("NIFTYOLD")).toBeNull());
+  });
+
+  it("hands the artifact's data warnings to the news factor ranking", async () => {
+    await renderForAlpha();
+    act(() =>
+      sse.handlers.prediction({
+        artifact: { as_of: "2026-10-13", prediction: {}, upcoming_events: [], data_warnings: ["News feed missing: b"] },
+      }),
+    );
+    expect(screen.getByTestId("news-panel")).toHaveTextContent("News feed missing: b");
   });
 
   it("shows when the forecast on screen was made", async () => {

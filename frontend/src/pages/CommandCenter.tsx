@@ -695,7 +695,11 @@ export function CommandCenter() {
           />
         </div>
         <div className="rounded-xl border border-border/60 bg-card p-2 shadow-sm">
-          <NewsImpactPanel horizonDays={EVENTS_HORIZON_DAYS} externalReport={news} />
+          <NewsImpactPanel
+            horizonDays={EVENTS_HORIZON_DAYS}
+            externalReport={news}
+            dataWarnings={prediction?.data_warnings}
+          />
         </div>
         <LedgerMissesSummary />
       </div>
