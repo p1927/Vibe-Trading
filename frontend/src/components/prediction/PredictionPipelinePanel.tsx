@@ -27,7 +27,7 @@ const PIPELINE_STAGE_ORDER = [
   "volume_interest",
   "macro",
   "panel_parity",
-  "alpha_zoo",
+  "alpha_zoo", "news",
   "spot",
   "regime",
   "scenarios",
