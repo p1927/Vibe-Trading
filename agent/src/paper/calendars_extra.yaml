@@ -38,8 +38,9 @@ markets:
     close_cutoff_minutes: 10
     template: ["09:30", "16:00"]
   in:
-    # BSE calendar; NSE observes the same holidays. Dates past exchange_calendars'
-    # coverage are tentative and the probe bar decides whether the market traded.
+    # BSE calendar; NSE observes the same holidays. Trade's NSE holiday file adds
+    # closures and confirms years past exchange_calendars' coverage; beyond both,
+    # sessions are tentative and the probe bar decides whether the market traded.
     exchange: XBOM
     timezone: Asia/Kolkata
     probe: NIFTYBEES.NS
