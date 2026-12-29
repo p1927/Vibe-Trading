@@ -197,6 +197,7 @@ export function filterIssuePredictions(
 ): ExternalPredictionRecord[] {
   return (predictions ?? []).filter((p) => {
     if (p.fetch_status === "ok" && p.target?.mid != null) return false;
+    if (p.provenance?.never_fetched) return false; // no refresh has reached it: not an issue
     return p.fetch_status === "error" || p.fetch_status === "not_found";
   });
 }

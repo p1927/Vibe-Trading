@@ -156,3 +156,10 @@ describe("computeStreetSummary (D398: only a server-confirmed dated target count
     expect(fmtLevel(null)).toBe("—");
   });
 });
+
+describe("a source never fetched", () => {
+  it("is not listed as a source with issues", () => {
+    const record = { source_id: "s", fetch_status: "not_found", provenance: { never_fetched: true } };
+    expect(filterIssuePredictions([record as ExternalPredictionRecord])).toEqual([]);
+  });
+});

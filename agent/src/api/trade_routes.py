@@ -1024,6 +1024,8 @@ def _external_prediction_source_health(snapshot: Any) -> list[dict[str, Any]]:
             fetch_status, "unknown"
         )
         provenance = dict(getattr(record, "provenance", None) or {})
+        if provenance.get("never_fetched"):
+            status = "unknown"  # no refresh has reached this source: not an error
         last_attempt = provenance.get("last_refresh_attempt") or {}
         rows.append(
             {

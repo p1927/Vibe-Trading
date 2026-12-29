@@ -3693,6 +3693,8 @@ export interface ExternalPredictionTarget {
 }
 
 export interface ExternalPredictionProvenance {
+  /** Placeholder of a source no refresh has reached yet. */
+  never_fetched?: boolean;
   url?: string;
   title?: string;
   snippet?: string;

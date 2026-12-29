@@ -57,6 +57,26 @@ describe("AdvisoryBoard live candidates", () => {
     expect(exec.mock.calls[0][0]).toMatchObject({ confirmed_mode: "live" });
     finish({ message: "ok", execution_mode: "paper" });
   });
+  it("an earlier Approve whose prepare answers last never replaces the later one", async () => {
+    const two = ({ NIFTY: { confidence: { direction: "up", confidence: 0.6, is_stale: false },
+      candidates: [candidate("First Spread"), candidate("Second Spread")] } }) as never;
+    vi.spyOn(api, "getAdvisoryCandidates").mockResolvedValue(two);
+    const replies: Array<(v: unknown) => void> = [];
+    vi.spyOn(api, "prepareAdvisoryWidget").mockImplementation((() => new Promise((resolve) => { replies.push(resolve); })) as never);
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue({ mode: "paper", analyze_mode: true, paper_env: false, live_allowed: false });
+    const exec = vi.spyOn(api, "executeTradeBasket").mockResolvedValue({ message: "ok", execution_mode: "paper" } as never);
+    renderBoard();
+    const [first, second] = await screen.findAllByRole("button", { name: "Approve" });
+    await userEvent.click(first);
+    await userEvent.click(second);
+    await act(async () => {
+      replies[1]({ widget_id: "second", orders: [{ symbol: "NIFTY" }] });
+      replies[0]({ widget_id: "first", orders: [{ symbol: "NIFTY" }] });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Approve & execute" }));
+    expect(exec.mock.calls[0][0]).toMatchObject({ widget_id: "second" });
+  });
+
   it("an exit plan without a profit fraction shows the target day, not a measured 0% profit (D410)", async () => {
     const withPlan = (exit_plan: Record<string, unknown>) =>
       ({ NIFTY: { confidence: { direction: "up", confidence: 0.6, is_stale: false }, candidates: [{ ...candidate("Plan Spread"), exit_plan }] } }) as never;
