@@ -23,6 +23,7 @@ import os
 
 from typing import Any
 
+from src.tools.redaction import redact_payload
 from src.scheduled_research.models import ScheduledResearchJob
 
 #: The kind a recovered (never-completed) run is recorded under. See the module docstring.
@@ -138,7 +139,7 @@ def store_result_summary(job: ScheduledResearchJob) -> None:
     """The one place a handler's ``_last_result_summary`` scratch key becomes ``last_result_summary``."""
     raw = job.config.pop(LAST_RESULT_CONFIG_KEY, None)
     if isinstance(raw, dict):
-        job.last_result_summary = cap_result_summary(raw)
+        job.last_result_summary = cap_result_summary(redact_payload(raw))  # persisted and served
 
 
 def record_interrupted_run(job: ScheduledResearchJob, reason: str, *, restart_artifact: bool = False) -> None:

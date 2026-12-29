@@ -8519,6 +8519,8 @@ export interface AutonomousAgentInstance {
   alert_rules?: Record<string, unknown>;
   thesis?: AutonomousAgentThesis;
   last_watch_at?: string | null;
+  // Host-clock stamp of the same watch: in a replay `last_watch_at` is a sim instant.
+  last_watch_wall_at?: string | null;
   last_full_reasoning_at?: string | null;
   last_revision_at?: string | null;
   last_decision?: Record<string, unknown> | null;

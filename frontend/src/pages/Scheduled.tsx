@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { formatNumber } from "@/lib/formatters";
 import { StatusPill } from "@/components/StatusPill";
 import { SchedulerOps } from "@/components/scheduler/SchedulerOps";
-import { RunNotes, runStatus } from "@/components/scheduler/runDisplay";
+import { briefLabel, readBrief, reviewInstruction, RunNotes, runStatus } from "@/components/scheduler/runDisplay";
 import { api, request, ApiError, type ChannelAdapterStatus, type ProjectSummary, type ScheduledRun } from "@/lib/api";
 import {
   describeCadence,
@@ -69,18 +69,6 @@ function displayZone(run: ScheduledRun): string {
   return run.timezone ?? "UTC";
 }
 
-const reviewInstruction = "When citing a saved financial revision, use facts:note_ID_rN.";
-
-function readBrief(prompt: string) {
-  const text = prompt.trim();
-  if (/^watch:note_[a-f0-9]{12}_r[1-9]\d*$/.test(text)) return { binding: text, question: "" };
-  const binding = text.match(/^review:note_[a-f0-9]{12}_r[1-9]\d*(?=\s|$)/)?.[0];
-  if (!binding) return { binding: "", question: prompt };
-  const body = text.slice(binding.length);
-  const suffix = "\n" + reviewInstruction;
-  return { binding, question: (body.endsWith(suffix) ? body.slice(0, -suffix.length) : body).trim() };
-}
-
 export function Scheduled() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
@@ -133,11 +121,7 @@ export function Scheduled() {
         : "",
   );
   const watchPin = pin.startsWith("watch:");
-  function visiblePrompt(value: string) {
-    const { binding, question } = readBrief(value);
-    if (binding.startsWith("watch:")) return t("casebook.watchSetup");
-    return question || t("casebook.review");
-  }
+  const visiblePrompt = (value: string) => briefLabel(t, value);
   const composer = useRef<HTMLFormElement>(null);
 
   const [mode, setMode] = useState<ComposerMode>("time");

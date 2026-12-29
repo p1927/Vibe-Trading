@@ -828,4 +828,26 @@ describe("Runtime page", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps a refused profile switch on screen across the next poll", async () => {
+    vi.useFakeTimers();
+    try {
+      const connectors = makeConnectors();
+      connectors.profiles[0].selected = false;
+      apiMock.getTradingConnectors.mockResolvedValue(connectors);
+      apiMock.getLiveStatus.mockResolvedValue(makeStatus());
+      apiMock.selectTradingConnector.mockReset().mockRejectedValue(new Error("refused"));
+      render(<Runtime />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Use profile" }));
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(screen.getByText(/refused/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
