@@ -217,3 +217,20 @@ class TestBuildResultDict:
         )
         assert r["degraded"] is True
         assert r["reason"] == "degraded for a reason"
+
+
+def test_a_failed_steps_message_is_the_error_detail():
+    from src.scheduled_research.run_outcome import run_error_detail
+
+    summary = {"status": "error", "steps": {
+        "calibration": {"status": "error", "message": "no history"},
+        "export": {"status": "ok", "message": "wrote 3 rows"},
+    }}
+    assert run_error_detail(summary) == "steps.calibration: no history"
+
+
+def test_a_truncated_failed_step_keeps_its_message():
+    from src.scheduled_research.run_outcome import cap_result_summary, run_error_detail
+
+    summary = {"status": "error", "step": {"status": "error", "message": "no history", "rows": ["x" * 400] * 200}}
+    assert "step: no history" in run_error_detail(cap_result_summary(summary, max_bytes=600))
