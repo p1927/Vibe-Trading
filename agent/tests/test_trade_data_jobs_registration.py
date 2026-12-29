@@ -29,6 +29,7 @@ def _set_env(monkeypatch, *, trade_data: str, calibration: str, unified: str) ->
     monkeypatch.setenv(TRADE_DATA_ENABLE_SCHEDULER_ENV, trade_data)
     monkeypatch.setenv(HUB_CALIBRATION_ENABLE_SCHEDULER_ENV, calibration)
     monkeypatch.setenv(HUB_CALIBRATION_UNIFIED_ENV, unified)
+    monkeypatch.setenv("STACK_PROFILE", "release")
     reset_env_config()
 
 
@@ -138,3 +139,13 @@ def test_index_registration_keeps_a_same_id_job_of_another_type(monkeypatch, tmp
     _set_env(monkeypatch, trade_data="1", calibration="1", unified="1")
     index_jobs.register_default_index_jobs(store)
     assert "nifty-index-calibration" in _ids(store)
+
+
+def test_off_release_the_per_tier_fills_export_is_not_subsumed(monkeypatch, tmp_path):
+    """The unified morning job dispatches on release only; dev's sandbox fills still need their own job."""
+    _set_env(monkeypatch, trade_data="1", calibration="1", unified="1")
+    monkeypatch.setenv("STACK_PROFILE", "dev")
+    store = ScheduledResearchJobStore(tmp_path / "jobs.json")
+    register_default_trade_data_jobs(store)
+    assert store.get("hub-trade-fills-export") is not None
+    assert store.get("hub-research-history-archive") is None
