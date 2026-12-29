@@ -3962,6 +3962,8 @@ export interface TradeExecutionMode {
   paper_env: boolean;
   live_allowed?: boolean;
   switch_url?: string;
+  /** A live strategy-module run is open and sends real orders. null = unreadable. */
+  live_strategy?: boolean | null;
 }
 
 export interface PlanPrediction {

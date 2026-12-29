@@ -46,7 +46,7 @@ import {
 import { useLivePlanContext } from "@/hooks/useLivePlanContext";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { useConfirm } from "@/components/common/useConfirm";
-import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
+import { liveStrategyWarning, orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { safeHttpUrl } from "@/lib/safeUrl";
 
 const PayoffChart = lazy(() =>
@@ -718,6 +718,11 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             {!isPaper && (
               <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-rose-700 dark:text-rose-400">
                 Live
+              </span>
+            )}
+            {liveStrategyWarning(execMode) && (
+              <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-rose-700 dark:text-rose-400">
+                {liveStrategyWarning(execMode)}
               </span>
             )}
             {displayRec.tier && (

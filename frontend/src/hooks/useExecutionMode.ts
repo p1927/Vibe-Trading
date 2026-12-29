@@ -35,10 +35,19 @@ export function useExecutionMode(rereadKey?: unknown) {
   return { mode, error };
 }
 
+/** Strategy-module live runs ignore the Analyze toggle, so "Paper" alone can mislead. */
+export function liveStrategyWarning(mode: TradeExecutionMode | null): string | null {
+  if (mode?.live_strategy === true) return "A strategy is live";
+  return mode?.live_strategy === null ? "Strategy status unknown" : null;
+}
+
 /** What the confirm dialog says about where the order goes. */
 export function orderModeNotice(mode: TradeExecutionMode | null): string {
   if (!mode) return "Order mode unknown: nothing can be placed until it loads.";
-  return mode.mode === "paper"
-    ? "Paper order: OpenAlgo sandbox, no broker."
-    : "LIVE order: this reaches your broker with real money.";
+  const notice =
+    mode.mode === "paper"
+      ? "Paper order: OpenAlgo sandbox, no broker."
+      : "LIVE order: this reaches your broker with real money.";
+  const warning = liveStrategyWarning(mode);
+  return warning ? `${notice} ${warning}.` : notice;
 }
