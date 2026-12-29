@@ -29,7 +29,7 @@ const day = (extra: Partial<NiftyIntradayData> = {}): NiftyIntradayData => ({
   replay: false,
   as_of: "2026-12-29T10:59:30+05:30",
   expiry: "2026-12-29",
-  strike_range: { each: 10, low: 24500, high: 25500 },
+  strike_range: { each: 10, low: 24500, high: 25500, partial: 0 },
   series: [point("10:58"), point("10:59", { put_wall: 24950, pcr: 0.9 })],
   ladder: [],
   grid: null,
@@ -78,6 +78,11 @@ describe("Today", () => {
     expect(screen.getByText("24,950")).toBeInTheDocument();
     expect(screen.getByText("+50 since 10:58")).toBeInTheDocument();
     expect(screen.getByText("+0.10 since 10:58")).toBeInTheDocument();
+  });
+
+  it("says how many readings have no levels and why", () => {
+    render(<Today data={day({ strike_range: { each: 10, low: 24500, high: 25500, partial: 2 } })} close={null} />);
+    expect(screen.getByText(/2 of \d+ readings do not hold every strike in that range/)).toBeInTheDocument();
   });
 
   it("falls back to the last close when nothing was recorded", () => {
