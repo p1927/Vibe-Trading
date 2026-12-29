@@ -199,7 +199,7 @@ def _assert_basket_passes_risk_gate(
         raise HTTPException(status_code=503, detail="Margin unavailable: the order cannot be sized against the risk limits")
     try:
         return assert_manual_order_permitted(
-            orders, margin_inr=float(margin), widget_id=widget_id, lot_size_lookup=client.lot_size, agent=agent
+            orders, margin_inr=float(margin), widget_id=widget_id, lot_size_lookup=client.lot_size, freeze_qty_lookup=client.freeze_qty, agent=agent
         )
     except MandateViolation as exc:
         raise HTTPException(status_code=403, detail=f"Order refused by the risk gate ({exc.code}): {exc}") from exc
