@@ -125,6 +125,9 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
     ? (Date.now() - new Date(artifact.constituents_as_of).getTime()) / (24 * 60 * 60 * 1000)
     : null;
   const constituentsStale = constituentsAgeDays != null && constituentsAgeDays > 3;
+  // 3 calendar days, as for constituents: a Friday run is still current on Monday.
+  const forecastAgeDays = artifact.as_of ? (Date.now() - new Date(artifact.as_of).getTime()) / (24 * 60 * 60 * 1000) : null;
+  const forecastStale = forecastAgeDays != null && forecastAgeDays > 3;
 
   return (
     <div className="space-y-2">
@@ -155,6 +158,11 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       {artifact.as_of ? (
         <p className="text-[10px] text-muted-foreground">
           Pipeline snapshot {formatIst(artifact.as_of)}
+          {forecastStale ? (
+            <span className="font-semibold text-amber-700 dark:text-amber-400" data-testid="stale-forecast">
+              {` (${Math.floor(forecastAgeDays!)}d old: its spot and target are not current, run analysis)`}
+            </span>
+          ) : null}
           {artifact.spot_source ? ` · spot source: ${artifact.spot_source}` : ""}
           {artifact.constituents_as_of ? (
             <span className={constituentsStale ? "text-amber-700 dark:text-amber-400" : undefined}>
