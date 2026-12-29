@@ -115,3 +115,18 @@ def test_simulation_agent_chat_turn_has_no_live_web_tool(monkeypatch, simulated)
     kept = ["load_skill", "mcp_openalgo_get_nse_browser_data", "mcp_openalgo_get_hub_news"]
     chat = profile.filter_registry_for_autonomous_agent(_registry(*web, *kept), _AGENT)
     assert list(chat._tools) == (kept if simulated else web + kept)
+
+
+@pytest.mark.parametrize("simulated", [True, False])
+def test_simulation_agent_has_no_local_tool_that_reads_today(monkeypatch, simulated) -> None:
+    store = pytest.importorskip("trade_integrations.autonomous_agents.store")
+    caps = pytest.importorskip("trade_integrations.autonomous_agents.intent_capabilities")
+    monkeypatch.setattr(store, "get_agent", lambda _id: {"id": _id, "simulation_agent": simulated})
+    today = ["get_stock_news", "sentiment", "get_market_data", "technical_indicators", "trading_quote", "backtest"]
+    kept = ["load_skill", "options_payoff", "mcp_openalgo_get_option_chain"]
+    chat = profile.filter_registry_for_autonomous_agent(_registry(*today, *kept), _AGENT)
+    assert list(chat._tools) == (kept if simulated else today + kept)
+    # an allow-listed name that no longer exists would hide the renamed tool from every simulation agent
+    from src.tools import _discover_subclasses
+
+    assert sorted(caps.SIM_LOCAL_TOOLS - {cls.name for cls in _discover_subclasses()}) == []
