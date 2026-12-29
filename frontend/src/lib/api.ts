@@ -1,5 +1,5 @@
 import { authHeaders, withAuthTicket } from "@/lib/apiAuth";
-import { resolveApiBase } from "@/lib/apiBase";
+import { apiLabel, resolveApiBase } from "@/lib/apiBase";
 import i18n from "@/i18n";
 import type {
   ExecutionAdvisorResponse,
@@ -425,7 +425,7 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
     const preview = text.slice(0, 80).replace(/\s+/g, " ");
     const looksLikeHtml = /^\s*</.test(text);
     const hint = looksLikeHtml
-      ? " Open the Trade UI or restart the API on port 8899."
+      ? ` Open the Trade UI or restart the API at ${apiLabel()}.`
       : "";
     throw new ApiError(
       `Expected JSON from ${path}, got ${contentType || "unknown content type"}: ${preview}${hint}`,
@@ -585,10 +585,7 @@ export async function streamExternalPredictionsJob(
       },
     );
   } catch (err) {
-    const hint =
-      BASE.includes(":8899") || !BASE
-        ? " Check the Vibe API is running on port 8899."
-        : " Check your network connection and API URL.";
+    const hint = ` Check the Vibe API is running at ${apiLabel()}.`;
     throw new ApiError(
       `Network error reaching refresh stream.${hint} ${err instanceof Error ? err.message : ""}`.trim(),
       0,
@@ -775,10 +772,7 @@ export async function streamIndexPredictionJob(
       },
     );
   } catch (err) {
-    const hint =
-      BASE.includes(":8899") || !BASE
-        ? " Check the Vibe API is running on port 8899."
-        : " Check your network connection and API URL.";
+    const hint = ` Check the Vibe API is running at ${apiLabel()}.`;
     throw new ApiError(
       `Network error reaching analysis stream.${hint} ${err instanceof Error ? err.message : ""}`.trim(),
       0,
