@@ -13,7 +13,7 @@ function criterionEvidenceCount(snapshot: GoalSnapshot, criterionId: string): nu
   return snapshot.evidence.filter((item) => item.criterion_id === criterionId).length;
 }
 
-function criterionCovered(snapshot: GoalSnapshot, criterion: GoalSnapshot["criteria"][number]): boolean {
+export function criterionCovered(snapshot: GoalSnapshot, criterion: GoalSnapshot["criteria"][number]): boolean {
   return isCriterionStatusMet(criterion.status) || criterionEvidenceCount(snapshot, criterion.criterion_id) > 0;
 }
 
