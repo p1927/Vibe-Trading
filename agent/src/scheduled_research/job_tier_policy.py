@@ -31,6 +31,8 @@ same boundary as OpenAlgo.
 from __future__ import annotations
 
 import os
+import threading
+import time
 
 from src.scheduled_research.factor_health_jobs import (
     JOB_TYPE_FACTOR_HEALTH,
@@ -291,17 +293,16 @@ def host_pressure_defer_reason(job_type: str, *, probe=None) -> str | None:
 #: then loses a week): they stay pending and are re-offered every tick until it answers.
 SIMULATOR_DEPENDENT_JOB_TYPES: frozenset[str] = frozenset({JOB_TYPE_INDEX_PREDICTION_POST_CLOSE})
 _SIMULATOR_PROBE_TTL_S = 15.0
+#: Oldest verdict still used while a refresh runs; over two executor ticks, so a tick-driven ask always finds one.
+_SIMULATOR_VERDICT_MAX_AGE_S = 150.0
 _simulator_probe_cache: tuple[float, bool] | None = None
+_simulator_probe_thread: threading.Thread | None = None
 
 
-def _simulator_reachable() -> bool:
-    """Cheap, cached (~15 s) `GET /health` of the stock_simulator service."""
-    import time
-
+def _probe_simulator() -> None:
+    """One blocking `GET /health` of the stock_simulator service; stores the verdict."""
     global _simulator_probe_cache
-    now = time.monotonic()
-    if _simulator_probe_cache is not None and now - _simulator_probe_cache[0] < _SIMULATOR_PROBE_TTL_S:
-        return _simulator_probe_cache[1]
+    ok = False
     try:
         from src.trade.hub_bridge import ensure_trade_stack_path
 
@@ -316,8 +317,24 @@ def _simulator_reachable() -> bool:
     except ImportError:
         _warn_gate_off_once()
         ok = True  # no Trade checkout to probe with: the gate is off, loudly (same as the host-pressure gate)
-    _simulator_probe_cache = (now, ok)
-    return ok
+    finally:
+        _simulator_probe_cache = (time.monotonic(), ok)
+
+
+def _simulator_reachable() -> bool:
+    """The last probe's verdict, never waiting for one: this is asked on the API's event loop.
+
+    A verdict older than ~15 s starts a refresh in a background thread. With no usable verdict yet the
+    answer is "unreachable": the job stays pending and the next tick asks again.
+    """
+    global _simulator_probe_thread
+    cached = _simulator_probe_cache
+    age = None if cached is None else time.monotonic() - cached[0]
+    if age is None or age >= _SIMULATOR_PROBE_TTL_S:
+        if _simulator_probe_thread is None or not _simulator_probe_thread.is_alive():
+            _simulator_probe_thread = threading.Thread(target=_probe_simulator, name="simulator-probe", daemon=True)
+            _simulator_probe_thread.start()
+    return cached is not None and age < _SIMULATOR_VERDICT_MAX_AGE_S and cached[1]
 
 
 def dependency_defer_reason(job_type: str, *, probe=None) -> str | None:
