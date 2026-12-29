@@ -168,3 +168,18 @@ describe("same-forecast note in the day table", () => {
     expect(screen.queryByTestId("same-forecast-note")).toBeNull();
   });
 });
+
+describe("a source with live and replay records", () => {
+  it("gets one row per provenance summary, each counting only its own points", () => {
+    const styles = { headline: sourceStyle("headline", "live") };
+    const at = (inBand: boolean) => [pt(14, "2026-10-20", 100, { matured: true, in_band: inBand })];
+    const live = record("headline", at(true));
+    const replay: ReplayRecord = { ...record("headline", at(false)), provenance: "replay" };
+    const row = { eval_count: 1, mae_pct: 1, bias_pct: 0, direction_hit_rate: 1, in_band_rate: 1 };
+    render(<SourceComparisonTable ids={["headline"]} records={[live, replay]} horizon={14} styles={styles}
+      stats={{ "headline:live": row, "headline:replay": { ...row, in_band_rate: 0 } }} />);
+    expect(screen.queryByTestId("row-state-no-eval")).toBeNull();
+    expect(screen.getByText("100% (1/1)")).toBeTruthy();
+    expect(screen.getByText("0% (0/1)")).toBeTruthy();
+  });
+});
