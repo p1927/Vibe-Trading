@@ -10,8 +10,8 @@ rarely used but critical tools: execution, exits, positions/orders, decision and
 not listed here is not reachable on a scheduler turn; a user chat turn in the same session
 (no ``turn_kind``) keeps the whole registry except what the capability filter strips.
 
-A simulation agent has no live-web tool on any turn (``intent_capabilities.LIVE_WEB_TOOLS``): it decides
-on replay data, and today's web is after its time.
+A simulation agent has no live-web tool and no local tool that reads today's data on any turn
+(``intent_capabilities.is_hidden_from_simulation``): it decides on replay data, and today is after its time.
 
 Every turn of an autonomous agent session, a user chat turn included, loses the raw broker order
 tools (``intent_capabilities.RAW_ORDER_TOOLS``: place/modify/cancel/close orders directly). Its
@@ -159,7 +159,7 @@ def filter_registry_for_autonomous_agent(
 
         ensure_trade_stack_path()
         from trade_integrations.autonomous_agents.intent_capabilities import (
-            is_live_web_tool,
+            is_hidden_from_simulation,
             is_simulation_session,
             is_tool_allowed_for_capabilities,
             resolve_capabilities,
@@ -182,7 +182,7 @@ def filter_registry_for_autonomous_agent(
                 continue
             if _RAW_ORDER_FALLBACK.search(name.lower()) or _LIVE_WEB_FALLBACK.search(name.lower()):
                 continue
-        elif not is_tool_allowed_for_capabilities(name, caps) or (simulated and is_live_web_tool(name)):
+        elif not is_tool_allowed_for_capabilities(name, caps) or (simulated and is_hidden_from_simulation(name)):
             continue
         filtered.register(tool)
     return filtered
