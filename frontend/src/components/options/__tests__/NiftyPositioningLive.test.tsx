@@ -1,0 +1,155 @@
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useNiftyIntraday } from "@/hooks/useNiftyIntraday";
+import { api } from "@/lib/api";
+import { POLL_MS, status, withGaps, type NiftyIntradayData, type LivePoint } from "@/lib/niftyIntraday";
+import { liveExpiry } from "../NiftyPositioning";
+import { LiveHeader, Today } from "../positioning/Today";
+import { rollovers } from "../positioning/Sessions";
+
+vi.mock("@/lib/echarts", () => ({ initEChart: () => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }) }));
+
+const NOW = Date.parse("2026-12-29T11:00:00+05:30");
+const point = (time: string, extra: Partial<LivePoint> = {}): LivePoint => ({
+  time,
+  spot: 25000,
+  put_wall: 24900,
+  call_wall: 25100,
+  max_pain: 25000,
+  pcr: 0.8,
+  straddle: 120,
+  ce_oi_change: 10,
+  pe_oi_change: -5,
+  ...extra,
+});
+const day = (extra: Partial<NiftyIntradayData> = {}): NiftyIntradayData => ({
+  date: "2026-12-29",
+  today: "2026-12-29",
+  market_open: true,
+  replay: false,
+  as_of: "2026-12-29T10:59:30+05:30",
+  expiry: "2026-12-29",
+  strike_range: { each: 10, low: 24500, high: 25500 },
+  series: [point("10:58"), point("10:59", { put_wall: 24950, pcr: 0.9 })],
+  ladder: [],
+  grid: null,
+  spot: 25010,
+  previous_date: "2026-12-28",
+  previous_close: 25390,
+  ...extra,
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("status of the newest reading", () => {
+  it.each([
+    ["Live", day()],
+    ["Stale", day({ as_of: "2026-12-29T10:57:00+05:30" })],
+    ["Closed", day({ market_open: false })],
+    ["Closed", day({ date: "2026-12-28" })],
+    ["Replay", day({ replay: true })],
+    ["No data", day({ as_of: null })],
+    ["No data", null],
+  ])("%s", (word, data) => {
+    expect(status(data, NOW)).toBe(word);
+    render(<LiveHeader data={data} error={null} />);
+    if (data) expect(screen.getByRole("status")).toHaveTextContent(word);
+    else expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("keeps the last reading on screen when a poll fails, and says so", () => {
+    render(<LiveHeader data={day()} error="boom" />);
+    expect(screen.getByText(/OI as of 10:59:30 \(30 s ago\)/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Update failed, showing the last reading: boom");
+  });
+});
+
+describe("Today", () => {
+  it("shows each level with its change since the first reading", () => {
+    render(<Today data={day()} close={null} />);
+    expect(screen.getByText("24,950")).toBeInTheDocument();
+    expect(screen.getByText("+50 since 10:58")).toBeInTheDocument();
+    expect(screen.getByText("+0.10 since 10:58")).toBeInTheDocument();
+  });
+
+  it("falls back to the last close when nothing was recorded", () => {
+    const levels = { spot: 25390, put_wall: 25000, call_wall: 26000, max_pain: 25350, pcr: 0.93, straddle: 141 };
+    render(<Today data={day({ series: [] })} close={{ date: "2026-12-28", levels }} />);
+    expect(screen.getByText("At the close, 2026-12-28")).toBeInTheDocument();
+    expect(screen.getByText("26,000")).toBeInTheDocument();
+  });
+});
+
+describe("lines and rows", () => {
+  it("breaks a line across a hole and keeps an unknown figure unknown", () => {
+    const line = withGaps([point("09:15", { pcr: null }), point("09:17"), point("09:40")], "pcr");
+    expect(line).toEqual([[555, null], [557, 0.8], [558, null], [580, 0.8]]);
+  });
+
+  it("keeps the last close's writing label on a live ladder row", () => {
+    const eod = { lot_size: 65, summary: {} as never, strikes: [{ strike: 25000, ce: { activity: "writing" } as never, pe: null }] };
+    const leg = { oi: 5, oi_change: 1, volume: 2, close: 10 };
+    const out = liveExpiry(eod, day({ ladder: [{ strike: 25000, ce: leg, pe: null }] }));
+    expect(out.strikes[0].ce).toMatchObject({ oi: 5, oi_change: 1, activity: "writing" });
+    expect(out.strikes[0].pe).toBeNull();
+  });
+
+  it("marks the session where the levels moved to a new expiry", () => {
+    const d = (date: string, expiry: string) => ({ date, levels: { expiry } }) as never;
+    expect(rollovers([d("a", "e1"), d("b", "e1"), d("c", "e2")])).toEqual(["c"]);
+  });
+});
+
+describe("polling", () => {
+  const answer = (data: NiftyIntradayData) => ({ status: "ok", data });
+  const visibility = (state: "visible" | "hidden") => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  it("asks every 30 s while the market is open and the tab is visible, not while hidden", async () => {
+    const call = vi.spyOn(api, "getHubNiftyPositioningIntraday").mockResolvedValue(answer(day()));
+    renderHook(() => useNiftyIntraday(""));
+    await tick(POLL_MS * 2);
+    expect(call).toHaveBeenCalledTimes(3);
+    await act(async () => visibility("hidden"));
+    await tick(POLL_MS * 3);
+    expect(call).toHaveBeenCalledTimes(3);
+    await act(async () => visibility("visible"));
+    expect(call).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ["a closed market", "", day({ market_open: false })],
+    ["a picked day", "2026-12-28", day()],
+  ])("asks once for %s", async (_name, picked, data) => {
+    const call = vi.spyOn(api, "getHubNiftyPositioningIntraday").mockResolvedValue(answer(data));
+    renderHook(() => useNiftyIntraday(picked));
+    await tick(0);
+    await tick(POLL_MS * 3);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops an answer that arrives after a newer one, and keeps data when a poll fails", async () => {
+    let late: (v: unknown) => void = () => {};
+    vi.spyOn(api, "getHubNiftyPositioningIntraday")
+      .mockReturnValueOnce(new Promise((resolve) => (late = resolve)) as never)
+      .mockResolvedValueOnce(answer(day({ spot: 2 })))
+      .mockRejectedValueOnce(new Error("down"));
+    const { result } = renderHook(() => useNiftyIntraday(""));
+    await tick(POLL_MS);
+    await act(async () => late(answer(day({ spot: 1 }))));
+    expect(result.current.data?.spot).toBe(2);
+    await tick(POLL_MS);
+    expect(result.current.data?.spot).toBe(2);
+    expect(result.current.error).toBe("down");
+  });
+});

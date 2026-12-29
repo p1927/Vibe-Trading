@@ -43,6 +43,7 @@ function sessionsChart(days: ParticipantDay[], who: Participant) {
         color: p === who ? CALL : theme.textColor,
         data: share(p),
         quiet: p !== who,
+        label: true,
       })),
     },
   ];
@@ -55,7 +56,7 @@ function sessionsChart(days: ParticipantDay[], who: Participant) {
           silent: true,
           symbol: "none",
           data: marks,
-          label: { formatter: "new expiry", color: theme.textColor, fontSize: 10 },
+          label: { show: false },
           lineStyle: { color: theme.axisColor, type: "dotted" },
         };
       }
@@ -106,7 +107,7 @@ export function Sessions({
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         End of day, {days.length} sessions, on the nearest expiry still open after each close. Participant positions are
-        published after the close.
+        published after the close. A dotted line marks a move to a new expiry.
       </p>
       <div className="mt-3">
         {table ? (

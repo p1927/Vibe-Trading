@@ -7,7 +7,7 @@ export interface Pane {
   title: string;
   height: number;
   format: (v: number) => string;
-  series: { name: string; color: string; data: unknown[]; step?: boolean; dashed?: boolean; quiet?: boolean }[];
+  series: { name: string; color: string; data: unknown[]; step?: boolean; dashed?: boolean; quiet?: boolean; label?: boolean }[];
 }
 
 const HEAD = 28;
@@ -39,7 +39,7 @@ export function stacked(panes: Pane[], x: object, legend: string[], xLabel: (v: 
     textStyle: { fontFamily: "inherit" },
     legend: { data: legend, top: 0, left: 0, icon: "roundRect", itemWidth: 14, itemHeight: 4, textStyle: { color: theme.textColor } },
     title: panes.map((p, i) => ({ text: p.title, top: tops[i], left: 0, textStyle: { color: theme.tooltipText, fontSize: 12, fontWeight: 500 } })),
-    grid: panes.map((p, i) => ({ top: tops[i] + HEAD, height: p.height, left: 56, right: 12 })),
+    grid: panes.map((p, i) => ({ top: tops[i] + HEAD, height: p.height, left: 56, right: 44 })),
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     tooltip: {
       trigger: "axis",
@@ -83,6 +83,8 @@ export function stacked(panes: Pane[], x: object, legend: string[], xLabel: (v: 
         showSymbol: true,
         symbol: "none",
         connectNulls: false,
+        // Lines that colour alone cannot tell apart carry their name at the end.
+        endLabel: { show: !!s.label, formatter: "{a}", color: theme.textColor, fontSize: 10 },
         z: s.quiet ? 1 : 3,
         itemStyle: { color: s.color },
         lineStyle: { color: s.color, width: s.quiet ? 1.5 : 2, type: s.dashed ? "dashed" : "solid" },

@@ -54,10 +54,12 @@ export function LiveHeader({ data, error }: { data: NiftyIntradayData | null; er
           {level(move)} ({((move / data!.previous_close!) * 100).toFixed(2)}%)
         </span>
       )}
-      <span role="status" className="flex items-center gap-1.5 font-medium">
-        <Icon aria-hidden="true" className={cn("h-3.5 w-3.5", tone)} />
-        {word}
-      </span>
+      {(data || error) && (
+        <span role="status" className="flex items-center gap-1.5 font-medium">
+          <Icon aria-hidden="true" className={cn("h-3.5 w-3.5", tone)} />
+          {word}
+        </span>
+      )}
       {data?.as_of && (
         <span className="tabular-nums text-muted-foreground">
           OI as of {IST.format(new Date(data.as_of))}

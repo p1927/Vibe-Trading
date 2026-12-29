@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -8,38 +8,18 @@ import {
   changeSinceOpen,
   longShare,
   net,
-  oiWall,
-  straddleRange,
   strikesAround,
   type IntradayFlow,
   type NiftyPositioningData,
   type ParticipantDay,
+  type PositioningExpiry,
   type PositioningLeg,
 } from "@/lib/niftyPositioning";
-
-const DASH = "–";
-const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
-const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
-
-const count = (v: number | null | undefined) => (v == null ? DASH : compact.format(v));
-const signed = (v: number | null | undefined) => (v == null ? DASH : `${v > 0 ? "+" : ""}${compact.format(v)}`);
-const level = (v: number | null | undefined) => (v == null ? DASH : whole.format(v));
-const ratio = (v: number | null | undefined) => (v == null ? DASH : v.toFixed(2));
-const change = (v: number | null | undefined) =>
-  v == null ? "" : v > 0 ? "text-success" : v < 0 ? "text-danger" : "";
-
-const CARD = "rounded-xl border border-border/60 bg-card p-4 shadow-sm";
-const SELECT =
-  "rounded-md border border-border/60 bg-background px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/40";
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className={CARD}>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
-    </div>
-  );
-}
+import { isToday, type NiftyIntradayData } from "@/lib/niftyIntraday";
+import { useNiftyIntraday } from "@/hooks/useNiftyIntraday";
+import { LiveHeader, Today } from "./positioning/Today";
+import { Sessions } from "./positioning/Sessions";
+import { CALL, CARD, DASH, PUT, SELECT, change, count, level, ratio, signed } from "./positioning/format";
 
 /** One side of a ladder row: the bar is open interest, the figures say how it moved today. */
 function Side({ leg, max, side }: { leg: PositioningLeg | null; max: number; side: "ce" | "pe" }) {
@@ -58,7 +38,7 @@ function Side({ leg, max, side }: { leg: PositioningLeg | null; max: number; sid
       <span
         aria-hidden="true"
         className={cn("absolute inset-y-0 rounded-sm opacity-25", call ? "right-0" : "left-0")}
-        style={{ width, background: `var(--chart-compare-${call ? "a" : "b"})` }}
+        style={{ width, background: call ? CALL : PUT }}
       />
       <span className="relative w-14 text-center tabular-nums">{count(leg?.oi)}</span>
       <span className={cn("relative w-14 text-center tabular-nums", change(leg?.oi_change))}>
@@ -72,12 +52,35 @@ function Side({ leg, max, side }: { leg: PositioningLeg | null; max: number; sid
   );
 }
 
-function Ladder({ data }: { data: NiftyPositioningData }) {
-  const expiries = Object.keys(data.chain?.expiries ?? {});
+/** The end-of-day ladder with open interest, volume and price taken from the latest reading of the open
+ *  market. The writing/buying label stays the last close's: it needs a day's price and OI change. */
+export function liveExpiry(eod: PositioningExpiry | undefined, live: NiftyIntradayData): PositioningExpiry {
+  const closed = new Map(eod?.strikes.map((s) => [s.strike, s]));
+  const leg = (strike: number, side: "ce" | "pe", now: NiftyIntradayData["ladder"][number]["ce"]) =>
+    now && { ...now, trades: null, price_change: null, activity: closed.get(strike)?.[side]?.activity ?? null };
+  return {
+    lot_size: eod?.lot_size ?? null,
+    summary: {
+      spot_price: live.spot,
+      max_pain_strike: null,
+      pcr_oi: null,
+      pcr_volume: null,
+      total_ce_oi: null,
+      total_pe_oi: null,
+    },
+    strikes: live.ladder.map((s) => ({ strike: s.strike, ce: leg(s.strike, "ce", s.ce), pe: leg(s.strike, "pe", s.pe) })),
+  };
+}
+
+function Ladder({ data, live }: { data: NiftyPositioningData; live: NiftyIntradayData | null }) {
+  const now = isToday(live) && live!.ladder.length ? live : null;
+  const expiries = [...new Set([...(now?.expiry ? [now.expiry] : []), ...Object.keys(data.chain?.expiries ?? {})])].sort();
   const [picked, setPicked] = useState("");
   const [each, setEach] = useState(10);
   const expiry = expiries.includes(picked) ? picked : expiries[0];
-  const chain = expiry ? data.chain?.expiries[expiry] : undefined;
+  const eod = expiry ? data.chain?.expiries[expiry] : undefined;
+  const isLive = !!now && now.expiry === expiry;
+  const chain = isLive ? liveExpiry(eod, now!) : eod;
   if (!chain) {
     return <section className={CARD}>NSE has not published a strike report for the recent sessions.</section>;
   }
@@ -85,94 +88,87 @@ function Ladder({ data }: { data: NiftyPositioningData }) {
   const rows = strikesAround(strikes, summary.spot_price, each);
   const max = Math.max(1, ...rows.flatMap((r) => [r.ce?.oi ?? 0, r.pe?.oi ?? 0]));
   const atm = strikesAround(strikes, summary.spot_price, 0)[0]?.strike;
-  const range = straddleRange(strikes, summary.spot_price);
 
   return (
-    <>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
-        <Stat label="Nifty close" value={level(summary.spot_price)} />
-        <Stat label="Put wall (most put OI)" value={level(oiWall(strikes, "pe"))} />
-        <Stat label="Call wall (most call OI)" value={level(oiWall(strikes, "ce"))} />
-        <Stat label="Max pain" value={level(summary.max_pain_strike)} />
-        <Stat label="Put/call ratio: OI · volume" value={`${ratio(summary.pcr_oi)} · ${ratio(summary.pcr_volume)}`} />
-        <Stat label="Straddle-implied move" value={range === null ? DASH : `±${level(range)}`} />
-      </div>
-
-      <section className={CARD}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Where calls and puts sit, by strike</h2>
-          <div className="flex flex-wrap gap-2">
-            <select aria-label="Expiry" className={SELECT} value={expiry} onChange={(e) => setPicked(e.target.value)}>
-              {expiries.map((e) => (
-                <option key={e} value={e}>
-                  Expiry {e}
-                </option>
-              ))}
-            </select>
-            <select aria-label="Strikes shown" className={SELECT} value={each} onChange={(e) => setEach(Number(e.target.value))}>
-              {[6, 10, 20].map((n) => (
-                <option key={n} value={n}>
-                  {n} each side
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Each side shows open interest, its change today, volume and the likely activity. Activity is inferred from
-          price and OI change; NSE does not publish who opened a trade. Figures are contracts.
-        </p>
-        <div className="mt-3 space-y-1 text-xs">
-          <div className="grid grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] gap-2 font-medium text-muted-foreground">
-            <span className="text-end">Calls</span>
-            <span className="text-center">Strike</span>
-            <span>Puts</span>
-          </div>
-          {rows.map((r) => (
-            <div key={r.strike} className="grid grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2">
-              <Side leg={r.ce} max={max} side="ce" />
-              <span
-                className={cn("rounded text-center font-semibold tabular-nums", r.strike === atm && "bg-primary/10")}
-              >
-                {r.strike}
-              </span>
-              <Side leg={r.pe} max={max} side="pe" />
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className={cn(CARD, "overflow-x-auto")}>
-        <h2 className="text-sm font-semibold">Nifty futures</h2>
-        <table className="mt-2 w-full text-sm tabular-nums">
-          <thead className="text-xs text-muted-foreground">
-            <tr>
-              {["Expiry", "Close", "Price change", "Open interest", "OI change", "Volume", "Trades", "Build-up"].map(
-                (h) => (
-                  <th key={h} className="pb-1 pe-3 text-start font-medium whitespace-nowrap">
-                    {h}
-                  </th>
-                ),
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {data.chain?.futures.map((f) => (
-              <tr key={f.expiry} className="border-t border-border/40">
-                <td className="py-1 pe-3">{f.expiry}</td>
-                <td className="pe-3">{level(f.close)}</td>
-                <td className={cn("pe-3", change(f.price_change))}>{signed(f.price_change)}</td>
-                <td className="pe-3">{count(f.oi)}</td>
-                <td className={cn("pe-3", change(f.oi_change))}>{signed(f.oi_change)}</td>
-                <td className="pe-3">{count(f.volume)}</td>
-                <td className="pe-3">{count(f.trades)}</td>
-                <td>{f.activity ? ACTIVITY_LABEL[f.activity] : DASH}</td>
-              </tr>
+    <section className={CARD}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Where calls and puts sit, by strike</h2>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Expiry" className={SELECT} value={expiry} onChange={(e) => setPicked(e.target.value)}>
+            {expiries.map((e) => (
+              <option key={e} value={e}>
+                Expiry {e}
+              </option>
             ))}
-          </tbody>
-        </table>
-      </section>
-    </>
+          </select>
+          <select aria-label="Strikes shown" className={SELECT} value={each} onChange={(e) => setEach(Number(e.target.value))}>
+            {[6, 10, 20].map((n) => (
+              <option key={n} value={n}>
+                {n} each side
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {isLive
+          ? `Open interest and volume from the latest reading; change is since NSE's close on ${now!.previous_date ?? DASH}. The activity label is the last close's.`
+          : `NSE end of day, ${data.chain_date}: open interest, its change that day, volume and the likely activity. Put/call ratio by volume ${ratio(summary.pcr_volume)}.`}{" "}
+        Activity is inferred from price and OI change; NSE does not publish who opened a trade. Figures are contracts.
+      </p>
+      <div className="mt-3 space-y-1 text-xs">
+        <div className="grid grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] gap-2 font-medium text-muted-foreground">
+          <span className="text-end">Calls</span>
+          <span className="text-center">Strike</span>
+          <span>Puts</span>
+        </div>
+        {rows.map((r) => (
+          <div key={r.strike} className="grid grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2">
+            <Side leg={r.ce} max={max} side="ce" />
+            <span
+              className={cn("rounded text-center font-semibold tabular-nums", r.strike === atm && "bg-primary/10")}
+            >
+              {r.strike}
+            </span>
+            <Side leg={r.pe} max={max} side="pe" />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Futures({ data }: { data: NiftyPositioningData }) {
+  if (!data.chain?.futures.length) return null;
+  return (
+    <section className={cn(CARD, "overflow-x-auto")}>
+      <h2 className="text-sm font-semibold">Nifty futures, {data.chain_date}</h2>
+      <table className="mt-2 w-full text-sm tabular-nums">
+        <thead className="text-xs text-muted-foreground">
+          <tr>
+            {["Expiry", "Close", "Price change", "Open interest", "OI change", "Volume", "Trades", "Build-up"].map((h) => (
+              <th key={h} className="pb-1 pe-3 text-start font-medium whitespace-nowrap">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.chain.futures.map((f) => (
+            <tr key={f.expiry} className="border-t border-border/40">
+              <td className="py-1 pe-3">{f.expiry}</td>
+              <td className="pe-3">{level(f.close)}</td>
+              <td className={cn("pe-3", change(f.price_change))}>{signed(f.price_change)}</td>
+              <td className="pe-3">{count(f.oi)}</td>
+              <td className={cn("pe-3", change(f.oi_change))}>{signed(f.oi_change)}</td>
+              <td className="pe-3">{count(f.volume)}</td>
+              <td className="pe-3">{count(f.trades)}</td>
+              <td>{f.activity ? ACTIVITY_LABEL[f.activity] : DASH}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -201,8 +197,8 @@ function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
         </select>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Expiry {flow.expiry}. Change since the first recorded reading, in the data feed's own units: green added, red
-        removed. Blank means nothing was recorded.
+        Expiry {flow.expiry}. Change since the first recorded reading, in contracts: green added, red removed. Blank
+        means nothing was recorded.
       </p>
       <table className="mt-3 border-separate border-spacing-px text-[10px] tabular-nums">
         <thead className="text-muted-foreground">
@@ -314,86 +310,60 @@ function Participants({ days }: { days: ParticipantDay[] }) {
   );
 }
 
-function FiiTrend({ days }: { days: ParticipantDay[] }) {
-  const [who, setWho] = useState<(typeof PARTICIPANTS)[number]>("FII");
-  return (
-    <section className={CARD}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Index futures long share, last {days.length} sessions</h2>
-        <select aria-label="Participant" className={SELECT} value={who} onChange={(e) => setWho(e.target.value as typeof who)}>
-          {PARTICIPANTS.map((p) => (
-            <option key={p}>{p}</option>
-          ))}
-        </select>
-      </div>
-      <ul className="mt-3 space-y-1 text-xs tabular-nums">
-        {[...days].reverse().map((d) => {
-          const { fut_idx_long: long, fut_idx_short: short } = d.oi[who];
-          const share = longShare(long, short);
-          return (
-            <li key={d.date} className="grid grid-cols-[5.5rem_1fr_3rem_5rem] items-center gap-2">
-              <span className="text-muted-foreground">{d.date}</span>
-              <span className="h-3 rounded-sm bg-muted">
-                <span className="block h-3 rounded-sm bg-primary" style={{ width: `${share ?? 0}%` }} />
-              </span>
-              <span className="text-end">{share === null ? DASH : `${share.toFixed(0)}%`}</span>
-              <span className={cn("text-end", change(net(long, short)))}>{signed(net(long, short))}</span>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Bar: long contracts as a share of long plus short. Right: net contracts (negative is net short).
-      </p>
-    </section>
-  );
-}
-
 export function NiftyPositioning() {
   const [data, setData] = useState<NiftyPositioningData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [day, setDay] = useState("");
+  const [sessions, setSessions] = useState(20);
+  const intraday = useNiftyIntraday(day);
+  const seqRef = useRef(0);
 
+  // The end-of-day reports: slow, published once after the close, so never polled.
   const load = useCallback(async () => {
-    setLoading(true);
+    const seq = ++seqRef.current;
     setError(null);
     try {
-      const res = await api.getHubNiftyPositioning({ day: day || undefined });
+      const res = await api.getHubNiftyPositioning({ day: day || undefined, sessions });
       if (res.status !== "ok" || !res.data) throw new Error(res.error || "Positioning data is unavailable");
-      setData(res.data);
+      if (seq === seqRef.current) setData(res.data);
     } catch (e) {
-      setData(null);
-      setError(e instanceof Error ? e.message : "Positioning data is unavailable");
-    } finally {
-      setLoading(false);
+      if (seq === seqRef.current) setError(e instanceof Error ? e.message : "Positioning data is unavailable");
     }
+  }, [day, sessions]);
+
+  useEffect(() => {
+    setData(null);
   }, [day]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const live = intraday.data;
+  const last = data && [...data.participants].reverse().find((d) => d.levels);
+
   return (
-    <div className="flex w-full flex-col gap-4 p-6">
+    <div className="flex w-full flex-col gap-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Nifty positioning</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            NSE end-of-day reports, plus recorded intraday snapshots. Strikes: {data?.chain_date ?? DASH}. Participants: {data?.participants_date ?? DASH}.
-          </p>
+          <div className="mt-1">
+            <LiveHeader data={live} error={intraday.error} />
+          </div>
         </div>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           As of
           <input type="date" className={SELECT} value={day} onChange={(e) => setDay(e.target.value)} />
         </label>
       </div>
-      {loading && (
+      <Today data={live} close={last?.levels ? { date: last.date, levels: last.levels } : null} />
+      {live?.grid && <Intraday flow={live.grid} spot={live.spot} />}
+      {!data && !error && (
         <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Reading NSE reports. The first load can take a minute.
+          <Loader2 className="h-4 w-4 animate-spin" /> Reading NSE reports. The first load can take a few minutes.
         </div>
       )}
-      {error && !loading && (
+      {error && (
         <div role="alert" className="rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
           {error}{" "}
           <button type="button" className="underline" onClick={() => void load()}>
@@ -401,21 +371,15 @@ export function NiftyPositioning() {
           </button>
         </div>
       )}
-      {data && !loading && (
+      {data && (
         <>
-          <Ladder data={data} />
-          {!data.intraday ? (
-            <section className={CARD}>No option-chain snapshots were recorded for the recent sessions.</section>
-          ) : "error" in data.intraday ? (
-            <section className={CARD}>{data.intraday.error}</section>
-          ) : (
-            <Intraday
-              flow={data.intraday}
-              spot={Object.values(data.chain?.expiries ?? {})[0]?.summary.spot_price ?? null}
-            />
-          )}
+          <Ladder data={data} live={live} />
+          {data.participants.length > 0 && <Sessions days={data.participants} sessions={sessions} onSessions={setSessions} />}
+          <h2 className="mt-2 text-base font-semibold">
+            Published after close, {data.participants_date ?? data.chain_date ?? DASH}
+          </h2>
+          <Futures data={data} />
           <Participants days={data.participants} />
-          {data.participants.length > 0 && <FiiTrend days={data.participants} />}
         </>
       )}
     </div>

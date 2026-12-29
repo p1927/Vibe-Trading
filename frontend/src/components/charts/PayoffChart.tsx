@@ -1,6 +1,6 @@
 import type * as PlotlyTypes from "plotly.js";
 import { RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useIsDark } from "@/hooks/useIsDark";
 import Plot from "@/lib/Plot2D";
 import type { PayoffResult, StrategyLeg } from "@/lib/strategyMath";

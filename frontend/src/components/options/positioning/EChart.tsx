@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { initEChart } from "@/lib/echarts";
 
 /** One ECharts instance that follows its box and takes each new option in place (no flash on a poll). */
-export function EChart({ option, height, label }: { option: object; height: number; label: string }) {
+export function EChart({ option, height, label }: { option: Record<string, unknown>; height: number; label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<ReturnType<typeof initEChart> | null>(null);
 

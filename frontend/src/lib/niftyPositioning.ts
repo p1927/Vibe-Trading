@@ -1,5 +1,7 @@
 /** NSE end-of-day NIFTY positioning (`/trade/hub/market-data/nifty-positioning`). All counts are contracts. */
 
+import type { Levels } from "@/lib/niftyIntraday";
+
 export type Activity = "writing" | "buying" | "short_covering" | "long_unwinding";
 
 export interface PositioningLeg {
@@ -50,6 +52,8 @@ export interface ParticipantDay {
   date: string;
   oi: Record<Participant, ParticipantLegs>;
   volume: Record<Participant, ParticipantLegs> | null;
+  /** That session's closing levels, on the nearest expiry still open after it. */
+  levels?: (Levels & { expiry: string }) | null;
 }
 
 export interface NiftyPositioningData {
@@ -60,7 +64,6 @@ export interface NiftyPositioningData {
   } | null;
   participants_date: string | null;
   participants: ParticipantDay[];
-  intraday?: IntradayFlow | { error: string } | null;
 }
 
 /** Front-expiry open interest by strike (row) and time (column), from recorded chain snapshots. */
@@ -95,24 +98,6 @@ export function strikesAround(strikes: PositioningStrike[], spot: number | null,
     if (Math.abs(s.strike - spot) < Math.abs(sorted[atm].strike - spot)) atm = i;
   });
   return sorted.slice(Math.max(0, atm - each), atm + each + 1).reverse();
-}
-
-/** The strike with the most open interest on one side: the call "resistance" / put "support" wall. */
-export function oiWall(strikes: PositioningStrike[], side: "ce" | "pe"): number | null {
-  let best: PositioningStrike | null = null;
-  for (const s of strikes) {
-    if ((s[side]?.oi ?? 0) > (best?.[side]?.oi ?? 0)) best = s;
-  }
-  return best?.strike ?? null;
-}
-
-/** ATM call plus ATM put close: the move the option market is pricing into expiry. */
-export function straddleRange(strikes: PositioningStrike[], spot: number | null): number | null {
-  if (spot === null) return null;
-  const [atm] = strikesAround(strikes, spot, 0);
-  const ce = atm?.ce?.close;
-  const pe = atm?.pe?.close;
-  return ce != null && pe != null ? ce + pe : null;
 }
 
 /** Each cell's change since that strike's first reading of the day. */
