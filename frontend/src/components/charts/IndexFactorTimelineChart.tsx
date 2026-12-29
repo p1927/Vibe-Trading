@@ -110,12 +110,14 @@ export function IndexFactorTimelineChart({
         textStyle: { fontSize: 11, color: t.textColor, fontWeight: 600 },
       },
       legend: {
+        type: "scroll", // one row under the title at any width
         data: legendNames,
-        top: 4,
+        top: 26,
+        left: 0,
         right: 0,
         textStyle: { fontSize: 9, color: t.textColor },
       },
-      grid: { left: 48, right: 12, top: 48, bottom: 32 },
+      grid: { left: 48, right: 12, top: 56, bottom: 32 },
       tooltip: {
         trigger: "axis",
         formatter: (params: unknown) => {

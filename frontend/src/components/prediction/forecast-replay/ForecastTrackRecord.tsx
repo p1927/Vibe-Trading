@@ -25,10 +25,12 @@ export function ForecastTrackRecord({ ticker = "NIFTY", horizon: pageHorizon }: 
 
   return (
     <div className="space-y-3 rounded-xl border bg-card p-4 shadow-sm" data-testid="forecast-track-record">
-      <SourcePicker
-        sources={v.allSources} selected={v.selected} provenance={v.provenance} styles={v.styles}
-        onToggleSource={v.toggleSource} onToggleProvenance={v.toggleProvenance}
-      />
+      {v.error && !v.bundle ? null : (
+        <SourcePicker
+          sources={v.allSources} selected={v.selected} provenance={v.provenance} styles={v.styles}
+          onToggleSource={v.toggleSource} onToggleProvenance={v.toggleProvenance}
+        />
+      )}
       {options.length ? <HorizonSelect options={options} value={horizon} onChange={setChosen} /> : null}
       {v.error ? <p className="text-[11px] text-red-600 dark:text-red-400">Forecast replay failed: {v.error}</p> : null}
       {v.bundle ? (

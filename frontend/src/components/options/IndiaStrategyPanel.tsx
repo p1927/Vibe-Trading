@@ -15,6 +15,8 @@ const DEFAULT_TICKER = "NIFTY";
 function StrategyCard({ strategy }: { strategy: RankedOptionStrategy }) {
   const { t } = useTranslation();
   const legs = strategy.legs;
+  // An unbounded side has no max: the ranker's figure there is only the payoff chart window's edge.
+  const payoff = strategy.payoff as { unlimited_profit?: boolean; unlimited_loss?: boolean } | undefined;
   return (
     <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -37,17 +39,22 @@ function StrategyCard({ strategy }: { strategy: RankedOptionStrategy }) {
           <span className="font-medium text-foreground">
             {strategy.pop != null && Number.isFinite(strategy.pop) ? `${formatNumber(strategy.pop * 100, { maximumFractionDigits: 0 })}%` : "–"}
           </span>
+          {strategy.iv_assumed ? (
+            <span className="ml-1 text-amber-600 dark:text-amber-400">
+              {t("options.india.ivAssumed", { defaultValue: "(IV assumed 18%: no IV in the data)" })}
+            </span>
+          ) : null}
         </div>
         <div>
           {t("options.metrics.maxProfit")}{" "}
           <span className="font-medium text-foreground">
-            {formatCurrency("india_equity", strategy.max_profit ?? null)}
+            {payoff?.unlimited_profit ? t("options.metrics.unlimited") : formatCurrency("india_equity", strategy.max_profit ?? null)}
           </span>
         </div>
         <div>
           {t("options.metrics.maxLoss")}{" "}
           <span className="font-medium text-foreground">
-            {formatCurrency("india_equity", strategy.max_loss ?? null)}
+            {payoff?.unlimited_loss ? t("options.metrics.unlimited") : formatCurrency("india_equity", strategy.max_loss ?? null)}
           </span>
         </div>
       </div>

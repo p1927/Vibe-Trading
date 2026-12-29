@@ -217,12 +217,14 @@ export function FactorImpactInteractiveChart({
         textStyle: { fontSize: 11, color: t.textColor, fontWeight: 600 },
       },
       legend: {
+        type: "scroll", // one row under the title at any width
         data: legendItems,
-        top: 4,
+        top: 26,
+        left: 0,
         right: 0,
         textStyle: { fontSize: 9, color: t.textColor },
       },
-      grid: { left: 56, right: factorTraceSeries.length ? 48 : 16, top: 44, bottom: 36 },
+      grid: { left: 56, right: factorTraceSeries.length ? 48 : 16, top: 60, bottom: 40 },
       tooltip: {
         trigger: "axis",
         formatter: (params: unknown) => {
@@ -244,6 +246,8 @@ export function FactorImpactInteractiveChart({
         type: "category",
         data: days.map((d) => `D${d}`),
         name: "Days ahead",
+        nameLocation: "middle", // at the end it spills past a narrow card
+        nameGap: 24,
         axisLabel: { fontSize: 9, color: t.textColor },
       },
       yAxis: [

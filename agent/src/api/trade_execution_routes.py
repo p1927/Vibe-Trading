@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from src.api.helpers import redacted_error_detail
@@ -350,6 +351,7 @@ def execute_basket(
             detail=f"Order mode is now {execution_mode.upper()}, not {body.confirmed_mode.upper()} as confirmed. Nothing was sent; confirm again.",
         )
     from nautilus_openalgo_bridge.hub_paths import agent_file_lock, agent_order_lock_path
+    from nautilus_openalgo_bridge.intent_queue import entry_expires_at
     from trade_integrations.risk.manual_operator import MANUAL_OPERATOR_ID
 
     # One order of a principal at a time from the gate to the booking, as the agents' path does: two baskets sent at
@@ -367,6 +369,8 @@ def execute_basket(
             # Let past the limits as a close (D717): OpenAlgo must prove it still closes, or a repeat sent before the
             # position book moved would open the other side.
             payload["require_reduce_only"] = True
+        else:  # semi-auto withdraws an entry nobody approved in time, as it does an agent's
+            payload["expires_at"] = entry_expires_at(datetime.now(timezone.utc).isoformat())
         # Closes the window between the check above and the send, in both directions.
         payload["require_analyze" if execution_mode == "paper" else "require_live"] = True
         from trade_integrations.monitor.manual_basket import (

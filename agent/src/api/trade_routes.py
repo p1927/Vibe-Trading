@@ -1193,7 +1193,7 @@ def get_index_prediction(
         raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
 
     if artifact is None:
-        return IndexPredictionResponse(status="not_found", ticker=key, message="No index research")
+        return IndexPredictionResponse(status="not_found", ticker=key, message="No index research yet: press Run analysis to create the first forecast.")
     _attach_latest_forecast_fan(artifact, key)
     return IndexPredictionResponse(
         status="ok",

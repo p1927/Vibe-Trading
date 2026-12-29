@@ -81,6 +81,8 @@ export interface TrackRecordResponse {
   sample_count: number;
   eval_count: number;
   window_days: number;
+  /** Directional calls behind `direction_hit_rate_14d` (flat calls are not counted). */
+  direction_sample_count_14d?: number;
   mae_pct?: number | null;
   mae_14d_pct?: number | null;
   direction_hit_rate?: number | null;

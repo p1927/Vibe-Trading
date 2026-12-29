@@ -46,7 +46,7 @@ export function OptionsLedgerMissesPanel({ underlying }: { underlying: string })
                     <td className="py-1 pr-3">{m.expiry_date}</td>
                     <td className="py-1 pr-3">{m.strategy_name}</td>
                     <td className="py-1 pr-3">{m.prediction_view}</td>
-                    <td className="py-1 pr-3">{m.expected_move_pct?.toFixed(2) ?? "—"}%</td>
+                    <td className="py-1 pr-3">{m.expected_move_pct == null ? "—" : `${m.expected_move_pct.toFixed(2)}%`}</td>
                     <td className="py-1 pr-3">{m.actual_return_pct.toFixed(2)}%</td>
                     <td className="py-1">
                       {m.miss_category.replace(/_/g, " ")}

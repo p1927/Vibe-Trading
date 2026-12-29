@@ -11,14 +11,22 @@ import { fmtExitPlan, fmtInr, fmtRatio, toneFor } from "@/lib/advisoryFormat";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { cn } from "@/lib/utils";
 import { formatFractionPercent } from "@/lib/formatters";
+import { formatIst } from "@/lib/istTime";
 
 // Mirrors AgentBoard.tsx's poll cadence — candidate scoring reads local cached research +
 // a single ledger parquet read, cheap enough to poll but no reason to hammer it faster than
 // the agent board does.
 const BOARD_POLL_MS = 60_000;
 
+/** How old the figures on the cards are: never presented as live without a time. */
+function researchStamp(c: AdvisoryCandidate): string {
+  const at = c.as_of ? formatIst(c.as_of) : "at unknown time";
+  return `Strategies researched ${at}${c.stale ? " (stale: prices and EV may have moved)" : ""}`;
+}
+
 function ConfidenceBanner({ ticker, data }: { ticker: string; data: AdvisoryCandidatesResponse[string] }) {
   const c = data.confidence;
+  const research = data.candidates[0]; // one research doc per ticker: every row carries its stamp
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
       <span className="text-sm font-semibold text-foreground">{ticker}</span>
@@ -28,7 +36,14 @@ function ConfidenceBanner({ ticker, data }: { ticker: string; data: AdvisoryCand
       <span>
         Confidence <span className="font-medium text-foreground">{formatFractionPercent(c.confidence)}</span>
       </span>
-      {c.is_stale && <span className="text-amber-600 dark:text-amber-400">stale prediction</span>}
+      {c.is_stale && (
+        <span className="text-amber-600 dark:text-amber-400">{c.last_updated ? "stale prediction" : "no prediction yet"}</span>
+      )}
+      {research && (
+        <span className={cn(research.stale && "font-medium text-amber-600 dark:text-amber-400")}>
+          {researchStamp(research)}
+        </span>
+      )}
     </div>
   );
 }
@@ -328,6 +343,9 @@ export function AdvisoryBoard() {
                 </li>
               ))}
             </ul>
+            {pending.candidate.stale && (
+              <p className="mb-1 font-medium text-amber-600 dark:text-amber-400">{researchStamp(pending.candidate)}</p>
+            )}
             Card figures: Net EV {fmtInr(pending.candidate.net_ev_inr)} · Max loss {fmtInr(pending.candidate.unlimited_loss ? -Infinity : pending.candidate.max_loss_inr)}
           </div>
         ) : null}

@@ -47,18 +47,18 @@ export function PredictionDecompositionChart({ rows, height = 200, error }: Prop
       backgroundColor: "transparent",
       title: {
         text: "Return decomposition by forecast date",
-        subtext: "Bottom-up constituents vs macro model (percent)",
+        subtext: "Bottom-up constituents vs macro plus overlays (%)",
         left: 0,
         textStyle: { fontSize: 11, color: t.textColor, fontWeight: 600 },
         subtextStyle: { fontSize: 9, color: t.textColor, opacity: 0.7 },
       },
       legend: {
-        data: ["Bottom-up", "Macro"],
-        top: 0,
-        right: 0,
+        data: ["Bottom-up", "Macro + overlays"],
+        top: 44, // under the title and its subtext
+        left: 0,
         textStyle: { fontSize: 9, color: t.textColor },
       },
-      grid: { left: 44, right: 12, top: 32, bottom: 28 },
+      grid: { left: 44, right: 12, top: 70, bottom: 28 },
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
       xAxis: {
         type: "category",
@@ -67,8 +67,6 @@ export function PredictionDecompositionChart({ rows, height = 200, error }: Prop
       },
       yAxis: {
         type: "value",
-        name: "Return %",
-        nameTextStyle: { fontSize: 9, color: t.textColor },
         axisLabel: { fontSize: 10, color: t.textColor, formatter: "{value}%" },
       },
       series: [
@@ -80,7 +78,7 @@ export function PredictionDecompositionChart({ rows, height = 200, error }: Prop
           itemStyle: { color: t.upColor, opacity: 0.85 },
         },
         {
-          name: "Macro",
+          name: "Macro + overlays",
           type: "bar",
           stack: "total",
           data: macro,

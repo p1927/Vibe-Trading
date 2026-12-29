@@ -162,21 +162,12 @@ def get_index_quant_review(
     """Load cached India Quant Reviewer artifact (second opinion vs Ridge)."""
     key = _ticker_key(ticker)
     with bad_gateway_on_error(logger, "index-prediction quant-review failed for %s", key):
-        from trade_integrations.bridge.quant_review import run_quant_review
-        from trade_integrations.context.hub import (
-            is_quant_review_cache_fresh,
-            load_quant_review_json,
-        )
         from src.trade.hub_bridge import ensure_trade_stack_path
 
         ensure_trade_stack_path()
-        from trade_integrations.dataflows.index_research.horizon import resolve_horizon
+        from trade_integrations.bridge.quant_review import cached_quant_review
 
-        horizon = resolve_horizon(horizon_days).days
-        review = None if refresh or not is_quant_review_cache_fresh(key) else load_quant_review_json(key)
-        if review is None or int(review.get("horizon_days") or horizon) != horizon:
-            # one saved slot, read by the MCP tool too and cheap to build (no LLM): only the default horizon is saved
-            review = run_quant_review(key, horizon_days=horizon, save=horizon == resolve_horizon(None).days)
+        review = cached_quant_review(key, horizon_days=horizon_days, refresh=refresh)
         return IndexQuantReviewResponse(status="ok", ticker=key, review=review)
 
 
