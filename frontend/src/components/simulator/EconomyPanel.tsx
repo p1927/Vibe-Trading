@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  CartesianGrid, DefaultTooltipContent, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
 import { ApiError, api, type EconomyFactorRow } from "@/lib/api";
 import { COUNTRY_LABELS } from "./GlobalMarketsPanel";
 
@@ -71,6 +73,20 @@ function isForecast(row: EconomyFactorRow): boolean {
 }
 
 const FORECAST_SUFFIX = "_forecast";
+
+// The joining point is a realised value: its tooltip must not also list it as a forecast.
+export function withoutJoinPoints<T extends { dataKey?: unknown; payload?: Record<string, unknown> }>(
+  entries: T[] | undefined,
+): T[] | undefined {
+  return entries?.filter((e) => {
+    const key = String(e.dataKey);
+    return !(key.endsWith(FORECAST_SUFFIX) && e.payload?.[key.slice(0, -FORECAST_SUFFIX.length)] != null);
+  });
+}
+
+function ForecastAwareTooltip(props: React.ComponentProps<typeof DefaultTooltipContent>) {
+  return <DefaultTooltipContent {...props} payload={withoutJoinPoints(props.payload)} />;
+}
 
 // Splits one line into a solid history key and a dashed forecast key, the forecast one starting at
 // the last realised point so the two read as one line.
@@ -302,7 +318,7 @@ export function EconomyPanel() {
                         <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                         <XAxis dataKey="period" tick={{ fontSize: 9 }} />
                         <YAxis tick={{ fontSize: 9 }} width={36} />
-                        <Tooltip contentStyle={{ fontSize: 11 }} />
+                        <Tooltip contentStyle={{ fontSize: 11 }} content={ForecastAwareTooltip} />
                         <Line
                           type="monotone"
                           dataKey="value"
@@ -346,6 +362,7 @@ export function EconomyPanel() {
               <YAxis tick={{ fontSize: 10 }} width={48} />
               <Tooltip
                 contentStyle={{ fontSize: 11 }}
+                content={ForecastAwareTooltip}
                 formatter={(value, name) => {
                   const key = String(name);
                   const market = key.replace(FORECAST_SUFFIX, "");
