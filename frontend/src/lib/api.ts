@@ -3690,8 +3690,8 @@ export interface ExternalPredictionProvenance {
     at?: string;
     fetch_status?: string;
     error_message?: string;
-    searxng_trigger?: string;
-    searxng_attempted?: boolean;
+    search_trigger?: string;
+    search_attempted?: boolean;
     urls_tried?: string[];
   };
   [key: string]: unknown;
