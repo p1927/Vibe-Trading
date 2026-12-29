@@ -63,6 +63,7 @@ def run_decision_grading_sweep() -> dict[str, Any]:
         propose_from_decision_evaluations,
     )
     from trade_integrations.autonomous_agents.decision_evaluation import sweep_pending_evaluations
+    from trade_integrations.autonomous_agents.shadow_pnl import propose_attribution_weight_adjustments
     from trade_integrations.autonomous_agents.store import list_agents
 
     sweep = sweep_pending_evaluations(agent_id=None)
@@ -81,10 +82,17 @@ def run_decision_grading_sweep() -> dict[str, Any]:
             failures[agent_id] = f"{type(exc).__name__}: {exc}"
             continue
         proposals[agent_id] = str(result.get("status"))
-    summary = {"sweep": sweep, "proposals": proposals}
+    # Pooled across agents (the ranking weights are global) and a whole-ledger read, so once a day here, not per tick.
+    try:
+        attribution = [f"{r['weight_id']}: {r['status']}" for r in propose_attribution_weight_adjustments()]
+    except Exception as exc:  # re-raised below with the other failures
+        logger.exception("attribution weight proposal failed")
+        failures["attribution"] = f"{type(exc).__name__}: {exc}"
+        attribution = []
+    summary = {"sweep": sweep, "proposals": proposals, "attribution": attribution}
     logger.info("decision grading proposals: %s", proposals)
     if failures:
-        raise RuntimeError(f"decision eval proposal failed for {len(failures)} agent(s): {failures}")
+        raise RuntimeError(f"decision eval proposal failed for {len(failures)} target(s): {failures}")
     return summary
 
 

@@ -71,9 +71,10 @@ def test_the_sweep_runs_on_every_tier_off_the_operational_loop() -> None:
     assert job_section(jobs.JOB_TYPE_DECISION_GRADING_SWEEP) == "autonomous_agent"
 
 
-def _patch_trade(monkeypatch, *, agents, sweep_calls, propose):
+def _patch_trade(monkeypatch, *, agents, sweep_calls, propose, attribution=lambda: []):
     import trade_integrations.autonomous_agents.decision_eval_proposals as proposals
     import trade_integrations.autonomous_agents.decision_evaluation as evaluation
+    import trade_integrations.autonomous_agents.shadow_pnl as shadow_pnl
     import trade_integrations.autonomous_agents.store as agent_store
 
     def _sweep(**kwargs):
@@ -83,6 +84,7 @@ def _patch_trade(monkeypatch, *, agents, sweep_calls, propose):
     monkeypatch.setattr(evaluation, "sweep_pending_evaluations", _sweep)
     monkeypatch.setattr(agent_store, "list_agents", lambda: agents)
     monkeypatch.setattr(proposals, "propose_from_decision_evaluations", propose)
+    monkeypatch.setattr(shadow_pnl, "propose_attribution_weight_adjustments", attribution)
 
 
 def test_the_registry_grades_every_agent_then_proposes_per_existing_agent(monkeypatch) -> None:
@@ -126,6 +128,20 @@ def test_one_failing_proposal_does_not_starve_the_others_but_fails_the_run(monke
     with pytest.raises(RuntimeError, match="aa_bad"):
         jobs.run_decision_grading_sweep()
     assert proposed == ["aa_bad", "aa_ok"]
+
+
+def test_the_sweep_proposes_pooled_attribution_weights_once(monkeypatch) -> None:
+    calls: list[int] = []
+    _patch_trade(
+        monkeypatch,
+        agents=[{"id": "aa_1"}, {"id": "aa_2"}],
+        sweep_calls=[],
+        propose=lambda *, agent_id: {"status": "no_pattern"},
+        attribution=lambda: calls.append(1) or [{"weight_id": "w", "status": "no_bias"}],
+    )
+
+    assert jobs.run_decision_grading_sweep()["attribution"] == ["w: no_bias"]
+    assert calls == [1]
 
 
 def test_a_failing_sweep_raises_rather_than_reporting_success(monkeypatch) -> None:
