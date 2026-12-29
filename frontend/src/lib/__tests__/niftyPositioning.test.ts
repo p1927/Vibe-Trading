@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKS, changeSinceOpen, composition, intervalChange, intervalVolume, longShare, oiWall, straddleRange, strikesAround, type ParticipantDay, type PositioningStrike } from "../niftyPositioning";
+import { BOOKS, changeSinceOpen, composition, intervalChange, intervalVolume, longShare, strikesAround, type ParticipantDay, type PositioningStrike } from "../niftyPositioning";
 
 const leg = (oi: number, close: number) =>
   ({ oi, close, oi_change: 0, volume: 0, trades: 0, price_change: 0, activity: null }) as const;
@@ -12,10 +12,6 @@ const strikes: PositioningStrike[] = [100, 200, 300, 400].map((strike) => ({
 describe("nifty positioning", () => {
   it("centres the ladder on spot, highest strike first", () => {
     expect(strikesAround(strikes, 210, 1).map((s) => s.strike)).toEqual([300, 200, 100]);
-  });
-  it("finds the walls and the straddle move", () => {
-    expect([oiWall(strikes, "ce"), oiWall(strikes, "pe")]).toEqual([400, 100]);
-    expect(straddleRange(strikes, 290)).toBe(8);
   });
   it("measures intraday flow from the first recorded reading", () => {
     expect(changeSinceOpen([null, 10, null, 14, 7])).toEqual([null, 0, null, 4, -3]);

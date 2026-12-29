@@ -1,6 +1,7 @@
 import type * as PlotlyTypes from "plotly.js";
 import { RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useIsDark } from "@/hooks/useIsDark";
 import Plot from "@/lib/Plot2D";
 import type { PayoffResult, StrategyLeg } from "@/lib/strategyMath";
 import { cn } from "@/lib/utils";
@@ -18,23 +19,6 @@ export interface PayoffChartProps {
   onStrikeChange?: (legId: string, strike: number) => void;
   onResetStrikes?: () => void;
   canResetStrikes?: boolean;
-}
-
-function useIsDark(): boolean {
-  const [isDark, setIsDark] = useState(() =>
-    typeof document !== "undefined"
-      ? document.documentElement.classList.contains("dark")
-      : false,
-  );
-  useEffect(() => {
-    const root = document.documentElement;
-    const observer = new MutationObserver(() => {
-      setIsDark(root.classList.contains("dark"));
-    });
-    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
-    return () => observer.disconnect();
-  }, []);
-  return isDark;
 }
 
 function legLabel(leg: StrategyLeg): string {
