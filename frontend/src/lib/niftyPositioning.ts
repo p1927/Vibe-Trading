@@ -60,6 +60,17 @@ export interface NiftyPositioningData {
   } | null;
   participants_date: string | null;
   participants: ParticipantDay[];
+  intraday?: IntradayFlow | { error: string } | null;
+}
+
+/** Front-expiry open interest by strike (row) and time (column), from recorded chain snapshots. */
+export interface IntradayFlow {
+  date: string;
+  expiry: string;
+  times: string[];
+  strikes: number[];
+  ce: (number | null)[][];
+  pe: (number | null)[][];
 }
 
 export interface NiftyPositioningResponse {
@@ -102,6 +113,12 @@ export function straddleRange(strikes: PositioningStrike[], spot: number | null)
   const ce = atm?.ce?.close;
   const pe = atm?.pe?.close;
   return ce != null && pe != null ? ce + pe : null;
+}
+
+/** Each cell's change since that strike's first reading of the day. */
+export function changeSinceOpen(row: (number | null)[]): (number | null)[] {
+  const open = row.find((v) => v !== null);
+  return row.map((v) => (v === null || open == null ? null : v - open));
 }
 
 export function net(long: number | null, short: number | null): number | null {
