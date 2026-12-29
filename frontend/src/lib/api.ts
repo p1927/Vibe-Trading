@@ -9377,8 +9377,8 @@ export interface ModelVersionTimelineEntry {
   proposal_id: string;
   weight_id: string;
   applied_at: string;
-  value_before: number;
-  value_after: number;
+  value_before: number | null;
+  value_after: number | null;
   rationale: string;
   window_days: number;
   performance_before: ModelVersionTimelinePerformance;
