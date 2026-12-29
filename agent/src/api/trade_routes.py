@@ -2844,6 +2844,12 @@ def run_debate(
             cached = load_debate_artifact(key)
             if cached and is_agent_debate_cache_fresh(key):
                 return AgentDebateResponse(status="ok", ticker=key, debate=cached)
+        from trade_integrations.bridge.agent_debate import DebateRefusedInReplay, refuse_debate_in_replay
+
+        try:
+            refuse_debate_in_replay(key)  # before answering "running": nothing would be
+        except DebateRefusedInReplay as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if is_debate_running(key):
             return AgentDebateResponse(status="running", ticker=key, running=True)
 
@@ -2879,6 +2885,8 @@ def run_debate(
                         logger.exception("could not relay the run-debate failure for %s to session %s", key, session_id)
 
         threading.Thread(target=_worker, daemon=True, name=f"debate-{key}").start()
+    except HTTPException:
+        raise
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
