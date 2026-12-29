@@ -29,11 +29,12 @@ def test_release_profile_with_foreign_root_refuses_to_boot(
 
 
 def test_release_profile_with_root_containing_this_checkout_passes(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     root = Path(tier_roots_guard.__file__).resolve().parents[4]  # the checkout holding vibetrading/
     monkeypatch.setenv("STACK_PROFILE", "release")
     monkeypatch.setenv("TRADE_STACK_ROOT", str(root))
     monkeypatch.setenv("TRADE_STACK_HUB_DIR", str(root / "reports" / "hub"))
     monkeypatch.setenv("NSE_REPLAY_DATA_ROOT", str(root / "reports" / "hub" / "nse_replay"))
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(root / ".vibe-home"))
     assert_release_tier_roots()

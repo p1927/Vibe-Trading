@@ -174,7 +174,6 @@ def test_longbridge_build_config_and_region(monkeypatch, tmp_path) -> None:
         "LONGBRIDGE_ACCESS_TOKEN",
     ):
         monkeypatch.delenv(env_name, raising=False)
-    monkeypatch.setattr(lb, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(lb_credentials, "get_runtime_root", lambda: tmp_path)
     cfg = lb.build_config({"profile": "live-readonly", "region": "cn"}, None)
     assert cfg.profile == "live-readonly"
@@ -241,7 +240,6 @@ def test_connector_uses_environment_credentials(monkeypatch, tmp_path) -> None:
         "access_token": "connector-environment-token",
     }
     _set_longbridge_environment(monkeypatch, values)
-    monkeypatch.setattr(lb, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(lb_credentials, "get_runtime_root", lambda: tmp_path)
 
     cfg = lb.build_config({"profile": "live-readonly", "region": "cn"}, None)
@@ -266,7 +264,6 @@ def test_loader_and_connector_resolve_same_source(monkeypatch, tmp_path) -> None
     ):
         monkeypatch.delenv(env_name, raising=False)
     (tmp_path / "longbridge.json").write_text(json.dumps(values), encoding="utf-8")
-    monkeypatch.setattr(lb, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(lb_credentials, "get_runtime_root", lambda: tmp_path)
 
     connector = lb.build_config({"profile": "live-readonly"})
@@ -295,7 +292,6 @@ def test_connector_reports_conflict_without_sdk_call(monkeypatch, tmp_path) -> N
     }
     _set_longbridge_environment(monkeypatch, environment)
     (tmp_path / "longbridge.json").write_text(json.dumps(runtime_file), encoding="utf-8")
-    monkeypatch.setattr(lb, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(lb_credentials, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(
         lb,
@@ -327,7 +323,6 @@ def test_connector_status_redacts_credentials(monkeypatch, tmp_path) -> None:
         "authentication failed for " + "/".join(values.values())
     )
     _set_longbridge_environment(monkeypatch, values)
-    monkeypatch.setattr(lb, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(lb_credentials, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(lb, "longbridge_available", lambda: True)
     monkeypatch.setattr(
@@ -413,7 +408,6 @@ def test_service_check_connection_unconfigured_longbridge(monkeypatch, tmp_path)
         "LONGBRIDGE_ACCESS_TOKEN",
     ):
         monkeypatch.delenv(env_name, raising=False)
-    monkeypatch.setattr(lb, "get_runtime_root", lambda: tmp_path)
     monkeypatch.setattr(lb_credentials, "get_runtime_root", lambda: tmp_path)
     result = service.check_connection("longbridge-paper-sdk")
     assert result["status"] == "error"

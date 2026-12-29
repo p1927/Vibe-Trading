@@ -15,11 +15,12 @@ from src.tools.ocr import engine as ocr_engine
 
 
 @pytest.fixture(autouse=True)
-def _reset_config():
+def _reset_config(monkeypatch):
     """Reset the cached EnvConfig and plugin cache around each test."""
     reset_env_config()
     ocr_engine._reset_plugin_cache()
     yield
+    monkeypatch.undo()  # a test may have replaced _discover_plugins, which has no cache to clear
     reset_env_config()
     ocr_engine._reset_plugin_cache()
 
@@ -89,22 +90,15 @@ class TestEngineSelection:
         assert engine.is_cloud is True
 
     def test_llm_vision_unavailable_without_api_key(self, monkeypatch):
-        """llm-vision is_available returns False when no API key is set.
-
-        When the cloud engine is unavailable, get_ocr_engine falls back
-        to auto (local engines). The returned engine must NOT be llm-vision.
-        """
+        """An explicitly chosen engine that is unavailable raises; it is never swapped for another."""
         monkeypatch.setenv("VIBE_TRADING_OCR_ENGINE", "llm-vision")
         monkeypatch.setenv("LANGCHAIN_PROVIDER", "openai")
         monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "gpt-4o")
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         reset_env_config()
 
-        engine = ocr_engine.get_ocr_engine()
-        # Either no engine (no local OCR installed) or a local engine
-        if engine is not None:
-            assert engine.name != "llm-vision"
-            assert engine.is_cloud is False
+        with pytest.raises(RuntimeError, match="llm-vision"):
+            ocr_engine.get_ocr_engine()
 
     def test_llm_vision_available_even_for_unknown_model(self, monkeypatch):
         """llm-vision is available even if model name is unknown.

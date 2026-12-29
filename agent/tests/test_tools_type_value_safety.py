@@ -191,14 +191,10 @@ def paid_qveris(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(qt, "QVERIS_CONFIG_PATH", tmp_path / "qveris.json")
     monkeypatch.delenv("QVERIS_API_KEY", raising=False)
     monkeypatch.delenv("QVERIS_BASE_URL", raising=False)
-    qt._SESSION_SPEND.clear()
-    qt._SESSION_RESERVED.clear()
     qt.save_qveris_config(
         qt.QVerisConfig(enabled=True, api_key="sk-test", mode="paid", budget_credits_per_session=50.0)
     )
     yield
-    qt._SESSION_SPEND.clear()
-    qt._SESSION_RESERVED.clear()
 
 
 def _forbid_qveris_client(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -278,8 +274,8 @@ def test_qveris_execute_never_bills_an_invalid_request(
 
     assert payload["ok"] is False
     assert expected in payload["error"]
-    assert qt._SESSION_RESERVED == {}
-    assert qt._SESSION_SPEND == {}
+    assert qt._credit_ledger().pending("default") == 0.0
+    assert qt._credit_ledger().spent("default") == 0.0
 
 
 def test_qveris_execute_accepts_a_genuinely_empty_parameters_object(

@@ -49,6 +49,8 @@ def test_chat_works_without_the_trade_observability_span(monkeypatch: pytest.Mon
         return real_import(name, *a, **k)
 
     monkeypatch.setattr(builtins, "__import__", deny)
+    # Standalone vibe-trading: inside the monorepo a broken import there raises on purpose.
+    monkeypatch.setattr("src.providers.trade_minimax_pace.in_trade_stack", lambda: False)
     calls: list[int] = []
 
     def invoke(messages, config=None):

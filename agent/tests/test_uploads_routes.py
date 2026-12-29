@@ -144,9 +144,9 @@ def test_upload_does_not_block_health_while_disk_write_is_slow(monkeypatch: pyte
         time.sleep(1.5)
         return real_mkdir(self, *a, **kw)
 
-    monkeypatch.setattr(Path, "mkdir", _slow_mkdir)
-
     with TestClient(api_server.app, client=("127.0.0.1", 50000)) as client:
+        # Patched after startup: job registration would otherwise pay the sleep on every write.
+        monkeypatch.setattr(Path, "mkdir", _slow_mkdir)
         results: dict[str, object] = {}
 
         def _call_upload() -> None:

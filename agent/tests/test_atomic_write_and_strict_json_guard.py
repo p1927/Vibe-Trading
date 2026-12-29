@@ -18,7 +18,7 @@ _SKIP = ("/tests/", "/node_modules", "/.venv", "/frontend/", "/skills/")
 #: file -> (count, reason)
 WRITER_ALLOWED = {
     "channels/qq.py": (1, "streams a size-capped download to a temp file chunk by chunk, then renames: not an in-memory write"),
-    "memory/compression.py": (3, "shutil.copy2 archive copy (keeps mtime / mode of the original), not a text write"),
+    "memory/compression.py": (2, "shutil.copy2 archive copy (keeps mtime / mode of the original), not a text write"),
     "memory/versioning.py": (1, "the text of a .gitignore line ('*.tmp'), not a temp file"),
     "scheduled_research/store.py": (1, "os.replace to quarantine a corrupt store aside (a rename, not a write)"),
     "live/runtime/jobstore.py": (1, "os.replace to quarantine a corrupt store aside (a rename, not a write)"),
