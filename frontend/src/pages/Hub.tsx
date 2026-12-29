@@ -1618,7 +1618,7 @@ export function Hub() {
         <StatCard title={t("hub.cardSourceHealth")}>
           {(sourceAvailability?.length ?? 0) > 0 ? (
             <ul className="max-h-40 space-y-1 overflow-y-auto text-[11px]">
-              {sourceAvailability?.slice(0, 12).map((row) => (
+              {[...(sourceAvailability ?? [])].sort((a, b) => Number(a.status === "available") - Number(b.status === "available")).map((row) => (
                 <li key={`${row.vendor}:${row.capability}`} className="flex justify-between gap-2">
                   <span className="truncate">
                     {row.vendor}

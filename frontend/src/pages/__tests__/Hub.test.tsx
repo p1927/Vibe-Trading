@@ -37,6 +37,17 @@ beforeEach(() => {
 });
 
 describe("Hub page", () => {
+  it("source health lists every circuit, degraded ones first", async () => {
+    const rows = Array.from({ length: 15 }, (_, i) => ({ vendor: `v${i}`, capability: "f", status: "available" }));
+    mocked.getHubStatus.mockResolvedValue(
+      status({ source_availability: [...rows, { vendor: "zed", capability: "f", status: "unavailable" }] }),
+    );
+    render(<Hub />);
+    const down = await screen.findByText("zed · f");
+    expect(down.closest("ul")?.querySelectorAll("li")).toHaveLength(16);
+    expect(down.closest("ul")?.querySelector("li")).toHaveTextContent("zed · f");
+  });
+
   it("D393: a closed LLM-Wiki is a deferral notice, never a paused pipeline", async () => {
     mocked.getHubStatus.mockResolvedValue(
       status({
