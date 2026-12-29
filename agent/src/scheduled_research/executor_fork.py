@@ -24,7 +24,11 @@ from src.scheduled_research.job_tier_policy import (
     is_operational_tier_job,
 )
 from src.scheduled_research.models import DeliveryRecord, JobStatus, ScheduledResearchJob
-from src.scheduled_research.run_outcome import record_interrupted_run, store_result_summary
+from src.scheduled_research.run_outcome import (
+    LAST_RESULT_CONFIG_KEY,
+    record_interrupted_run,
+    store_result_summary,
+)
 from src.scheduled_research.staleness import (
     _autonomous_watch_target_running,
     _request_pipeline_cancel_on_dispatch_timeout,
@@ -513,9 +517,14 @@ class ForkExecutorBehaviour:
         except ImportError:
             return
         detail = str(error) if error else ""
+        # A run that says it did nothing is not a success: `completed` would resolve the job's failure issue.
+        summary = job.config.get(LAST_RESULT_CONFIG_KEY)
+        skipped = error is None and isinstance(summary, dict) and (
+            summary.get("skipped") is True or summary.get("status") == "skipped"
+        )
         emit_job_rollup(
             JobRollup(
-                status=final.value, had_errors=error is not None,
+                status="skipped" if skipped else final.value, had_errors=error is not None,
                 had_work=error is None or bool(job.last_error), job_type=job_type, job_id=job.id,
                 detail={"last_error": detail},
             ),

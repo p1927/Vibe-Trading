@@ -42,4 +42,14 @@ describe("JobsPanel data gaps", () => {
     render(<JobsPanel {...props} runs={[job]} />);
     expect(screen.getByTestId("missed-runs-snap")).toHaveTextContent("3 scheduled run(s) did not happen");
   });
+
+  it("does not show a skipped run as a clean success", () => {
+    const job = {
+      id: "snap2", prompt: "snapshot", schedule: "0 16 * * *", status: "completed", paused: false,
+      last_run_at: 1_790_000_000_000, last_error: null, config: {},
+      last_result_summary: { skipped: true, reason: "session_running" },
+    } as unknown as ScheduledRun;
+    render(<JobsPanel {...props} runs={[job]} />);
+    expect(screen.getByTestId("result-note-snap2")).toHaveTextContent("skipped — session_running");
+  });
 });
