@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Loader2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { FactorDetailResponse } from "@/lib/knowledgeEngine";
@@ -18,6 +18,9 @@ export function FactorPedagogyLink({ factorKey, label }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const current = useRef(factorKey);
+  current.current = factorKey;
+
   useEffect(() => {
     setOpen(false);
     setDetail(null);
@@ -31,13 +34,15 @@ export function FactorPedagogyLink({ factorKey, label }: Props) {
     if (!next || detail || loading) return;
     setLoading(true);
     setError(null);
+    // an answer for a factor the user has since left is dropped, not shown under the new one
+    const isCurrent = () => current.current === factorKey;
     void api
       .getKnowledgeFactor(factorKey)
-      .then((response) => setDetail(response))
+      .then((response) => isCurrent() && setDetail(response))
       .catch((err: unknown) => {
-        setError(err instanceof ApiError ? err.message : "Factor detail is unavailable.");
+        if (isCurrent()) setError(err instanceof ApiError ? err.message : "Factor detail is unavailable.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => isCurrent() && setLoading(false));
   };
 
   const pedagogy = detail?.pedagogy;

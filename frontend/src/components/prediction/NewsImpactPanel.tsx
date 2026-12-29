@@ -118,6 +118,9 @@ export function NewsImpactPanel({
     Record<string, { status: "loading" | "ok" | "error"; data?: NewsFactorScenarioTimelineResponse; message?: string }>
   >({});
 
+  const horizonRef = useRef(horizonDays);
+  horizonRef.current = horizonDays;
+
   const toggleFactorTimeline = useCallback(
     (factorId: string, shockPct?: number) => {
       if (expandedFactor === factorId) {
@@ -125,11 +128,13 @@ export function NewsImpactPanel({
         return;
       }
       setExpandedFactor(factorId);
-      if (factorTimelines[factorId]) return;
+      if (factorTimelines[factorId] && factorTimelines[factorId].status !== "error") return; // an error is retried
+      const horizonAtRequest = horizonDays;
       setFactorTimelines((prev) => ({ ...prev, [factorId]: { status: "loading" } }));
       void api
         .getNewsFactorScenarioTimeline("NIFTY", factorId, shockPct, horizonDays)
         .then((res) => {
+          if (horizonRef.current !== horizonAtRequest) return;
           if (res.status !== "ok") {
             setFactorTimelines((prev) => ({
               ...prev,
@@ -140,6 +145,7 @@ export function NewsImpactPanel({
           setFactorTimelines((prev) => ({ ...prev, [factorId]: { status: "ok", data: res } }));
         })
         .catch((e) => {
+          if (horizonRef.current !== horizonAtRequest) return;
           setFactorTimelines((prev) => ({
             ...prev,
             [factorId]: { status: "error", message: e instanceof Error ? e.message : "Failed to load timeline" },
@@ -244,15 +250,18 @@ export function NewsImpactPanel({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showRejected}
-              onChange={(e) => setShowRejected(e.target.checked)}
-              className="h-3 w-3"
-            />
-            Show rejected
-          </label>
+          {/* pushed reports carry no rejected rows and this panel does not refetch them: no dead control */}
+          {pushDriven ? null : (
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showRejected}
+                onChange={(e) => setShowRejected(e.target.checked)}
+                className="h-3 w-3"
+              />
+              Show rejected
+            </label>
+          )}
           <button
             type="button"
             onClick={() => void load(true)}

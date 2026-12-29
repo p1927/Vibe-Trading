@@ -151,7 +151,7 @@ export function BacktestEvaluationPanel({
             </p>
           ) : null}
           <p className="text-[10px] text-muted-foreground">
-            14d macro direction near 50% is expected; use magnitude and scenarios for sizing.
+            {report.horizon_days}d macro direction near 50% is expected; use magnitude and scenarios for sizing.
           </p>
           {isHybrid && hybridHitRate != null && macroHitRate != null ? (
             <p className="text-[10px] text-muted-foreground">

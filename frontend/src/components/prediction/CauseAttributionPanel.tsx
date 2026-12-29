@@ -37,7 +37,6 @@ export function CauseAttributionPanel({ artifact }: Props) {
   if (!rows.length) return null;
 
   const maxAbs = Math.max(...rows.map((r) => Math.abs(r.value)), 0.01);
-  const coverage = channels._coverage;
 
   return (
     <div className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
@@ -46,8 +45,7 @@ export function CauseAttributionPanel({ artifact }: Props) {
           Cause channel attribution
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Ridge marginal share by macro channel — from forecast lab when{" "}
-          <span className="font-mono">INDEX_PREDICTION_LAB_ENABLED=1</span>. Not the live headline merge.
+          The macro model's per-factor contributions grouped by channel: the Ridge part of the forecast, not the whole headline.
         </p>
       </div>
 
@@ -72,11 +70,6 @@ export function CauseAttributionPanel({ artifact }: Props) {
         })}
       </ul>
 
-      {coverage != null && Number.isFinite(Number(coverage)) ? (
-        <p className="text-[10px] text-muted-foreground">
-          Channel coverage {Math.round(Number(coverage) * 100)}% of mapped macro factors.
-        </p>
-      ) : null}
     </div>
   );
 }

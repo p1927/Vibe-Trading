@@ -33,7 +33,8 @@ export function ConstituentDrivers({ signals = [], limit = null }: Props) {
   );
 
   const totalPages = Math.ceil(rows.length / pageSize);
-  const pageRows = rows.slice(page * pageSize, page * pageSize + pageSize);
+  const shownPage = Math.min(page, Math.max(0, totalPages - 1)); // a rerun can return fewer rows
+  const pageRows = rows.slice(shownPage * pageSize, shownPage * pageSize + pageSize);
 
   if (!rows.length) {
     return (
@@ -55,20 +56,20 @@ export function ConstituentDrivers({ signals = [], limit = null }: Props) {
           <div className="flex items-center gap-2 text-[10px]">
             <button
               type="button"
-              disabled={page === 0}
+              disabled={shownPage === 0}
               className="rounded border px-2 py-0.5 disabled:opacity-40"
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              onClick={() => setPage(Math.max(0, shownPage - 1))}
             >
               Prev
             </button>
             <span className="text-muted-foreground">
-              {page + 1} / {totalPages}
+              {shownPage + 1} / {totalPages}
             </span>
             <button
               type="button"
-              disabled={page >= totalPages - 1}
+              disabled={shownPage >= totalPages - 1}
               className="rounded border px-2 py-0.5 disabled:opacity-40"
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              onClick={() => setPage(Math.min(totalPages - 1, shownPage + 1))}
             >
               Next
             </button>

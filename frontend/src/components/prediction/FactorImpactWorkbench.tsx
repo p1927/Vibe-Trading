@@ -71,6 +71,8 @@ export function FactorImpactWorkbench({
   // Unknown stays unknown: a missing headline return is not a 0% baseline.
   const baselineReturn = finiteOrNull(artifact.prediction?.expected_return_pct);
   const spot = artifact.spot ?? 0;
+  // A headline can drive a factor the model did not rank: it joins the list, or the shock would move another factor.
+  const [triggerFactor, setTriggerFactor] = useState<string | null>(null);
   const baselineLevel = spot > 0 && baselineReturn != null ? spot * (1 + baselineReturn / 100) : null;
 
   const rankedFactors = useMemo(() => {
@@ -99,13 +101,13 @@ export function FactorImpactWorkbench({
       list.push({ factor: f, label: row.label || factorLabel(f) });
     }
     // The key causal drivers stay selectable (their history/news) even when the model ranked none of them.
-    for (const f of PINNED_CAUSAL_FACTORS) {
+    for (const f of [...PINNED_CAUSAL_FACTORS, ...(triggerFactor ? [triggerFactor] : [])]) {
       if (keys.has(f)) continue;
       keys.add(f);
       list.push({ factor: f, label: factorLabel(f) });
     }
     return list;
-  }, [contributors, artifact.global_factors]);
+  }, [contributors, artifact.global_factors, triggerFactor]);
 
   const channelRows = useMemo(() => {
     if (!channelAttribution) return [];
@@ -171,6 +173,7 @@ export function FactorImpactWorkbench({
   const onTriggerSelect = (trigger: PlaygroundTrigger) => {
     const state = triggerToWorkbenchState(trigger);
     setSelectedTriggerId(trigger.id || null);
+    setTriggerFactor(state.primaryFactor);
     setActiveFactor(state.primaryFactor);
     setShockPct(state.shockPct);
     setEventPresetId(state.eventPresetId);

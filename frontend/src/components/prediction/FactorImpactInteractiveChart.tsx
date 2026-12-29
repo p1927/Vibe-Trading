@@ -177,7 +177,7 @@ export function FactorImpactInteractiveChart({
       .filter((e) => e.days_from_now != null && e.days_from_now >= 0 && e.days_from_now <= horizonDays && baselineLevels[e.days_from_now] != null)
       .map((e) => ({
         name: e.label || e.event_type,
-        coord: [String(e.days_from_now), baselineLevels[e.days_from_now ?? 0]],
+        coord: [`D${days[e.days_from_now ?? 0]}`, baselineLevels[e.days_from_now ?? 0]], // the category name, not its number
       }));
 
     const series: Array<Record<string, unknown> & { name: string }> = [
@@ -288,7 +288,6 @@ export function FactorImpactInteractiveChart({
     chartMode,
     activeCurve,
     activeFactor,
-    forecastPath,
     horizonDays,
     spot,
     baselineReturnPct,

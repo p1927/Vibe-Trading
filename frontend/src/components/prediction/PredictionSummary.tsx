@@ -272,7 +272,14 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           {horizonDays}-day forecast.
         </div>
       ) : null}
-      {(lowDirectionConf || directionReturnConflict) && !pred.sign_conflict ? (
+      {directionReturnConflict && !pred.sign_conflict ? (
+        <div data-testid="direction-return-conflict" className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+          The direction call ({directionView}) and the expected return ({formatSignedPercent(expected)}) point opposite
+          ways: treat this forecast with caution.
+        </div>
+      ) : null}
+
+      {lowDirectionConf && !pred.sign_conflict ? (
         <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
           Calibrated direction confidence is modest (
           {direction.value != null ? `${Math.round(direction.value * 100)}%` : "—"}) — raw model score{" "}
