@@ -113,3 +113,20 @@ def test_ocr_refuses_unserved_provider(monkeypatch):
     reset_env_config()
     with pytest.raises(provider_gate.ProviderRefused):
         _resolve_provider_config()
+
+
+def test_vision_ocr_never_sends_a_minimax_call_to_the_openai_url(monkeypatch) -> None:
+    from src.config.accessor import reset_env_config
+    from src.tools.ocr.llm_vision_ocr import _resolve_provider_config
+
+    monkeypatch.setattr(provider_gate, "ENFORCE", True)
+    monkeypatch.setenv("LANGCHAIN_PROVIDER", "minimax")
+    monkeypatch.setenv("MINIMAX_API_KEY", "")
+    monkeypatch.delenv("MINIMAX_BASE_URL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "other-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://elsewhere.example/v1")
+    reset_env_config()
+
+    config = _resolve_provider_config()
+    assert config["base_url"] == "https://api.minimax.io/v1"
+    assert config["api_key"] == ""
