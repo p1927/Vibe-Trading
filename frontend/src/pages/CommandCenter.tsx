@@ -249,10 +249,11 @@ function useCommandCenterStream(agentId: string) {
   return { status, positions, prediction, news, legErrors, revision, newEventKeys };
 }
 
-/** Placeholder text for a panel with no data yet: "Connecting…" only while a connection is being made. */
+/** Placeholder text for a panel with no data yet. "reconnecting" follows a failed connection and lasts as long as the
+ * server stays away, so it says disconnected too. */
 function waitingText(status: SSEStatus, whenConnected: string): string {
   if (status === "connected") return whenConnected;
-  return status === "disconnected" ? "Live feed disconnected — no data." : "Connecting…";
+  return status === "reconnecting" ? "Live feed disconnected — reconnecting…" : "Live feed disconnected — no data.";
 }
 
 function LiveDot({ status }: { status: SSEStatus }) {

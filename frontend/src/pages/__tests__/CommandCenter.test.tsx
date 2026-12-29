@@ -83,6 +83,13 @@ describe("CommandCenter page", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("a refused stream that is being retried says disconnected too", async () => {
+    sse.status = "reconnecting";
+    await renderForAlpha();
+    expect(screen.getAllByText("Live feed disconnected — reconnecting…").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Connecting…")).toBeNull();
+  });
+
   it("a dead stream says disconnected, not 'Connecting…' forever", async () => {
     sse.status = "disconnected";
     await renderForAlpha();
