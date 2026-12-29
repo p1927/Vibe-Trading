@@ -745,9 +745,11 @@ def place_order(
         return {"status": "error", "error": "quantity is required for OpenAlgo orders"}
     try:
         qty = int(quantity)
+        if qty != float(quantity):  # 1.5 must not silently order 1
+            return {"status": "error", "error": "quantity must be a whole number"}
         if qty <= 0:
             return {"status": "error", "error": "quantity must be positive"}
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return {"status": "error", "error": "quantity must be an integer"}
 
     type_token = str(order_type or "").strip().lower()
