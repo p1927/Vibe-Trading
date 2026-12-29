@@ -332,10 +332,22 @@ def test_write_run_dir_materializes_files(
 def test_select_multi_market_codes_covers_all_markets(profitable_journal: Path) -> None:
     profile = extract_shadow_profile(profitable_journal)
     selection = select_multi_market_codes(profile, per_market_count=3)
-    assert set(selection.keys()) == {"china_a", "hk", "us", "crypto"}
+    assert set(selection.keys()) == {"india", "china_a", "hk", "us", "crypto"}
     for market, codes in selection.items():
         assert 1 <= len(codes) <= 3
         assert all(codes)
+
+
+@pytest.mark.unit
+def test_india_journal_shadow_runs_on_india_basket(profitable_journal: Path) -> None:
+    """An NSE journal is backtested on NSE codes in INR, and its rules fire on them."""
+    profile = extract_shadow_profile(profitable_journal)
+    codes = select_multi_market_codes(profile)["india"]
+    assert {code_currency(c) for c in codes} == {"INR"}
+    namespace: dict = {}
+    exec(render_signal_engine(profile), namespace)
+    assert namespace["_market_of"](codes[0]) == "india"
+    assert namespace["_market_of"]("500325.BO") == "india"
 
 
 @pytest.mark.unit
@@ -384,7 +396,7 @@ def test_run_shadow_backtest_with_mocked_runner(
     )
     assert isinstance(result, ShadowBacktestResult)
     assert result.shadow_id == profile.shadow_id
-    assert set(result.per_market.keys()) == {"china_a", "hk", "us", "crypto"}
+    assert set(result.per_market.keys()) == {"india", "china_a", "hk", "us", "crypto"}
     assert result.combined["final_value"] == 1_012_345.0
     assert result.combined["sharpe"] == 1.5
     assert result.shadow_total_pnl == pytest.approx(12_345.0)
@@ -553,7 +565,7 @@ def test_group_selection_by_currency_default_markets(
     profile = extract_shadow_profile(profitable_journal)
     selection = select_multi_market_codes(profile, per_market_count=3)
     groups = _group_selection_by_currency(selection)
-    assert set(groups.keys()) == {"CNY", "HKD", "USD"}
+    assert set(groups.keys()) == {"INR", "CNY", "HKD", "USD"}
     assert set(groups["CNY"].keys()) == {"china_a"}
     assert set(groups["HKD"].keys()) == {"hk"}
     assert set(groups["USD"].keys()) == {"us", "crypto"}
@@ -606,6 +618,7 @@ def test_run_shadow_backtest_runs_once_per_currency(
 
     calls: list[dict[str, object]] = []
     metrics = {
+        "INR": {"total_return_abs": 50.0, "sharpe": 0.5},
         "CNY": {"total_return_abs": 100.0, "sharpe": 1.0},
         "HKD": {"total_return_abs": 200.0, "sharpe": 2.0},
         "USD": {"total_return_abs": 300.0, "sharpe": 3.0},
@@ -616,15 +629,15 @@ def test_run_shadow_backtest_runs_once_per_currency(
         window_end="2026-06-30",
         run_backtest_fn=_recording_stub(metrics, calls),
     )
-    assert len(calls) == 3
-    assert {c["pool"] for c in calls} == {"CNY", "HKD", "USD"}
+    assert len(calls) == 4
+    assert {c["pool"] for c in calls} == {"INR", "CNY", "HKD", "USD"}
     for call in calls:
         currencies = {code_currency(c) for c in call["codes"]}  # type: ignore[union-attr]
         assert len(currencies) == 1
     from src.shadow_account.backtester import _cache_key
     digest = _cache_key(profile, "2026-01-01", "2026-06-30")
     assert (runs_dir(profile.shadow_id) / f"shadow_result_{digest}.json").exists()
-    assert set(result.per_market.keys()) == {"china_a", "hk", "us", "crypto"}
+    assert set(result.per_market.keys()) == {"india", "china_a", "hk", "us", "crypto"}
 
 
 @pytest.mark.unit
@@ -637,6 +650,7 @@ def test_per_market_rows_come_from_own_currency_group(
 
     calls: list[dict[str, object]] = []
     metrics = {
+        "INR": {"total_return_abs": 50.0, "sharpe": 0.5},
         "CNY": {"total_return_abs": 100.0, "sharpe": 1.0},
         "HKD": {"total_return_abs": 200.0, "sharpe": 2.0},
         "USD": {"total_return_abs": 300.0, "sharpe": 3.0},
@@ -664,6 +678,7 @@ def test_headline_pnl_uses_source_market_currency(
 
     calls: list[dict[str, object]] = []
     metrics = {
+        "INR": {"total_return_abs": 50.0, "sharpe": 0.5},
         "CNY": {"total_return_abs": 100.0, "sharpe": 1.0},
         "HKD": {"total_return_abs": 200.0, "sharpe": 2.0},
         "USD": {"total_return_abs": 300.0, "sharpe": 3.0},
@@ -714,6 +729,7 @@ def test_currency_group_failure_is_isolated(
 
     calls: list[dict[str, object]] = []
     metrics = {
+        "INR": {"total_return_abs": 50.0, "sharpe": 0.5},
         "HKD": {"total_return_abs": 200.0, "sharpe": 2.0},
         "USD": {"total_return_abs": 300.0, "sharpe": 3.0},
     }
@@ -725,13 +741,13 @@ def test_currency_group_failure_is_isolated(
             metrics, calls, fail_pools=frozenset({"CNY"}),
         ),
     )
-    assert len(calls) == 3
+    assert len(calls) == 4
     assert result.per_market["china_a"] == {}
     assert result.per_market["hk"]["sharpe"] == 2.0
     assert result.per_market["us"]["sharpe"] == 3.0
     assert "error" not in result.combined
-    assert result.combined["total_return_abs"] == 200.0
-    assert result.shadow_total_pnl == 200.0
+    assert result.combined["total_return_abs"] == 50.0
+    assert result.shadow_total_pnl == 50.0
 
 
 @pytest.mark.unit
@@ -748,10 +764,10 @@ def test_all_currency_groups_failure(
         window_start="2026-01-01",
         window_end="2026-06-30",
         run_backtest_fn=_recording_stub(
-            {}, calls, fail_pools=frozenset({"CNY", "HKD", "USD"}),
+            {}, calls, fail_pools=frozenset({"INR", "CNY", "HKD", "USD"}),
         ),
     )
-    assert len(calls) == 3
+    assert len(calls) == 4
     assert result.combined.get("error")
     assert result.shadow_total_pnl is None
     assert result.delta_pnl is None

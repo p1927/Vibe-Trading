@@ -9,8 +9,9 @@ interface Props {
   limit?: number | null;
 }
 
-function fmtWeight(w: number | undefined): string {
-  if (w == null || !Number.isFinite(w)) return "—";
+/** An index member never weighs 0%: 0 is the backend's placeholder for "no published weight" (`weight_missing`). */
+export function fmtWeight(w: number | undefined): string {
+  if (w == null || !Number.isFinite(w) || w <= 0) return "—";
   const pct = w <= 1 ? w * 100 : w;
   return `${pct.toFixed(2)}%`;
 }

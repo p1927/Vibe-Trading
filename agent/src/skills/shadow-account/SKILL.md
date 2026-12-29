@@ -1,6 +1,6 @@
 ---
 name: shadow-account
-description: "Shadow Account — 从用户交割单提炼盈利模式（3-5 条人话规则）→ 跨 A股/港股/美股/crypto 多市场回测 → 差值归因 → 8-section PDF 报告。叙事：你的影子，没有情绪噪音。"
+description: "Shadow Account — 从用户交割单提炼盈利模式（3-5 条人话规则）→ 跨 印度/A股/港股/美股/crypto 多市场回测 → 差值归因 → 8-section PDF 报告。叙事：你的影子，没有情绪噪音。"
 category: analysis
 ---
 
@@ -19,7 +19,7 @@ category: analysis
    - 向用户 confirm："这些规则像你本人吗？" 如果用户说"不像"，提高 `min_support` 重跑
 2. `run_shadow_backtest(shadow_id=..., journal_path=...)`
    - 返回 per-market 指标 + `delta_pnl` + attribution breakdown
-   - 默认四市场并跑（china_a/hk/us/crypto）
+   - 默认五市场并跑（india/china_a/hk/us/crypto）
 3. `render_shadow_report(shadow_id=...)`
    - 生成 HTML + PDF（weasyprint 失败时自动降级成 HTML-only）
    - 返回 `html_path` / `pdf_path` / `delta_pnl`

@@ -1278,7 +1278,16 @@ def simulate_index_prediction(
         pred = doc.prediction or {}
         bottom_up = float(pred.get("bottom_up_return_pct") or 0.0)
         headline = float(pred.get("expected_return_pct") or 0.0)
-        horizon_days = body.horizon_days or (doc.horizon or {}).get("days")
+        stored_days = (doc.horizon or {}).get("days")
+        # the bottom-up leg and the baseline are the stored run's: at another horizon the sum would mix two
+        if stored_days and body.horizon_days and body.horizon_days != int(stored_days):
+            return SimulateIndexPredictionResponse(
+                status="error",
+                ticker=key,
+                message=f"The stored forecast is for {int(stored_days)} days, not {body.horizon_days}. "
+                f"Run analysis at {body.horizon_days} days to simulate it.",
+            )
+        horizon_days = stored_days or body.horizon_days
         calibration = load_calibration_from_doc(doc)
         india_vix = macro.get("india_vix")
         if india_vix is None and isinstance(doc.regime, dict):

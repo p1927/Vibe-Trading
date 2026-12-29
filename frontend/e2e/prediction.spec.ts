@@ -200,3 +200,62 @@ test.describe('Predictions panel — Forecast Engine tab', () => {
     await expect(page.getByText('No forecast_engine recipes registered.')).toBeVisible({ timeout: 15_000 })
   })
 })
+
+test.describe('Predictions panel — honesty states', () => {
+  const NEWS = {
+    status: 'ok',
+    report: {
+      status: 'ok',
+      items: [
+        {
+          id: 'n1',
+          title: 'RBI holds the repo rate',
+          source: 'Mint',
+          single_source: true,
+          verification_status: 'approved',
+          predicted: { forecast_available: false, no_forecast_reason: 'legacy_fabricated_forecast' },
+        },
+      ],
+    },
+  }
+
+  test('a single-source story with a legacy forecast says both, never a number', async ({ page }) => {
+    await open(page, '/prediction', { '/trade/index-prediction/news-impact': NEWS })
+    await expect(page.getByText('Single source').first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('No forecast', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText(/retired fixed-constant model/).first()).toBeVisible()
+    await expectCleanMount(page)
+  })
+
+  test('a roster member with no published weight shows a dash, not 0.00%', async ({ page }) => {
+    const artifact = {
+      ...ARTIFACT,
+      constituent_signals: [
+        { symbol: 'RELIANCE', weight: 0.09, events: [], factors: [] },
+        { symbol: 'BSE', weight: 0, events: [], factors: [] }, // weight_missing placeholder
+      ],
+    }
+    await open(page, '/prediction', {
+      '/trade/index-prediction': { status: 'ok', ticker: 'NIFTY', artifact },
+    })
+    const row = page.getByRole('row', { name: /BSE/ })
+    await expect(row).toBeVisible({ timeout: 15_000 })
+    await expect(row.getByRole('cell').nth(2)).toHaveText('—')
+    await expect(page.getByRole('row', { name: /RELIANCE/ }).getByRole('cell').nth(2)).toHaveText('9.00%')
+    await row.screenshot({ path: '.e2e-cache/weight-missing-row.png' })
+  })
+
+  test('a request-validation 422 shows which input was refused', async ({ page }) => {
+    await installPredictionMock(page)
+    await page.route('**/trade/index-prediction/news-impact*', (route) =>
+      route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: [{ loc: ['query', 'horizon_days'], msg: 'Input should be greater than 0' }] }),
+      }),
+    )
+    mock = { writes: [], unexpectedWrites: [] } as unknown as Mock
+    await page.goto('/prediction')
+    await expect(page.getByText('horizon_days: Input should be greater than 0').first()).toBeVisible({ timeout: 15_000 })
+  })
+})

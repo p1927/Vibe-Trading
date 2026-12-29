@@ -1030,9 +1030,11 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
 
     # Warm the positioning view's per-day report cache (strike ladder, participant OI/volume), so its
     # first page load does not fetch ~40 NSE files. Only days not yet cached are fetched.
-    from trade_integrations.stock_simulator.client import StockSimulatorClient
+    # In-process, not through the simulator service: the service answers on its own clock, which off-hours is the
+    # market-closed fallback replay, and would cap the day; this job runs on the wall clock (D585).
+    from trade_integrations.dataflows.index_research.nifty_positioning import nifty_positioning
 
-    positioning = StockSimulatorClient().get_nifty_positioning(day=trading_day).get("data") or {}
+    positioning = nifty_positioning(day=trading_day)
     summary["positioning_participants_date"] = positioning.get("participants_date")
     return summary
 
