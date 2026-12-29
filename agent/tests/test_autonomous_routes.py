@@ -485,3 +485,14 @@ def test_unknown_configuration_choice_is_rejected(client: TestClient) -> None:
     )
 
     assert response.status_code == 400
+
+
+def test_approve_plan_passes_watch_warnings_to_the_caller(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from trade_integrations.autonomous_agents import plan_approval
+
+    monkeypatch.setattr(
+        plan_approval, "approve_agent_plan",
+        lambda *a, **k: {"status": "ok", "agent": {}, "watch_activation_warnings": ["no watch"]},
+    )
+    response = client.post("/autonomous-agents/a1/approve-plan", json={})
+    assert response.json()["watch_activation_warnings"] == ["no watch"]

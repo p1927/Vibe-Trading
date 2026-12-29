@@ -497,8 +497,15 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       });
       if (!ok) return;
       setApprovalLoading(true);
-      await api.approveAutonomousPlan(agentId, widget.widget_id);
-      toast.success("Plan approved — Nautilus watchers are live");
+      const res = await api.approveAutonomousPlan(agentId, widget.widget_id);
+      if (res.watch_activation_warnings?.length) {
+        toast.warning(`Plan approved, but watching may not be running: ${res.watch_activation_warnings.join("; ")}`, {
+          duration: Infinity,
+          closeButton: true,
+        });
+      } else {
+        toast.success("Plan approved — Nautilus watchers are live");
+      }
       onPlanApprovalChange?.();
       window.dispatchEvent(new Event("autonomous-agents-refresh"));
     } catch (err) {

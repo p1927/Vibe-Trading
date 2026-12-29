@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { TradePlanWidgetCard } from "@/components/chat/TradePlanWidgetCard";
 import { api, type TradePlanWidget } from "@/lib/api";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 
 const planWidget = {
   type: "trade_plan.widget",
@@ -118,6 +119,18 @@ describe("TradePlanWidgetCard order safety", () => {
     expect(approve).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Back to the agent's plan" }));
     expect(approve).not.toBeDisabled();
+  });
+
+  it("approval with watch warnings does not claim the watchers are live", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "approveAutonomousPlan").mockResolvedValue({ status: "ok", watch_activation_warnings: ["no watch"] } as never);
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.warning).mockClear();
+    render(<TradePlanWidgetCard widget={planWidget} autonomousMode approvalState="pending" agentId="a1" />);
+    fireEvent.click(await screen.findByText(/Approve & start watching/));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve plan" }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("no watch"), expect.anything()));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("cancelling the approve confirm sends nothing", async () => {
