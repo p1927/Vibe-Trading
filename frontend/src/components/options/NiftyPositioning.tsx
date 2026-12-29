@@ -438,7 +438,7 @@ export function NiftyPositioning() {
           <input type="date" className={SELECT} value={day} onChange={(e) => setDay(e.target.value)} />
         </label>
       </div>
-      <Today data={live} close={last?.levels ? { date: last.date, levels: last.levels } : null} />
+      <Today data={live} failed={!!intraday.error} close={last?.levels ? { date: last.date, levels: last.levels } : null} />
       {live?.grid && <Intraday flow={live.grid} spot={live.spot} />}
       {!data && !error && (
         <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">

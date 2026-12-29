@@ -1026,3 +1026,15 @@ def test_pop_forecast_reuses_only_a_current_snapshot(
     else:  # falls through to a fresh run, which has no hub context here
         with pytest.raises(RuntimeError, match="no cached forecast context"):
             india_options_routes._quantile_forecast_for_pop("NIFTY", 7)
+
+
+def test_research_with_no_chain_is_an_error_with_its_reason_not_an_empty_ranking(monkeypatch):
+    from types import SimpleNamespace
+
+    from trade_integrations.dataflows.options_research import aggregator
+    from src.tools.india_options_research_tool import IndiaOptionsResearchTool
+
+    stage = SimpleNamespace(stage="chain", status="error", errors=["no chain for NIFTY"])
+    doc = SimpleNamespace(ranked_strategies=[], chain_snapshot={}, stages=[stage])
+    monkeypatch.setattr(aggregator, "run_options_research", lambda *a, **k: doc)
+    assert json.loads(IndiaOptionsResearchTool().execute(ticker="NIFTY")) == {"ok": False, "error": "no chain for NIFTY"}

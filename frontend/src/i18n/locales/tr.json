@@ -6278,6 +6278,7 @@
     "off": "kapalı",
     "lastWorker": "Son işçi: {{processed}} işlendi",
     "workerErrors": " · {{n}} hata",
+    "drainStalled": "{{tickers}} için haber işleme takıldı: {{deferred}} öğe ertelendi, hiçbir şey kaydedilmedi. Son çalışma {{at}}.",
     "cardVerified": "Doğrulanmış haberler (sayılar)",
     "recordsN": "{{n}} kayıt",
     "noVerified": "Doğrulanmış haber istatistiği yok",

@@ -30,6 +30,21 @@ describe("GlobalMarketsPanel India cards", () => {
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(4);
   });
 
+  it("a closed market with no quote is not labelled LIVE and says why", async () => {
+    vi.spyOn(api, "getHubIndexHistoryBars").mockResolvedValue({ bars: [] } as never);
+    vi.spyOn(api, "getHubMarketDataSpot").mockResolvedValue({ status: "error", spot: null, session_open: false, error: "no spot quote" } as never);
+    render(<GlobalMarketsPanel activeTab="IN" onTabChange={() => {}} />);
+    await waitFor(() => expect(screen.getAllByText("no spot quote")).toHaveLength(4));
+    expect(screen.queryByText("LIVE")).toBeNull();
+  });
+
+  it("only a broker quote is labelled live; recorded bars say so", async () => {
+    vi.spyOn(api, "getHubMarketDataSpot").mockResolvedValue({ spot: {} } as never);
+    render(<GlobalMarketsPanel activeTab="IN" onTabChange={() => {}} />);
+    await waitFor(() => expect(screen.getAllByText("LAST BAR")).toHaveLength(4));
+    expect(screen.queryByText("LIVE")).toBeNull();
+  });
+
   it("a real prev_close gives the day change", async () => {
     vi.spyOn(api, "getHubMarketDataSpot").mockResolvedValue({ spot: { ltp: 24500, prev_close: 24400 } } as never);
     render(<GlobalMarketsPanel activeTab="IN" onTabChange={() => {}} />);

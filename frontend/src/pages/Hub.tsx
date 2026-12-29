@@ -1337,7 +1337,7 @@ export function Hub() {
             </span>
             <span className="text-muted-foreground">·</span>
             <span className="tabular-nums">
-              {t("hub.distilledN", { n: newsInventory?.distilled_in_union ?? "—" })}
+              {t("hub.distilledN", { n: newsInventory?.distilled_in_union == null ? "—" : `${newsInventory.distilled_in_union}${newsInventory.distilled_capped ? "+" : ""}` })}
             </span>
             <span className="text-muted-foreground">·</span>
             <span className="tabular-nums text-red-700 dark:text-red-300">
@@ -1441,7 +1441,7 @@ export function Hub() {
         {newsView === "list" && filteredNews.length ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span className="tabular-nums">
-              {t("hub.rangeOf", { start: newsRangeStart, end: newsRangeEnd, total: totalNewsCount })}
+              {t("hub.rangeOf", { start: newsRangeStart, end: newsRangeEnd, total: !clientPaged && newsInventory?.distilled_capped ? `${totalNewsCount}+` : totalNewsCount })}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -1489,6 +1489,20 @@ export function Hub() {
               <p className="text-[11px] text-muted-foreground">
                 {t("hub.lastWorker", { processed: staging.worker_last.processed ?? "—" })}
                 {(staging.worker_last.errors ?? 0) > 0 ? t("hub.workerErrors", { n: staging.worker_last.errors }) : ""}
+              </p>
+            ) : null}
+            {hub.news_pipeline?.drain_stalled?.length ? (
+              <p role="alert" className="text-[11px] font-medium text-destructive">
+                {t("hub.drainStalled", {
+                  tickers: hub.news_pipeline.drain_stalled.join(", "),
+                  deferred: staging?.worker_last?.deferred ?? "—",
+                  at: staging?.worker_last?.finished_at ? formatIst(staging.worker_last.finished_at) : "—",
+                })}
+                {staging?.worker_last?.defer_error ?? staging?.worker_last?.error ? (
+                  <span className="block break-words font-normal">
+                    {staging.worker_last.defer_error ?? staging.worker_last.error}
+                  </span>
+                ) : null}
               </p>
             ) : null}
           </div>

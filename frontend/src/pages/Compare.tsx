@@ -302,6 +302,8 @@ export function Compare() {
 function Comparison({ baseline, scope }: { baseline: string; scope: RunDetailParams }) {
   const { t } = useTranslation();
   const [runs, setRuns] = useState<RunListItem[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
+  const [listAttempt, setListAttempt] = useState(0);
   const [leftId, setLeftId] = useState(baseline);
   const [rightId, setRightId] = useState("");
   const { data: leftData, curve: leftCurve, loading: leftLoading, missing: leftMissing, error: leftError, retry: retryLeft } = useComparedRun(leftId, leftId === baseline ? scope : undefined);
@@ -311,6 +313,7 @@ function Comparison({ baseline, scope }: { baseline: string; scope: RunDetailPar
 
   useEffect(() => {
     let active = true;
+    setListError(null);
     api.listRuns().then((items) => {
       if (!active || !Array.isArray(items)) return;
       setRuns(items);
@@ -326,10 +329,13 @@ function Comparison({ baseline, scope }: { baseline: string; scope: RunDetailPar
       if (defaults.length) setLeftId((defaults[1] ?? defaults[0]).run_id);
       if (defaults.length >= 2) setRightId(defaults[0].run_id);
     }).catch((error) => {
-      if (active) toast.error(userError(error, i18n.t("compare.loadError")));
+      if (!active) return;
+      const message = userError(error, i18n.t("compare.loadError"));
+      setListError(message);
+      toast.error(message);
     });
     return () => { active = false; };
-  }, [baseline]);
+  }, [baseline, listAttempt]);
 
   const choices = <>
     <option value="">{t("compare.select")}</option>
@@ -378,7 +384,7 @@ function Comparison({ baseline, scope }: { baseline: string; scope: RunDetailPar
 
       {/* Persistent error state: a toast alone disappears and leaves this page looking like nothing was
           ever selected, hiding a real load failure. */}
-      {([[leftError, retryLeft, "compare.baseline"], [rightError, retryRight, "compare.compare"]] as const).map(([error, retry, side]) => error && (
+      {([[listError, () => setListAttempt((n) => n + 1), "compare.title"], [leftError, retryLeft, "compare.baseline"], [rightError, retryRight, "compare.compare"]] as const).map(([error, retry, side]) => error && (
         <div key={side} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/40 bg-danger/5 p-3 text-sm">
           <span className="text-danger">{i18n.t(side)}: {error}</span>
           <button type="button" onClick={retry} className="rounded-lg border px-3 py-1.5 text-xs font-medium">
@@ -508,7 +514,7 @@ function Comparison({ baseline, scope }: { baseline: string; scope: RunDetailPar
         </div>
       )}
 
-      {!hasData && !loading && !leftId && !rightId && (
+      {!hasData && !loading && !listError && !leftId && !rightId && (
         <div className="text-center py-16 text-muted-foreground">
           <ResearchObject shape="compare" />
           <p className="text-sm">{i18n.t("compare.selectTwoRuns")}</p>

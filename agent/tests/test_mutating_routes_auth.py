@@ -47,6 +47,9 @@ def test_every_mutating_route_has_an_auth_dependency() -> None:
 _OPEN_READS = {
     # probes and docs (docs/redoc authorise inline)
     "/live", "/health", "/ready", "/api", "/docs", "/redoc",
+    # OpenBB discovery manifest, static metadata only, public by design (src/openbb_bridge/routes.py).
+    # Registered only with the `openbb` extra, which CI installs.
+    "/agents.json",
     "/watches", "/watches/live",
     "/autonomous-agents", "/autonomous-agents/stack-health", "/autonomous-agents/proposals/latest",
     "/autonomous-agents/drafts", "/autonomous-agents/commit", "/autonomous-agents/{agent_id}",

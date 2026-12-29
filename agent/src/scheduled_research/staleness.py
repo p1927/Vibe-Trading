@@ -13,10 +13,9 @@ and external importers (``lifecycle.py``, ``index_prediction_jobs.py``,
 from __future__ import annotations
 
 import logging
-import os
 import time
 
-from src.config.accessor import get_env_config
+from src.config.accessor import get_env_config, get_env_value
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.store import ScheduledResearchJobStore
 
@@ -314,7 +313,7 @@ def dispatch_concurrency_for_job_type(job_type: str) -> int | None:
     if not job_type:
         return None
     env_name = _JOB_TYPE_DISPATCH_CONCURRENCY_ENV_PREFIX + job_type.upper()
-    raw_env = os.getenv(env_name, "").strip()
+    raw_env = get_env_value(env_name).strip()
     if raw_env:
         parsed = _env_int(raw_env, env_name, 0, 0)
         if parsed > 0:

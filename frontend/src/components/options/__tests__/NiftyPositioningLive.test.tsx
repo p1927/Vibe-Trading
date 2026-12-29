@@ -190,3 +190,9 @@ describe("polling", () => {
     expect(result.current.error).toBe("down");
   });
 });
+
+it("a failed intraday read is not shown as still waiting for it", () => {
+  render(<Today data={null} close={null} failed />);
+  expect(screen.queryByText(/Waiting for the recorded/)).toBeNull();
+  expect(screen.getByText(/could not be read/)).toBeTruthy();
+});

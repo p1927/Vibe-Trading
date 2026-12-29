@@ -202,7 +202,9 @@ function StrategyLab() {
   // Snap entry_spot/strikes and the multiplier to a market-appropriate scale on switch; the chain's
   // onChainMeta then refines both to the real spot and lot size.
   const setMarket = (market: MarketId) => {
-    setDraft((d) => ({ ...d, market, lotTicker: null, params: { ...d.params, multiplier: DEFAULT_PARAMS.multiplier } }));
+    // 100 is the US contract. India's lot comes from the chain; until it does, figures are per unit.
+    const multiplier = market === "us" ? DEFAULT_PARAMS.multiplier : 1;
+    setDraft((d) => ({ ...d, market, lotTicker: null, params: { ...d.params, multiplier } }));
     applySpot(MARKETS[market].defaultSpotGuess);
   };
 
@@ -399,12 +401,15 @@ function StrategyLab() {
                 )}
               </div>
             </div>
-            <OptionsPayoffChart
-              curve={result?.expiry_curve ?? { spot: [], pnl: [] }}
-              entrySpot={resultRequest?.entry_spot ?? params.entry_spot}
-              breakevens={summary?.breakevens ?? []}
-              comparisonCurves={comparisonCurves}
-            />
+            {/* Nothing computed yet because it is running or failed: not the "no data, build one" empty state. */}
+            <div hidden={!result && (loading || !!error)}>
+              <OptionsPayoffChart
+                curve={result?.expiry_curve ?? { spot: [], pnl: [] }}
+                entrySpot={resultRequest?.entry_spot ?? params.entry_spot}
+                breakevens={summary?.breakevens ?? []}
+                comparisonCurves={comparisonCurves}
+              />
+            </div>
           </section>
         </div>
       </div>
@@ -442,9 +447,11 @@ function StrategyLab() {
       <section className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
         <div className="mb-2 text-sm font-semibold">{t("options.scenario.title")}</div>
         {result?.scenario_grid && <ScenarioInspector grid={result.scenario_grid} />}
-        <OptionsScenarioMatrix
-          grid={result?.scenario_grid ?? { iv_values: [], spot: [], pnl: [] }}
-        />
+        <div hidden={!result && (loading || !!error)}>
+          <OptionsScenarioMatrix
+            grid={result?.scenario_grid ?? { iv_values: [], spot: [], pnl: [] }}
+          />
+        </div>
         {result && result.limitations.length > 0 && (
           <ul className="mt-2 list-disc ps-5 text-xs text-muted-foreground">
             {result.limitations.map((lim, i) => (

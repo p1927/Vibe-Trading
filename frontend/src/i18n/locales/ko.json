@@ -6255,6 +6255,7 @@
     "off": "꺼짐",
     "lastWorker": "마지막 워커: {{processed}}개 처리",
     "workerErrors": " · 오류 {{n}}개",
+    "drainStalled": "{{tickers}}의 뉴스 처리가 멈췄습니다: {{deferred}}건 보류, 저장 없음. 마지막 실행 {{at}}.",
     "cardVerified": "검증된 뉴스(건수)",
     "recordsN": "레코드 {{n}}개",
     "noVerified": "검증된 뉴스 통계 없음",

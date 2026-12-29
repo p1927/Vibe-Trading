@@ -164,7 +164,7 @@ export function TableToggle({ on, onChange }: { on: boolean; onChange: (on: bool
 
 /** Where the market stands now and how it got there. `close` is the last session's end-of-day levels,
  *  shown when nothing was recorded for this day. */
-export function Today({ data, close }: { data: NiftyIntradayData | null; close: { date: string; levels: Levels } | null }) {
+export function Today({ data, close, failed }: { data: NiftyIntradayData | null; close: { date: string; levels: Levels } | null; failed?: boolean }) {
   const [table, setTable] = useState(false);
   const isDark = useIsDark();
   const points = data?.series ?? [];
@@ -177,7 +177,7 @@ export function Today({ data, close }: { data: NiftyIntradayData | null; close: 
         <h2 className="text-sm font-semibold">{close ? `At the close, ${close.date}` : "Today"}</h2>
         <p className="mt-1 mb-3 text-xs text-muted-foreground">
           {!data
-            ? "Waiting for the recorded option chain."
+            ? failed ? "The recorded option chain could not be read." : "Waiting for the recorded option chain."
             : data.market_open && data.date === data.today
               ? "No reading has been recorded yet today."
               : "No intraday readings were recorded for this day."}

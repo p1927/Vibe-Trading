@@ -993,3 +993,10 @@ def test_alpha_strategy_cli_reaches_spec_validation(capsys):
     receipt = json.loads(capsys.readouterr().out)
     assert receipt["status"] == "error"
     assert "alpha_ids" in receipt["error"]
+
+
+def test_a_lowercase_daily_factor_is_usable_in_a_strategy():
+    """Most of the zoo declares frequency "1d"; a case-sensitive "1D" test refused all of them."""
+    from src.factors.portfolio import factor_versions
+
+    assert list(factor_versions(["academic_bab"])) != []

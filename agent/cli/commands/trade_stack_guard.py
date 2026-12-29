@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 from typing import Optional
 
 from cli.commands import common
+from src.config.accessor import get_env_value
 
 
 def _trade_stack_root() -> Optional[Path]:
@@ -49,9 +49,9 @@ def refuse_if_monorepo_port_squat(port: int, invocation: str) -> Optional[int]:
     launch.json and can silently squat them with an unmanaged process — see
     ``.claude/backlog`` for the incident this was written to prevent.
     """
-    if os.environ.get("TRADE_STACK_MANAGED") == "1":
+    if get_env_value("TRADE_STACK_MANAGED", None) == "1":
         return None
-    if os.environ.get("VIBE_TRADING_ALLOW_STANDALONE") == "1":
+    if get_env_value("VIBE_TRADING_ALLOW_STANDALONE", None) == "1":
         return None
     root = _trade_stack_root()
     if root is None:

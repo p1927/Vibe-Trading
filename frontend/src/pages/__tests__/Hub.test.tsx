@@ -57,6 +57,16 @@ describe("Hub page", () => {
     expect(down.closest("ul")?.querySelector("li")).toHaveTextContent("zed · f");
   });
 
+  it("counts cut at the read cap say they are a floor", async () => {
+    mocked.getHubStatus.mockResolvedValue({
+      ...status({ news_inventory: { distilled_in_union: 50, distilled_capped: true, items: [{ title: "a" }] } }),
+      news_page: { total_count: 50, has_more: true },
+    });
+    render(<Hub />);
+    expect(await screen.findByText(/50\+ distilled/)).toBeInTheDocument();
+    expect(screen.getByText(/of 50\+/)).toBeInTheDocument();
+  });
+
   it("D393: a closed LLM-Wiki is a deferral notice, never a paused pipeline", async () => {
     mocked.getHubStatus.mockResolvedValue(
       status({
@@ -192,5 +202,19 @@ describe("Hub page", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText(/99 pending in queue/)).toBeNull();
     expect(screen.getByText(/7 pending in queue/)).toBeInTheDocument();
+  });
+
+  it("warns when the news drain is stuck, with the deferred count and the quota error", async () => {
+    mocked.getHubStatus.mockResolvedValue(
+      status({
+        news_staging: { queued: 6, worker_last: { processed: 6, deferred: 6, errors: 0, defer_error: "quota 2056" } },
+        news_pipeline: { drain_stalled: ["NIFTY"] },
+      }),
+    );
+    render(<Hub />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("NIFTY");
+    expect(alert.textContent).toContain("6 items deferred");
+    expect(alert.textContent).toContain("quota 2056");
   });
 });

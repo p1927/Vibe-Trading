@@ -124,3 +124,10 @@ it("retries a failed analysis without showing backend diagnostics", async () => 
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByTestId("payoff")).toHaveTextContent("100:7");
 });
+
+it("a failed first analysis shows no 'nothing built yet' chart", async () => {
+  vi.mocked(api.analyzeOptionsPayoff).mockRejectedValue(new Error("boom"));
+  render(<OptionsLab />); await tick();
+  expect(screen.getByRole("alert")).toBeInTheDocument();
+  expect(screen.getByTestId("payoff").parentElement).not.toBeVisible();
+});

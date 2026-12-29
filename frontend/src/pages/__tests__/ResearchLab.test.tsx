@@ -453,3 +453,10 @@ it("uses checked history observations while retaining the original archived repo
   expect(screen.getByText(/n = 10/)).toHaveTextContent("Periods with differences 1");
   expect(screen.getByRole("button",{name:"Download JSON"})).toBeEnabled();
 });
+
+it("a catalog that failed to load never claims there are no saved runs", async () => {
+  mock.getResearchLabCatalog.mockRejectedValueOnce(new Error("boom"));
+  render(<ResearchLab />, { wrapper: MemoryRouter });
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.queryByText(/Complete a backtest to reuse/)).toBeNull();
+});

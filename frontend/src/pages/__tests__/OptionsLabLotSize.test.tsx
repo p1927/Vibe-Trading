@@ -2,6 +2,7 @@ import "@/tests/isolateAnalysisState";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { OptionsLab } from "../OptionsLab";
+import { api } from "@/lib/api";
 
 // NIFTY's chain carries a lot size; the stock's does not.
 const chain = (ticker: string) => ({
@@ -47,5 +48,12 @@ it("same when the stock is typed into the chain's ticker box", async () => {
   const box = screen.getByRole("textbox", { name: /ticker/i });
   fireEvent.change(box, { target: { value: "RELIANCE.NS" } });
   fireEvent.submit(box.closest("form")!);
+  await waitFor(() => expect(screen.getByTestId("multiplier")).toHaveTextContent(/^1$/));
+});
+
+it("India never prices with the US contract multiplier when the chain gives no lot", async () => {
+  vi.mocked(api.getOptionsChain).mockRejectedValue(new Error("chain down"));
+  render(<OptionsLab />, { wrapper: MemoryRouter });
+  fireEvent.change(screen.getByRole("combobox", { name: "Market" }), { target: { value: "india_equity" } });
   await waitFor(() => expect(screen.getByTestId("multiplier")).toHaveTextContent(/^1$/));
 });
