@@ -79,13 +79,15 @@ export function ForecastEngineRunPanel({ ticker = "NIFTY", recipe, horizon = 5, 
     setError(null);
     setLogs([]);
     setStatus("queued");
+    // Before the request: a recipe change while it is in flight must abort this run too.
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       const res = await api.startForecastEngineRun({ ticker, recipe, start, end, horizon });
+      if (controller.signal.aborted) return;
       setJobId(res.job_id);
       setStatus(res.job_status === "done" ? "done" : res.job_status === "error" ? "error" : "running");
 
-      const controller = new AbortController();
-      abortRef.current = controller;
       await api.streamForecastEngineRunJob(
         res.job_id,
         {
@@ -107,7 +109,7 @@ export function ForecastEngineRunPanel({ ticker = "NIFTY", recipe, horizon = 5, 
         controller.signal,
       );
     } catch (e) {
-      if (abortRef.current?.signal.aborted) return; // the panel moved to another recipe/ticker
+      if (controller.signal.aborted) return; // the panel moved to another recipe/ticker
       setStatus("error");
       setError(e instanceof Error ? e.message : "Failed to start run");
     }
