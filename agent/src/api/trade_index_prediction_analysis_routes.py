@@ -80,7 +80,7 @@ def get_index_prediction_miss_analysis(
             flight_key = f"miss-analysis:{key}:{days}:{horizon_days}:refresh=1"
             report = run_single_flight(
                 flight_key,
-                lambda: run_and_save_miss_analysis(**miss_kwargs),
+                lambda: run_and_save_miss_analysis(refresh=True, **miss_kwargs),
             )
         else:
             report = load_miss_analysis_report(key, horizon_days)

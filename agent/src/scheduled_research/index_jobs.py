@@ -542,6 +542,7 @@ def run_index_prediction_post_close_job(config: dict[str, Any] | None = None) ->
     from trade_integrations.dataflows.index_research.backtest_runner import run_and_save_backtest
     from trade_integrations.dataflows.index_research.nse_browser_refresh import refresh_nse_browser_for_prediction
     from trade_integrations.dataflows.index_research.prediction_counterfactual import run_and_save_counterfactual
+    from trade_integrations.dataflows.index_research.prediction_miss_analysis import run_and_save_miss_analysis
     from trade_integrations.dataflows.index_research.pipeline_cancel import emit_stage_event
 
     def _timed(name: str, fn: Any) -> Any:
@@ -583,12 +584,17 @@ def run_index_prediction_post_close_job(config: dict[str, Any] | None = None) ->
     counterfactual = _timed(
         "counterfactual", lambda: run_and_save_counterfactual(days=backtest_days, horizon_days=horizon_days)
     )
+    # the Prediction page reads it on load; computed here it is a file read there, not minutes of analysis
+    miss_analysis = _timed(
+        "miss_analysis", lambda: run_and_save_miss_analysis(days=backtest_days, horizon_days=horizon_days)
+    )
     data_audit = _timed("data_audit", lambda: run_and_save_data_audit(days=backtest_days, horizon_days=horizon_days))
     return {
         "nse_browser": nse_browser,
         "factor_enrichment": factor_enrichment,
         "backtest": backtest,
         "counterfactual": counterfactual,
+        "miss_analysis": miss_analysis,
         "data_audit": data_audit,
     }
 

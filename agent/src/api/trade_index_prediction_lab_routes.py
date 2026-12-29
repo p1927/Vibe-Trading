@@ -135,7 +135,7 @@ def get_index_prediction_backtest(
     with bad_gateway_on_error(logger, "index-prediction backtest failed for %s", key):
         from trade_integrations.dataflows.index_research.backtest_runner import (
             load_backtest_report,
-            run_and_save_backtest,
+            ensure_backtest_report,
         )
         from src.trade.hub_bridge import ensure_trade_stack_path
 
@@ -143,28 +143,17 @@ def get_index_prediction_backtest(
         backtest_kwargs = {
             "days": days,
             "horizon_days": horizon_days,
-            "include_bottom_up": include_bottom_up,
+            # the query string's "true"/"false" must reach the runner as booleans: it reads any string as "auto"
+            "include_bottom_up": {"true": True, "false": False}.get(include_bottom_up.lower(), "auto"),
         }
         from src.trade.prediction_heavy_pool import run_single_flight
 
-        if refresh:
-            flight_key = (
-                f"backtest:{key}:{days}:{horizon_days}:{include_bottom_up}:refresh=1"
-            )
+        report = None if refresh else load_backtest_report(key, horizon_days)
+        if report is None:
             report = run_single_flight(
-                flight_key,
-                lambda: run_and_save_backtest(**backtest_kwargs),
+                f"backtest:{key}:{days}:{horizon_days}:{include_bottom_up}:refresh={int(refresh)}",
+                lambda: ensure_backtest_report(key, refresh=refresh, **backtest_kwargs),
             )
-        else:
-            report = load_backtest_report(key, horizon_days)
-            if report is None:
-                flight_key = (
-                    f"backtest:{key}:{days}:{horizon_days}:{include_bottom_up}:cold"
-                )
-                report = run_single_flight(
-                    flight_key,
-                    lambda: run_and_save_backtest(**backtest_kwargs),
-                )
         status = str(report.get("status") or "ok")
         return IndexBacktestResponse(status=status, ticker=key, report=report)
 
