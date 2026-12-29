@@ -102,6 +102,7 @@ console = Console()
 logger = logging.getLogger(__name__)
 
 from src.api.runtime_activity import runtime_activity_middleware  # noqa: E402
+from src.tools.redaction import RedactErrorResponses  # noqa: E402
 from src.api.channels_routes import (  # noqa: F401, E402
     _start_channel_runtime,
     _stop_channel_runtime,
@@ -160,6 +161,7 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 
+app.add_middleware(RedactErrorResponses)  # added first, so innermost: every route's error body
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_get_cors_origins(),

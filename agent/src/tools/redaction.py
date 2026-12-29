@@ -670,6 +670,95 @@ def redact_text(text: object) -> str:
     return _TEXT_TOKEN_PATTERN.sub(_REDACTED, s)
 
 
+_ERROR_PROSE_KEYS = frozenset({"message", "detail", "reason"})
+
+
+def _redact_error_strings(node: object, tainted: bool) -> object:
+    """``node`` with its error text redacted: every string when ``tainted``, else only what sits under an
+    ``*error``/``*errors`` key, or the message of a ``status: error`` object."""
+    if isinstance(node, str):
+        return redact_text(node) if tainted else node
+    if isinstance(node, list):
+        return [_redact_error_strings(item, tainted) for item in node]
+    if not isinstance(node, dict):
+        return node
+    failed = node.get("status") == "error"
+    out = {}
+    for key, value in node.items():
+        mine = tainted or str(key).lower().endswith(("error", "errors")) or (failed and key in _ERROR_PROSE_KEYS)
+        if mine and isinstance(value, str):
+            # Read with its name, so `{"api_key": "..."}` echoed back is masked too.
+            head = f"{key}: "
+            masked = redact_text(head + value)
+            out[key] = masked[len(head):] if masked.startswith(head) else _REDACTED
+        else:
+            out[key] = _redact_error_strings(value, mine)
+    return out
+
+
+def redact_error_body(status: int, body: bytes) -> bytes:
+    """An HTTP response body with credentials in its error text masked; the same object when nothing changes."""
+    if status < 400 and b"error" not in body:
+        return body
+    try:
+        data = json.loads(body)
+    except ValueError:
+        if status < 400:
+            return body
+        text = body.decode("utf-8", "replace")
+        masked = redact_text(text)
+        return body if masked == text else masked.encode()
+    cleaned = _redact_error_strings(data, status >= 400)
+    return body if cleaned == data else json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+class RedactErrorResponses:
+    """ASGI middleware: the one place the API's error responses are redacted, so no route has to.
+
+    Covers error statuses and JSON error fields of 2xx answers. Not covered: event streams and websockets.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        start = None
+        chunks: list[bytes] = []
+
+        async def redacting_send(message: Any) -> None:
+            nonlocal start
+            if message["type"] == "http.response.start":
+                headers = {k.lower(): v for k, v in message.get("headers", [])}
+                kind = headers.get(b"content-type", b"")
+                if (
+                    b"content-encoding" in headers
+                    or b"event-stream" in kind
+                    or (message["status"] < 400 and b"json" not in kind)
+                ):
+                    await send(message)
+                else:
+                    start = message
+                return
+            if start is None or message["type"] != "http.response.body":
+                await send(message)
+                return
+            chunks.append(message.get("body", b""))
+            if message.get("more_body"):
+                return
+            body = b"".join(chunks)
+            cleaned = redact_error_body(start["status"], body)
+            if cleaned is not body:
+                headers = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"]
+                start = {**start, "headers": [*headers, (b"content-length", str(len(cleaned)).encode())]}
+            await send(start)
+            await send({"type": "http.response.body", "body": cleaned})
+
+        await self.app(scope, receive, redacting_send)
+
+
 def redact_tool_result(result: object, *, preserve_format: bool = False) -> str:
     """Redact one tool result for trace persistence and event previews.
 
