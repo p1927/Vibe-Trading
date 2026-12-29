@@ -33,23 +33,6 @@ def schedule_agent_bootstrap(agent_id: str) -> bool:
     return True
 
 
-def resume_pending_bootstraps() -> int:
-    """Re-schedule bootstrap for running agents still pending (e.g. after API restart)."""
-    _ensure_integrations_on_path()
-    from trade_integrations.autonomous_agents.store import list_agents
-
-    count = 0
-    for agent in list_agents():
-        if str(agent.get("status")) != "running":
-            continue
-        bootstrap = str(agent.get("bootstrap_status") or "")
-        if bootstrap != "pending":
-            continue
-        if schedule_agent_bootstrap(str(agent["id"])):
-            count += 1
-    return count
-
-
 def resume_stale_pending_bootstraps(*, max_age_s: float = _PENDING_BOOTSTRAP_MAX_AGE_S) -> int:
     """Re-schedule bootstrap when commit succeeded but bootstrap never started."""
     _ensure_integrations_on_path()
