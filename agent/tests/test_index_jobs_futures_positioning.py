@@ -21,6 +21,10 @@ def collected(monkeypatch):
     monkeypatch.setattr(
         "trade_integrations.dataflows.index_research.nifty_positioning.nifty_positioning", _collect,
     )
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.index_research.participant_oi_backfill.backfill_participant_oi",
+        lambda **_: {"status": "ok"},
+    )
     return days
 
 
@@ -66,6 +70,24 @@ def test_run_futures_positioning_job_defaults_to_ist_today(monkeypatch):
     # not left as None) — the exact "today" value is environment-dependent.
     assert calls["trade_date"]
     assert len(calls["trade_date"]) == 10  # YYYY-MM-DD
+
+
+@pytest.mark.unit
+def test_a_participant_series_that_is_behind_fails_the_run(monkeypatch):
+    """This run is the one that records the session's FII factors; a stale series must not read as success."""
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.index_research.futures_positioning_store.persist_futures_day",
+        lambda day: {"status": "ok", "trading_day": day, "rows_written": 1},
+    )
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.index_research.participant_oi_backfill.backfill_participant_oi",
+        lambda **_: {"status": "partial", "stale_days": ["2026-12-28"]},
+    )
+
+    result = index_jobs.run_futures_positioning_job({"trading_day": "2026-12-28"})
+
+    assert result["had_errors"] is True
+    assert result["participant_oi"]["stale_days"] == ["2026-12-28"]
 
 
 @pytest.mark.unit

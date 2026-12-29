@@ -937,18 +937,28 @@ def run_oi_snapshot_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
     missed day is lost, not a job failure worth alerting loudly on (the
     underlying capture function already degrades to a status dict rather
     than raising for exactly this reason).
+
+    The NIFTY run also records per-constituent PCR for the ``constituent_top_n`` heaviest names
+    (default 15, 0 turns it off). Those are reported under ``constituent_pcr`` and never fail the
+    run: a paused job would lose NIFTY's own unrepeatable snapshot.
     """
     _ensure_trade_integrations_on_path()
     from trade_integrations.dataflows.index_research.oi_snapshot_store import (
         capture_and_append_oi_snapshot,
+        capture_constituent_pcr_snapshots,
     )
 
     cfg = config or {}
-    return capture_and_append_oi_snapshot(
-        underlying=str(cfg.get("underlying") or "NIFTY"),
+    underlying = str(cfg.get("underlying") or "NIFTY")
+    summary = capture_and_append_oi_snapshot(
+        underlying=underlying,
         exchange=str(cfg.get("exchange") or "NSE_INDEX"),
         expiry_date=cfg.get("expiry_date"),
     )
+    top_n = int(cfg.get("constituent_top_n", 15))
+    if underlying == "NIFTY" and top_n > 0:
+        summary["constituent_pcr"] = capture_constituent_pcr_snapshots(top_n=top_n)
+    return summary
 
 
 def run_pump_dump_proxy_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1036,6 +1046,14 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
 
     positioning = nifty_positioning(day=trading_day)
     summary["positioning_participants_date"] = positioning.get("participants_date")
+
+    # NSE publishes the participant report after the 18:00 factor snapshot has run, so this 20:30 run is the
+    # one that records the session's FII factors. Gap-fill only: held sessions cost no vendor call.
+    from trade_integrations.dataflows.index_research.participant_oi_backfill import backfill_participant_oi
+
+    summary["participant_oi"] = backfill_participant_oi(days=60, max_days=None)
+    if summary["participant_oi"].get("status") != "ok":
+        summary["had_errors"] = True
     return summary
 
 

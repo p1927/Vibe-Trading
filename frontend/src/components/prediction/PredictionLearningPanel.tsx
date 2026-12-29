@@ -1,4 +1,5 @@
 import type { IndexAccuracy, IndexPredictionArtifact, IndexPredictionHistoryRow } from "@/lib/api";
+import { ledgerAccuracy } from "@/lib/ledgerAccuracy";
 
 interface Props {
   artifact: IndexPredictionArtifact;
@@ -14,8 +15,7 @@ export function PredictionLearningPanel({ artifact, history }: Props) {
   const sampleCount = accuracy.sample_count ?? null;
   // Live settled headline forecasts, one per issue day and horizon (the forecast-replay table's rows), for the direction
   // rate and the MAE alike; never the walk-forward backtest.
-  const hitRate = accuracy.direction_hit_rate_14d ?? accuracy.direction_hit_rate;
-  const mae = accuracy.mae_14d_pct ?? accuracy.mae_pct;
+  const { hitRate, hitSpan, mae, maeSpan } = ledgerAccuracy(accuracy);
 
   const totalForecasts = history.length;
   const matured = history.filter((r) => r.actual_return_pct != null).length;
@@ -38,13 +38,13 @@ export function PredictionLearningPanel({ artifact, history }: Props) {
           </p>
         </div>
         <div className="text-[11px]">
-          <span className="text-muted-foreground">Live direction hit rate (last 14 settled)</span>
+          <span className="text-muted-foreground">Live direction hit rate ({hitSpan})</span>
           <p className="text-lg font-semibold tabular-nums">
             {hitRate != null ? `${Math.round(hitRate * 100)}%` : "—"}
           </p>
         </div>
         <div className="text-[11px]">
-          <span className="text-muted-foreground">MAE (last 14 settled)</span>
+          <span className="text-muted-foreground">Live MAE ({maeSpan})</span>
           <p className="text-lg font-semibold tabular-nums">
             {mae != null ? `${mae.toFixed(2)}%` : "—"}
           </p>
