@@ -482,6 +482,7 @@ export function ExternalPredictionsPanel({
   const skippedCount = allPredictions.length - visiblePredictions.length - issuePredictions.length;
   const mismatchCount = visiblePredictions.filter((p) => hasHorizonMismatch(p)).length;
   const summary = computeStreetSummary(snapshot, horizonDays);
+  const notRead = Boolean(error) && !snapshot; // nothing was read: no count or "none cached" claim
   const displayUpdatedAt = snapshotDisplayUpdatedAt(snapshot);
 
   // one request for every card: the registered sources of the visible forecasts, one shared window
@@ -496,12 +497,12 @@ export function ExternalPredictionsPanel({
           <div>
             <h2 className="text-sm font-semibold">Street forecast summary</h2>
             <p className="text-[11px] text-muted-foreground">
-              {summary.countedCount} of {summary.watchlistCount} sources state a {horizonDays}d target
+              {notRead ? "Street views not loaded" : `${summary.countedCount} of ${summary.watchlistCount} sources state a ${horizonDays}d target`}
               {summary.spot != null ? ` · NIFTY spot ${fmtLevel(summary.spot)}` : ""}
             </p>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Last updated: {fmtTimestamp(summary.fetchedAt ?? undefined)}
+            Last updated: {notRead ? "unknown" : fmtTimestamp(summary.fetchedAt ?? undefined)}
           </p>
         </div>
         {summary.targetMedian != null ? (
@@ -516,7 +517,9 @@ export function ExternalPredictionsPanel({
           <p className="mt-2 text-[11px] text-muted-foreground">
             {summary.longHorizon.length || summary.undated.length
               ? `No street target at the ${horizonDays}d horizon.`
-              : "No cached forecasts — click Refresh to fetch street views."}
+              : notRead
+                ? "Stored street views could not be read."
+                : "No cached forecasts — click Refresh to fetch street views."}
           </p>
         )}
         {summary.longHorizon.length ? (
@@ -581,7 +584,7 @@ export function ExternalPredictionsPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <span>Last updated: {fmtTimestamp(displayUpdatedAt ?? undefined)}</span>
+        <span>Last updated: {notRead ? "unknown" : fmtTimestamp(displayUpdatedAt ?? undefined)}</span>
         {snapshot?.sources_ok != null ? (
           <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 tabular-nums text-emerald-800 dark:text-emerald-300">
             {snapshot.sources_ok} forecast{snapshot.sources_ok === 1 ? "" : "s"}

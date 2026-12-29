@@ -431,7 +431,8 @@ export function NewsImpactPanel({
 
       {error ? <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p> : null}
 
-      {!items.length && !loading ? (
+      {/* a failed load says only its error: "nothing in the hub" is a claim about a read that never happened */}
+      {!items.length && !loading && !(error && !report) ? (
         <div className="rounded-xl border border-dashed bg-muted/20 px-4 py-6 text-center text-[12px] text-muted-foreground space-y-2">
           <p>
             {hubEmpty

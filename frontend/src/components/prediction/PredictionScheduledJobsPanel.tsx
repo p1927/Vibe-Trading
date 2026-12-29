@@ -108,6 +108,7 @@ export function PredictionScheduledJobsPanel() {
       setStatusUnknown(envOn == null);
       setStatusLoaded(envOn != null);
     } catch (err) {
+      setStatusUnknown(true);  // never read: "unknown", not an endless "checking…"
       setError(err instanceof Error ? err.message : "Failed to load scheduled jobs");
     } finally {
       setLoading(false);
@@ -202,10 +203,10 @@ export function PredictionScheduledJobsPanel() {
           {!statusLoaded ? (statusUnknown ? "unknown" : "checking…") : executorRunning ? "RUNNING" : masterEnvOn ? "PAUSED" : "OFF"}
         </span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
-          Index jobs: {env?.index_research_enable_scheduler ? "registered" : "not registered"}
+          Index jobs: {!statusLoaded ? "unknown" : env?.index_research_enable_scheduler ? "registered" : "not registered"}
         </span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
-          Live monitor: {env?.index_monitor_enable_scheduler ? "ON" : "OFF"}
+          Live monitor: {!statusLoaded ? "unknown" : env?.index_monitor_enable_scheduler ? "ON" : "OFF"}
         </span>
       </div>
 
