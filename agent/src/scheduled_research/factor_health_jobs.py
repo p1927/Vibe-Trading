@@ -49,13 +49,13 @@ decays back to having no caller, which is the exact failure being fixed. Set
 from __future__ import annotations
 
 import logging
-import os
 import time
 from typing import Any
 
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob, validate_schedule, DEFAULT_JOB_TIMEZONE
 from src.scheduled_research.store import ScheduledResearchJobStore
 from src.trade.hub_bridge import ensure_trade_stack_path
+from src.config.accessor import get_env_value
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ _FALSE_VALUES = {"0", "false", "no", "off"}
 
 def is_factor_health_scheduler_enabled(value: str | None = None) -> bool:
     """Default ON — only an explicit falsey value disables it. See the module docstring."""
-    raw = value if value is not None else os.environ.get(FACTOR_HEALTH_ENABLE_SCHEDULER_ENV, "")
+    raw = value if value is not None else get_env_value(FACTOR_HEALTH_ENABLE_SCHEDULER_ENV)
     return raw.strip().lower() not in _FALSE_VALUES
 
 
@@ -200,7 +200,7 @@ def register_default_factor_health_jobs(store: ScheduledResearchJobStore) -> int
     created = 0
     now_ms = int(time.time() * 1000)
 
-    daily_cron = (os.environ.get(FACTOR_HEALTH_CRON_ENV) or DEFAULT_FACTOR_HEALTH_CRON).strip()
+    daily_cron = (get_env_value(FACTOR_HEALTH_CRON_ENV, None) or DEFAULT_FACTOR_HEALTH_CRON).strip()
     validate_schedule(daily_cron)
     if store.get("factor-health") is None:
         store.upsert(
@@ -224,7 +224,7 @@ def register_default_factor_health_jobs(store: ScheduledResearchJobStore) -> int
         created += 1
 
     reference_cron = (
-        os.environ.get(FACTOR_REFERENCE_CHECK_CRON_ENV) or DEFAULT_FACTOR_REFERENCE_CHECK_CRON
+        get_env_value(FACTOR_REFERENCE_CHECK_CRON_ENV, None) or DEFAULT_FACTOR_REFERENCE_CHECK_CRON
     ).strip()
     validate_schedule(reference_cron)
     if store.get("factor-reference-check") is None:
@@ -251,7 +251,7 @@ def register_default_factor_health_jobs(store: ScheduledResearchJobStore) -> int
         )
         created += 1
 
-    gap_fill_cron = (os.environ.get(FACTOR_GAP_FILL_CRON_ENV) or DEFAULT_FACTOR_GAP_FILL_CRON).strip()
+    gap_fill_cron = (get_env_value(FACTOR_GAP_FILL_CRON_ENV, None) or DEFAULT_FACTOR_GAP_FILL_CRON).strip()
     validate_schedule(gap_fill_cron)
     if store.get("factor-gap-fill") is None:
         store.upsert(
@@ -276,7 +276,7 @@ def register_default_factor_health_jobs(store: ScheduledResearchJobStore) -> int
         created += 1
 
     # Opt-in only: this one calls every RECORDED factor's live source.
-    live_cron = (os.environ.get(FACTOR_HEALTH_LIVE_CRON_ENV) or "").strip()
+    live_cron = (get_env_value(FACTOR_HEALTH_LIVE_CRON_ENV, None) or "").strip()
     if live_cron and store.get("factor-health-live") is None:
         validate_schedule(live_cron)
         store.upsert(

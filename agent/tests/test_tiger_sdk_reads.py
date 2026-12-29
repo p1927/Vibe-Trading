@@ -20,6 +20,8 @@ def test_tiger_read_dispatch(profile, monkeypatch, tmp_path):
 
     number = "12345678901234567" if profile.environment == "paper" else "12345678"
     args = {"account": number}
+    # Account and credential overrides are dropped for Tiger (service._PINNED_OVERRIDE_KEYS), so save them.
+    (tmp_path / "tiger.json").write_text(json.dumps({"account": number}))
     holding = dict(account=number, symbol="AAPL", secType="STK", market="US", currency="USD",
                    position=2, positionQty=2.5, latestPrice=100, marketValue=250)
     replies = {
@@ -209,6 +211,7 @@ def test_tiger_health_requires_unambiguous_account_reply(profile, marker, monkey
 
     number = "12345678901234567" if profile == "tiger-paper-sdk" else "12345678"
     config = dict(account=number, tiger_id="test-id", private_key_path="private-path")
+    (tmp_path / "tiger.json").write_text(json.dumps(config))  # credential overrides are dropped
     flags = marker.copy()
     currency = flags.pop("currency", "USD")
     data_error = flags.pop("data_error", None)

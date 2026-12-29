@@ -15,13 +15,14 @@ class _FakeDhanClient:
     def __init__(self) -> None:
         self.daily_calls = 0
         self.intraday_calls = 0
+        self.intervals: list[int] = []
 
     def historical_daily_data(self, **kwargs):
         self.daily_calls += 1
         return _candles()
 
     def intraday_minute_data(self, **kwargs):
-        assert kwargs["interval"] == 1
+        self.intervals.append(kwargs["interval"])
         self.intraday_calls += 1
         return _candles()
 
@@ -46,18 +47,23 @@ def test_dhan_keeps_supported_daily_and_intraday(monkeypatch) -> None:
     assert fake.daily_calls == 1
     minute = dhan_sdk.get_historical_bars("2885", config=cfg, period="1m", limit=10)
     assert minute["status"] == "ok"
-    assert fake.intraday_calls == 1
+    assert fake.intraday_calls == 1 and fake.intervals == [1]
 
 
-def test_dhan_rejects_aggregated_intraday_periods(monkeypatch) -> None:
-    """5m/15m/30m used to return one-minute bars labelled with the requested period."""
+def test_dhan_serves_each_intraday_period_at_its_own_interval(monkeypatch) -> None:
+    """5m/15m must never be one-minute bars labelled with the requested period; Dhan has no 30m."""
     fake = _FakeDhanClient()
     monkeypatch.setattr(dhan_sdk, "_dhan_client", lambda cfg: fake)
     cfg = dhan_sdk.DhanConfig(client_id="x", access_token="y", profile="paper")
-    for period in ("5m", "15m", "30m"):
-        out = dhan_sdk.get_historical_bars("RELIANCE", config=cfg, period=period, limit=10)
-        assert out["status"] == "error" and "unsupported period" in out["error"]
-    assert fake.intraday_calls == 0
+    for period in ("5m", "15m"):
+        out = dhan_sdk.get_historical_bars("2885", config=cfg, period=period, limit=10)
+        assert out["status"] == "ok" and out["period"] == period
+    assert fake.intervals == [5, 15]
+    out = dhan_sdk.get_historical_bars("2885", config=cfg, period="30m", limit=10)
+    assert out["status"] == "error" and "unsupported period" in out["error"]
+    assert fake.intraday_calls == 2
+
+
 def test_reject_invalid_data_and_mismatched_accounts(monkeypatch):
     from types import SimpleNamespace
 
