@@ -63,14 +63,19 @@ export interface NiftyPositioningData {
   intraday?: IntradayFlow | { error: string } | null;
 }
 
-/** Front-expiry open interest by strike (row) and time (column), from recorded chain snapshots. */
+/** Front-expiry open interest and cumulative day volume by strike (row) and time (column), from recorded
+ *  chain snapshots. Columns are consecutive buckets; null is a reading that was not recorded. */
 export interface IntradayFlow {
   date: string;
   expiry: string;
+  bucket_minutes: number;
+  recorded: number;
   times: string[];
   strikes: number[];
   ce: (number | null)[][];
   pe: (number | null)[][];
+  ce_volume: (number | null)[][];
+  pe_volume: (number | null)[][];
 }
 
 export interface NiftyPositioningResponse {
@@ -119,6 +124,60 @@ export function straddleRange(strikes: PositioningStrike[], spot: number | null)
 export function changeSinceOpen(row: (number | null)[]): (number | null)[] {
   const open = row.find((v) => v !== null);
   return row.map((v) => (v === null || open == null ? null : v - open));
+}
+
+/** Each cell's change from the bucket just before it; unknown when either reading is missing. */
+export function intervalChange(row: (number | null)[]): (number | null)[] {
+  return row.map((v, i) => {
+    const before = i > 0 ? row[i - 1] : null;
+    return v === null || before === null ? null : v - before;
+  });
+}
+
+/** Volume traded inside each bucket, from the day's running total. A total that fell is a bad reading. */
+export function intervalVolume(row: (number | null)[]): (number | null)[] {
+  return intervalChange(row).map((v) => (v !== null && v < 0 ? null : v));
+}
+
+export const BOOKS = [
+  { id: "fut", label: "Index futures", long: "fut_idx_long", short: "fut_idx_short" },
+  { id: "call", label: "Index calls", long: "call_long", short: "call_short" },
+  { id: "put", label: "Index puts", long: "put_long", short: "put_short" },
+] as const;
+
+export type Measure = "volume" | "oi";
+
+/** One participant's long plus short as a percentage of all four participants', for one book. */
+export function share(day: ParticipantDay, measure: Measure, who: Participant, book: (typeof BOOKS)[number]): number | null {
+  const table = day[measure];
+  if (!table) return null;
+  let all = 0;
+  let own = 0;
+  for (const p of PARTICIPANTS) {
+    const long = table[p]?.[book.long];
+    const short = table[p]?.[book.short];
+    if (long == null || short == null) return null;
+    all += long + short;
+    if (p === who) own = long + short;
+  }
+  return all > 0 ? (own / all) * 100 : null;
+}
+
+/** The newest session's share and its distance, in percentage points, from the average of the earlier
+ *  sessions that have the figure (`sessions` of them). */
+export function composition(
+  days: ParticipantDay[],
+  measure: Measure,
+  who: Participant,
+  book: (typeof BOOKS)[number],
+): { share: number | null; change: number | null; sessions: number } {
+  const latest = days.length ? share(days[days.length - 1], measure, who, book) : null;
+  const before = days
+    .slice(0, -1)
+    .map((d) => share(d, measure, who, book))
+    .filter((v): v is number => v !== null);
+  const mean = before.length ? before.reduce((a, b) => a + b, 0) / before.length : null;
+  return { share: latest, change: latest === null || mean === null ? null : latest - mean, sessions: before.length };
 }
 
 export function net(long: number | null, short: number | null): number | null {
