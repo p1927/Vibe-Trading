@@ -23,6 +23,7 @@ import pandas as pd
 _CURRENCY_TOKEN_RE = re.compile(
     r"(?i)(?<![A-Za-z])(?:USDT|USDC|USD|EUR|GBP|JPY|CNY|HKD|INR|Rs\.?)(?![A-Za-z])|[$€£¥￥₹]"
 )
+_BLANK_CELLS = frozenset({"", "-", "--", "n/a", "na", "nan", "none"})
 
 FormatName = str  # "tonghuashun" | "eastmoney" | "futu" | "generic" | "unknown"
 
@@ -207,18 +208,23 @@ def _qualify_a_share(code: str) -> str:
 
 
 def _to_float(val: Any, default: float = 0.0) -> float:
-    """Safely cast to float; return default on failure."""
+    """Cast a numeric cell to float; a blank/placeholder cell (or a non-finite number) reads as ``default``.
+
+    Raises:
+        ValueError: The cell holds text that is not a number. Zero-filling it would book a
+            trade at quantity or price 0 and corrupt every downstream PnL figure.
+    """
     if val is None:
         return default
-    try:
-        s = str(val).strip().replace("\u2212", "-")
-        s = _CURRENCY_TOKEN_RE.sub("", s).replace(",", "").strip()
-        if not s:
-            return default
-        parsed = float(s)
-        return parsed if math.isfinite(parsed) else default
-    except (ValueError, TypeError):
+    s = str(val).strip().replace("\u2212", "-")
+    s = _CURRENCY_TOKEN_RE.sub("", s).replace(",", "").strip()
+    if s.lower() in _BLANK_CELLS:
         return default
+    try:
+        parsed = float(s)
+    except ValueError:
+        raise ValueError(f"Unparseable numeric cell: {val!r}") from None
+    return parsed if math.isfinite(parsed) else default
 
 
 def parse_tonghuashun(df: pd.DataFrame) -> list[TradeRecord]:
@@ -457,6 +463,7 @@ def parse_generic(df: pd.DataFrame) -> list[TradeRecord]:
     price_col = pick("price")
     amount_col = pick("amount", "value", "notional")
     fee_col = pick("fee", "commission", "fees")
+    exchange_col = pick("exchange")
 
     if side_col is None:
         raise ValueError(
@@ -482,7 +489,10 @@ def parse_generic(df: pd.DataFrame) -> list[TradeRecord]:
         price = _to_float(row.get(price_col)) if price_col else 0.0
         amount = _to_float(row.get(amount_col)) if amount_col else qty * price
         fee = _to_float(row.get(fee_col)) if fee_col else 0.0
-        market = _infer_market_from_symbol(symbol)
+        exchange = str(row.get(exchange_col, "")).strip().upper() if exchange_col else ""
+        market = _infer_market_from_symbol(symbol, exchange)
+        if market == "india" and exchange in _INDIA_EQUITY_SUFFIX and "." not in symbol:
+            symbol += _INDIA_EQUITY_SUFFIX[exchange]  # the price loaders key Indian equities as SYM.NS / SYM.BO
         records.append(TradeRecord(
             datetime=dt,
             symbol=symbol.upper(),
@@ -537,9 +547,15 @@ def _date_and_time_cell(date_val: Any, time_val: Any) -> str:
     return _generic_datetime_cell(f"{day[:10]} {time_text}")
 
 
-def _infer_market_from_symbol(symbol: str) -> str:
-    """Best-effort market inference from a symbol string."""
+_INDIA_EQUITY_SUFFIX = {"NSE": ".NS", "BSE": ".BO"}
+_INDIA_EXCHANGES = frozenset({"NSE", "BSE", "NFO", "BFO", "MCX", "CDS"})
+
+
+def _infer_market_from_symbol(symbol: str, exchange: str = "") -> str:
+    """Best-effort market inference from a symbol string and the row's exchange cell, if any."""
     s = symbol.upper()
+    if exchange in _INDIA_EXCHANGES or s.endswith((".NS", ".BO")):
+        return "india"
     if s.endswith(".HK"):
         return "hk"
     if s.endswith(".L"):
@@ -590,8 +606,8 @@ def parse_file(path: str | Path) -> tuple[FormatName, list[TradeRecord]]:
             records = parse_generic(df)
             if records and records[0].symbol:
                 return "generic", records
-        except Exception:
-            pass
+        except Exception as exc:
+            raise ValueError(f"Unrecognized trade journal format ({exc}). Columns: {list(df.columns)}") from exc
         raise ValueError(f"Unrecognized trade journal format. Columns: {list(df.columns)}")
     return fmt, _PARSERS[fmt](df)
 
