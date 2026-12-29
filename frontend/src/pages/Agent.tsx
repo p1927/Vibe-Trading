@@ -49,7 +49,6 @@ import { buildChatPrompt, MAX_GOAL_CHARS, MAX_MESSAGE_CHARS, promptExceedsLimit,
 import type { AgentMessage, DeskRunStatus } from "@/types/agent";
 import { QueuedInputs } from "@/components/chat/QueuedInputs";
 import { AgentAvatar } from "@/components/chat/AgentAvatar";
-import { GoalPanel, criterionCovered } from "@/components/chat/GoalPanel";
 import { WelcomeScreen } from "@/components/chat/WelcomeScreen";
 import { MarkdownContent, MessageBubble } from "@/components/chat/MessageBubble";
 import { QuestionNavigator } from "@/components/chat/QuestionNavigator";
@@ -1797,6 +1796,8 @@ export function Agent(props: AgentProps = {}) {
       />;
   return (
     <ResearchWorkspace session={sessionId} ask={fillComposer}>
+    {/* A row: the context drawer sits beside the chat column, not below it. */}
+    <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden relative">
     <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
       {!showWelcome && <div className="flex justify-end px-4">
         <QuestionNavigator key={sessionId} messages={messages} onJump={jumpToQuestion} />
@@ -2085,6 +2086,7 @@ export function Agent(props: AgentProps = {}) {
       </div>
     </div>
     {trade.drawer}
+    </div>
     </ResearchWorkspace>
   );
 }
