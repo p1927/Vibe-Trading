@@ -127,6 +127,17 @@ describe("Agent research goal (the extracted GoalPanel is the only goal panel)",
   });
 });
 
+describe("Agent context drawer", () => {
+  it("sits beside the chat column in one row (not stacked below the page)", async () => {
+    const { container } = mountAgent();
+    fireEvent.click(await screen.findByTitle("Show context panel"));
+    const row = container.querySelector("aside")?.parentElement as HTMLElement;
+    expect(row.classList.contains("flex")).toBe(true);
+    expect(row.classList.contains("flex-col")).toBe(false);
+    expect(row.contains(screen.getByRole("textbox"))).toBe(true);
+  });
+});
+
 describe("a halt is never lifted by UI code", () => {
   it("does not auto-resume a global halt it cannot attribute (broker_sdk profile, nothing OAuth engaged)", async () => {
     apiMock.getLiveStatus.mockResolvedValue(HALTED);

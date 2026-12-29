@@ -2262,8 +2262,9 @@ export function Agent({
       connectorCheck={connectorCheck}
       alongside={refreshTradingConnectors}
     >
-    <>
-    <div className="flex flex-col flex-1 min-w-0 overflow-hidden h-full">
+    {/* A row: the context drawer sits beside the chat column, not below it. */}
+    <div className="flex flex-1 min-w-0 overflow-hidden h-full relative">
+    <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
       <ModelRuntimeBar
         settings={llmSettings}
         runtimeProvider={visibleRuntimeIdentity.provider}
@@ -2559,7 +2560,7 @@ export function Agent({
       debateError={newsScenarioMode ? null : debateError}
       onDebateUpdate={handleDebateUpdate}
     />
-    </>
+    </div>
     </LiveRuntimePanel>
   );
 }

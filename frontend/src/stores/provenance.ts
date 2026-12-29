@@ -81,5 +81,6 @@ export const useProvenanceStore = create<ProvenanceState>((set, get) => ({
 }));
 
 export function preprocessCitationLinks(content: string): string {
-  return content.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "[$2](#source-$1)");
+  // Encoded: a ref id can carry a ticker with a space, which would break the markdown link.
+  return content.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, (_, ref: string, label: string) => `[${label}](#source-${encodeURIComponent(ref)})`);
 }
