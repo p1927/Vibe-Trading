@@ -77,9 +77,11 @@ def test_a_guard_retry_turn_is_not_retried_again():
         async def send_message(self, session_id, content, **kwargs):
             sent.append(kwargs)
 
-    run = lambda guard_retry: asyncio.run(service_hooks.run_resend_guards(
-        Service(), session, "turn", "no tools", set(), turn_kind="research", guard_retry=guard_retry,
-    ))
+    def run(guard_retry):
+        return asyncio.run(service_hooks.run_resend_guards(
+            Service(), session, "turn", "no tools", set(), turn_kind="research", guard_retry=guard_retry,
+        ))
+
     assert run(False) is True
     assert sent == [{"turn_kind": "research", "guard_retry": True}]
     assert run(True) is False
