@@ -3,6 +3,7 @@
 import argparse
 import json
 from . import get_gateway
+from src.tools.redaction import redact_text
 
 
 def add_history_parser(commands):
@@ -66,7 +67,7 @@ def run_history(args):
             store.cancel(args.job)
         raise
     except ValueError as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}))
+        print(json.dumps({"ok": False, "error": redact_text(exc)}))
         raise SystemExit(1) from None
     finally:
         store.close()
