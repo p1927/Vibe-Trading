@@ -9,6 +9,7 @@ import { PlanApprovalBanner } from "@/components/autonomous/PlanApprovalBanner";
 import { NextSimulationPrompt } from "@/components/autonomous/NextSimulationPrompt";
 import { WatchersLiveProvider } from "@/components/research/WatchersPanel";
 import { cn } from "@/lib/utils";
+import { bootstrapFailureLabel } from "@/lib/bootstrapFailureLabel";
 
 const EmbeddedAgent = lazy(() =>
   import("@/pages/Agent").then((m) => ({ default: m.Agent })),
@@ -65,7 +66,7 @@ function AgentRuntimeStrip({ agent }: { agent: AutonomousAgentInstance }) {
 
   return (
     <div className="ml-auto flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-      {bootstrapFailed && <span className="font-medium text-red-600">bootstrap failed</span>}
+      {bootstrapFailed && <span className="font-medium text-red-600">{bootstrapFailureLabel(bootstrapError)}</span>}
       {bootstrapFailed && bootstrapError && (
         <span className="max-w-xs truncate text-red-600/80" title={bootstrapError}>
           {bootstrapError}

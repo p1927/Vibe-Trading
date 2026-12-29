@@ -2,6 +2,7 @@ import { ResumeHaltButton } from "@/components/common/ResumeHaltButton";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Radio } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { bootstrapFailureLabel } from "@/lib/bootstrapFailureLabel";
 import type { AutonomousAgentExecutionContext, AutonomousAgentInstance } from "@/lib/api";
 
 function statusColor(status: string): string {
@@ -20,14 +21,14 @@ function statusColor(status: string): string {
   }
 }
 
-function schedulerChip(state: string | undefined): string {
+function schedulerChip(state: string | undefined, bootstrapError: string | null | undefined): string {
   switch (state) {
     case "ok":
       return "scheduler ok";
     case "initializing":
       return "initializing";
     case "bootstrap_failed":
-      return "bootstrap failed";
+      return bootstrapFailureLabel(bootstrapError);
     case "stale":
       return "scheduler stale";
     case "disabled":
@@ -116,6 +117,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
     schedState === "bootstrap_failed" ||
     agent.bootstrap_status === "failed" ||
     runtime?.bootstrap_status === "failed";
+  const bootstrapError = agent.bootstrap_error || runtime?.bootstrap_error;
   const waitingForInfra =
     agent.pause_reason === "infra" ||
     (Array.isArray(agent.infra_pending) && agent.infra_pending.length > 0);
@@ -136,7 +138,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
               <p className="truncate text-xs text-muted-foreground">
                 {isDraft
                   ? "Draft · tap to continue setup"
-                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${bootstrapFailed ? " · bootstrap failed" : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
+                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
               </p>
             </div>
           </div>
@@ -209,7 +211,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
               schedState === "disabled" && "text-muted-foreground",
             )}
           >
-            {schedulerChip(schedState)}
+            {schedulerChip(schedState, bootstrapError)}
           </span>
           <span
             className={cn(
@@ -286,8 +288,8 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
               {agent.trading_halt_reason || "no reason recorded"} — exits still run; Resume lifts the halt.
             </p>
           )}
-          {bootstrapFailed && agent.bootstrap_error && (
-            <p className="text-red-600/90">{agent.bootstrap_error}</p>
+          {bootstrapFailed && bootstrapError && (
+            <p className="text-red-600/90">{bootstrapError}</p>
           )}
           {agent.thesis?.rationale && (
             <p className="text-muted-foreground line-clamp-3">{agent.thesis.rationale}</p>
