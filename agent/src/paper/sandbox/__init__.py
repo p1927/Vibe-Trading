@@ -41,7 +41,10 @@ user_base = None if sys.flags.no_user_site else site.getuserbase()
 user_site = site.getusersitepackages() if user_base else None
 print(json.dumps([
     str(exe.resolve()),
-    [sys.base_prefix, sys.base_exec_prefix, *map(str, venv_cfg), *site.getsitepackages(sorted(prefixes))],
+    # Debian's site.py names only dist-packages unless sys.prefix already is the venv, which `-S` leaves
+    # undone, so the venv's own site-packages is added by name (a missing path is skipped by both backends).
+    [sys.base_prefix, sys.base_exec_prefix, *map(str, venv_cfg), *site.getsitepackages(sorted(prefixes)),
+     *(str(p.parent / 'lib' / f'python{sys.version_info[0]}.{sys.version_info[1]}' / 'site-packages') for p in venv_cfg)],
     user_base,
     user_site,
 ]))
