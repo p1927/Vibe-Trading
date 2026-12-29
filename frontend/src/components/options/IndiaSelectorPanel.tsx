@@ -192,7 +192,11 @@ export function IndiaSelectorPanel({ underlying }: Props) {
       const current = beginPrepare(); // two quick Approve clicks: only the last prepared basket may be confirmed
       setPreparingName(candidate.name);
       try {
-        const res = await api.prepareSelectorWidget(ticker, candidate);
+        const res = await api.prepareSelectorWidget(ticker, candidate, {
+          as_of: data?.as_of ?? undefined,
+          spot: data?.underlying_ltp ?? undefined,
+          expiry_date: data?.expiry_date ?? undefined,
+        });
         if (current()) setPending({ candidate, widgetId: res.widget_id, orders: res.orders, ticker });
       } catch (e) {
         if (current()) toast.error(e instanceof Error ? e.message : "Failed to prepare order");
@@ -200,7 +204,7 @@ export function IndiaSelectorPanel({ underlying }: Props) {
         if (current()) setPreparingName(null);
       }
     },
-    [data?.ticker, beginPrepare],
+    [data, beginPrepare],
   );
 
   const { mode: execMode } = useExecutionMode(pending);

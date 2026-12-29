@@ -9,17 +9,13 @@ file atomically so a reader never observes a partial record.
 
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 import threading
-from contextlib import suppress
 from pathlib import Path
 from typing import Any, Sequence
 
 from src.config.loader import _read_config_file
 from src.config.paths import get_config_path
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import atomic_write_text, strict_dumps
 
 
 class ConfigNotWritableError(RuntimeError):
@@ -127,30 +123,5 @@ def _write_json_atomically(path: Path, payload: dict[str, Any]) -> None:
         payload: Raw config dict to serialize.
     """
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    content = (strict_dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    fd, temporary = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-    )
-    try:
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                fd = -1
-                handle.write(content)
-                handle.flush()
-                if hasattr(os, "fchmod"):
-                    os.fchmod(handle.fileno(), 0o600)
-                os.fsync(handle.fileno())
-        finally:
-            if fd >= 0:
-                os.close(fd)
-        os.replace(temporary, path)
-    except BaseException:
-        with suppress(OSError):
-            os.unlink(temporary)
-        raise
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    content = strict_dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    atomic_write_text(path, content, mode=0o600)

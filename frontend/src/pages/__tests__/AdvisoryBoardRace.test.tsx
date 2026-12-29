@@ -43,6 +43,23 @@ describe("AdvisoryBoard live candidates", () => {
     expect(screen.queryByText("Old Spread")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
   });
+  it("a failed first load is not reported as an empty board", async () => {
+    vi.spyOn(api, "getAdvisoryCandidates").mockRejectedValue(new Error("boom"));
+    renderBoard();
+    expect(await screen.findByText(/Failed to load live candidates\. boom/)).toBeInTheDocument();
+    expect(screen.queryByText(/No advisory candidates/)).not.toBeInTheDocument();
+  });
+
+  it("an unpriced candidate is not called negative", async () => {
+    const unpriced = { ...(candidate("Unpriced") as object), net_ev_inr: null };
+    vi.spyOn(api, "getAdvisoryCandidates").mockResolvedValue(
+      { NIFTY: { confidence: { direction: "up", confidence: 0.6, is_stale: false }, candidates: [unpriced] } } as never,
+    );
+    renderBoard();
+    expect(await screen.findByText("Net EV unknown")).toBeInTheDocument();
+    expect(screen.queryByText("Net EV negative")).not.toBeInTheDocument();
+  });
+
   it("a double click on Approve & execute places the basket once", async () => {
     vi.spyOn(api, "getAdvisoryCandidates").mockResolvedValue(board("Iron Condor"));
     vi.spyOn(api, "prepareAdvisoryWidget").mockResolvedValue({ widget_id: "w1", orders: [{ symbol: "NIFTY" }] } as never);

@@ -170,6 +170,12 @@ def check_provider_choice(
         option = provider_option(name, settings or {})
         if option is None:
             raise ModelSelectionError("Unsupported LLM provider")
+    from src.providers.provider_gate import ProviderRefused, assert_adapter_served_provider
+
+    try:
+        assert_adapter_served_provider(option.name)  # fork rule D394/D419: refuse before anything is saved
+    except ProviderRefused as exc:
+        raise ModelSelectionError(str(exc)) from exc
     if not model_name:
         raise ModelSelectionError("Model name is required")
     effort = (reasoning_effort or "").strip().lower()

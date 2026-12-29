@@ -9,7 +9,7 @@ import time
 from typing import Any
 
 from .config import Config
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import atomic_write_bytes, strict_dumps
 
 
 class Cache:
@@ -139,10 +139,7 @@ class Cache:
             destination.unlink(missing_ok=True)
             self._prune(len(raw))
             if len(raw) <= self.config.disk_bytes:
-                temporary = self.directory / (key + ".tmp")
-                with temporary.open("wb") as handle:
-                    handle.write(raw)
-                os.replace(temporary, destination)
+                atomic_write_bytes(destination, raw, durable=False)
 
     def stats(self):
         """Report actual disk and RAM occupancy without quote contents."""

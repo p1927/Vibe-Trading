@@ -44,10 +44,7 @@ class TestRecoveryIsConservative:
         def explode(*args, **kwargs):
             raise AssertionError(f"recovery must not call {kwargs or args}")
 
-        from tests.module_os_helpers import patch_module_os
-
-        signals = {name: explode for name in ("kill", "killpg") if hasattr(os, name)}
-        patch_module_os(monkeypatch, store_mod, **signals)
+        assert not hasattr(store_mod, "os"), "the store has no way to signal a process"
         monkeypatch.setattr(store_mod, "time", SimpleNamespace(time=time.time, sleep=explode))
 
     def test_running_becomes_interrupted_without_rerun(self):

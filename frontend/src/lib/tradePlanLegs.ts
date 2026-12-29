@@ -22,6 +22,7 @@ export function normalizeStrategyKey(name: string): string {
 export function inferStrikeStep(underlying: string, legs: TradePlanLeg[]): number {
   const sym = underlying.toUpperCase();
   if (sym.includes("BANKNIFTY") || sym.includes("SENSEX")) return 100;
+  if (sym === "NIFTY" || sym === "FINNIFTY") return 50; // the listed step, not the plan's spread width
   const strikes = legs
     .map((l) => l.strike)
     .filter((s): s is number => typeof s === "number" && Number.isFinite(s))

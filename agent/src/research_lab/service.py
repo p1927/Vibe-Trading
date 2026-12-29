@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.core.atomic_write import atomic_write_bytes
 from src.tools.path_utils import FileRoots
 
 from src.config.accessor import get_env_config
@@ -31,13 +32,7 @@ def _encoded(payload: dict) -> bytes:
 
 
 def _write(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + f".{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_bytes(_encoded(payload))
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    atomic_write_bytes(path, _encoded(payload))
 
 
 def job_root(job_id: str) -> Path:
