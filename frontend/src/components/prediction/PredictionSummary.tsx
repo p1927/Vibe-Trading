@@ -53,6 +53,8 @@ interface Props {
 export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: Props) {
   const pred = artifact.prediction || {};
   const range = pred.range || {};
+  // The number belongs to the horizon the stored run was made for, which need not be the one the page asked for.
+  const targetDays = artifact.horizon?.days ?? horizonDays;
   const accuracy = artifact.accuracy || {};
   const regime = artifact.regime || {};
   const view = String(pred.view || "neutral");
@@ -242,6 +244,12 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           regime may invalidate a stale forecast — run full analysis or check Track Scoreboard before acting.
         </div>
       ) : null}
+      {targetDays !== horizonDays ? (
+        <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+          The stored forecast is for {targetDays} days, not the {horizonDays} days requested. Run full analysis for a{" "}
+          {horizonDays}-day forecast.
+        </div>
+      ) : null}
       {(lowDirectionConf || directionReturnConflict) && !pred.sign_conflict ? (
         <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
           Calibrated direction confidence is modest (
@@ -252,7 +260,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         <StatCard
-        label={`${horizonDays}d target (Nifty)`}
+        label={`${targetDays}d target (Nifty)`}
         value={formatNumber(targetLevel, { maximumFractionDigits: 0 })}
         sub={`${formatSignedPercent(expected)} from spot ${formatNumber(spot, { maximumFractionDigits: 0 })}`}
         tone={viewTone(view)}

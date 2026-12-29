@@ -1186,8 +1186,6 @@ def get_index_prediction(
 
     if artifact is None:
         return IndexPredictionResponse(status="not_found", ticker=key, message="No index research")
-    if horizon_days is not None and artifact.get("horizon", {}).get("days") != horizon_days:
-        artifact["_horizon_mismatch"] = True
     _attach_latest_forecast_fan(artifact, key)
     return IndexPredictionResponse(
         status="ok",

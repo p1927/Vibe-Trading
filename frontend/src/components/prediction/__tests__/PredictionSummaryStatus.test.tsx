@@ -103,3 +103,12 @@ describe("PredictionSummary model inputs and debate", () => {
     expect(t).toContain("stated no return figure");
   });
 });
+
+describe("a stored forecast for another horizon", () => {
+  it("is labelled with its own horizon and says so", () => {
+    const t = text({ ...base, horizon: { days: 7 } } as IndexPredictionArtifact);
+    expect(t).toContain("7d target (Nifty)");
+    expect(t).toContain("stored forecast is for 7 days, not the 14 days requested");
+    expect(text({ ...base, horizon: { days: 14 } } as IndexPredictionArtifact)).not.toContain("stored forecast is for");
+  });
+});
