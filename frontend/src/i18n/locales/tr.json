@@ -3594,7 +3594,7 @@
     "workspace": "Araştırma alanı",
     "researchSymbol": "{{symbol}} için son fiyat hareketlerini kaynaklarıyla açıkla.",
     "filingsFailed": "Bildirimler yüklenemedi. Tekrar deneyin.",
-    "newsFailed": "Güncellenemedi. Yeniden deneyin veya sembolü değiştirin.",
+    "newsFailed": "Güncellenemedi. Yeniden deneyin.",
     "noFilings": "Seçilen dönemde eşleşen rapor yok.",
     "broadcast": "Haberleri dinle",
     "readStory": "Sesli oku",

@@ -3648,7 +3648,7 @@
     "workspace": "研究工作台",
     "researchSymbol": "研究 {{symbol}} 最近的走势，解释涨跌原因并注明来源。",
     "filingsFailed": "公告加载失败，请重试。",
-    "newsFailed": "刷新失败，请重试或切换标的。",
+    "newsFailed": "刷新失败，请重试。",
     "noFilings": "所选时段没有匹配的财报记录。",
     "broadcast": "新闻播报",
     "readStory": "朗读本条",

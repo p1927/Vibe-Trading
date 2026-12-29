@@ -3654,7 +3654,7 @@
     "workspace": "Espacio de análisis",
     "researchSymbol": "Analiza los movimientos recientes de {{symbol}} y cita las fuentes.",
     "filingsFailed": "No se pudieron cargar los informes. Inténtalo de nuevo.",
-    "newsFailed": "Error al actualizar. Reintenta o cambia de símbolo.",
+    "newsFailed": "Error al actualizar. Reintenta.",
     "noFilings": "Sin informes coincidentes en este intervalo.",
     "broadcast": "Escuchar noticias",
     "readStory": "Leer en voz alta",

@@ -3648,7 +3648,7 @@
     "workspace": "리서치 작업 공간",
     "researchSymbol": "{{symbol}}의 최근 가격 변동과 그 이유를 출처와 함께 설명해 주세요.",
     "filingsFailed": "공시 자료를 불러오지 못했습니다. 다시 시도하세요.",
-    "newsFailed": "갱신 실패. 다시 시도하거나 종목을 변경하세요.",
+    "newsFailed": "갱신 실패. 다시 시도하세요.",
     "noFilings": "선택 기간에 해당 공시가 없습니다.",
     "broadcast": "뉴스 듣기",
     "readStory": "이 기사 읽기",

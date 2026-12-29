@@ -132,7 +132,7 @@ def _headline(row, provider):
         return None
     try:
         stamp = datetime.strptime(row["published"], "%Y-%m-%d %H:%M:%S")
-        zone = timezone.utc if provider == "yahoo" else ZoneInfo("Asia/Shanghai")
+        zone = ZoneInfo("Asia/Shanghai") if provider == "eastmoney" else timezone.utc
         published = stamp.replace(tzinfo=zone).astimezone(timezone.utc).isoformat()
     except (KeyError, TypeError, ValueError):
         published = None
@@ -148,10 +148,32 @@ def _headline(row, provider):
                 source=source.strip()[:120] if isinstance(source, str) and source.strip() else parts.hostname)
 
 
+def _hub_news(code):
+    """Indian headlines from the hub's news store (replay-aware); the vendor search has no India feed."""
+    from trade_integrations.dataflows.news_hub_bridge.replay_gate import current_headlines
+    from trade_integrations.factors.acquisition.instants import to_utc
+
+    articles = []
+    for row in current_headlines(ticker=code, market="IN", limit=20):
+        first = (row.get("sources") or [{}])[0]
+        stamp = str(row.get("published_at") or "")
+        # A day without a time of day has no clock to show.
+        published = to_utc(stamp, market="IN").strftime("%Y-%m-%d %H:%M:%S") if len(stamp) > 10 else None
+        hit = _headline(dict(title=row.get("title"), url=row.get("url"), published=published,
+                             source=first.get("publisher") or row.get("source"),
+                             snippet=row.get("summary")), "hub")
+        if hit:
+            articles.append(hit)
+    return articles
+
+
 @lru_cache(maxsize=96)
 def _news(code, bucket):
     """Share successful searches within a short monotonic clock bucket."""
     try:
+        if code and _detect_market(code) == "india_equity":
+            return dict(source="hub", fetched_at=datetime.now(timezone.utc).isoformat(),
+                        articles=_hub_news(code))
         result = json.loads(StockNewsTool().execute(
             scope="stock" if code else "global", code=code, limit=20))
         provider = result["source"]
@@ -175,7 +197,8 @@ def market_news(symbol: str = Query("", max_length=40)):
     """Read the existing news tool without exposing provider diagnostics.
 
     Args:
-        symbol: Exchange-qualified security, bare US ticker or empty for China news.
+        symbol: Exchange-qualified security, bare US ticker, Indian symbol (NIFTY, read from the news hub)
+            or empty for China news.
 
     Returns:
         Timestamped search results in descending publication order.
@@ -184,7 +207,7 @@ def market_news(symbol: str = Query("", max_length=40)):
         HTTPException: Unsupported symbol or unavailable upstream feed.
     """
     code = _loader_symbol(symbol.strip().upper()) if symbol.strip() else ""
-    if code and not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]*\.(US|HK|SA|SH|SZ|BJ)", code):
+    if code and _detect_market(code) != "india_equity" and not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]*\.(US|HK|SA|SH|SZ|BJ)", code):
         raise HTTPException(422, "unsupported_news_symbol")
     return _news(code, int(monotonic() // 20))
 

@@ -3654,7 +3654,7 @@
     "workspace": "Área de pesquisa",
     "researchSymbol": "Analise os movimentos recentes de {{symbol}} e cite as fontes.",
     "filingsFailed": "Não foi possível carregar os documentos. Tente novamente.",
-    "newsFailed": "Falha ao atualizar. Tente novamente ou mude o ativo.",
+    "newsFailed": "Falha ao atualizar. Tente novamente.",
     "noFilings": "Nenhum relatório no intervalo selecionado.",
     "broadcast": "Ouvir notícias",
     "readStory": "Ler em voz alta",

@@ -142,3 +142,27 @@ def test_missing_voice_model_releases_lock_and_hides_local_paths(client, monkeyp
     result = client.post("/api/market/transcribe?language=zh", content=bytes(8000))
     assert result.status_code == 503 and "/private" not in result.text
     assert not market._voice_lock.locked()
+
+
+def test_nifty_news_reads_the_hub_not_a_us_vendor(client, monkeypatch):
+    from trade_integrations.dataflows.news_hub_bridge import replay_gate
+
+    seen = {}
+
+    def headlines(**kw):
+        seen.update(kw)
+        return [
+            dict(title="RBI holds rates", url="https://example.in/rbi", published_at="2026-12-29T04:00:00+00:00",
+                 sources=[dict(publisher="Mint", url="https://example.in/rbi")], summary="Unchanged."),
+            dict(title="Day only", url="https://example.in/day", published_at="2026-12-28", source="rss"),
+            dict(title="No link", url=""),
+        ]
+
+    market._news.cache_clear()
+    monkeypatch.setattr(replay_gate, "current_headlines", headlines)
+    monkeypatch.setattr(market.StockNewsTool, "execute", lambda *a, **kw: pytest.fail("Unexpected vendor call"))
+    data = client.get("/api/market/news?symbol=NIFTY").json()
+    assert (seen["ticker"], seen["market"]) == ("NIFTY", "IN")
+    assert [(a["title"], a["source"], a["published"]) for a in data["articles"]] == [
+        ("RBI holds rates", "Mint", "2026-12-29T04:00:00+00:00"), ("Day only", "rss", None)]
+    market._news.cache_clear()

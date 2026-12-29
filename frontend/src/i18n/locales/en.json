@@ -3654,7 +3654,7 @@
     "workspace": "Research workspace",
     "researchSymbol": "Research {{symbol}}. Explain its recent price moves and cite your sources.",
     "filingsFailed": "Filings could not be loaded. Try again.",
-    "newsFailed": "Refresh failed. Retry or switch symbols.",
+    "newsFailed": "Refresh failed. Retry.",
     "noFilings": "No matching filings in the selected window.",
     "broadcast": "Listen to news",
     "readStory": "Read aloud",
