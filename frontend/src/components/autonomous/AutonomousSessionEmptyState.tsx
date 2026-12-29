@@ -1,6 +1,7 @@
 import { Loader2, Radio, ServerCrash, TriangleAlert } from "lucide-react";
 import type { AutonomousAgentInstance } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { bootstrapFailureLabel } from "@/lib/bootstrapFailureLabel";
 
 export type AutonomousAgentLoadState = "idle" | "loading" | "ready" | "error";
 
@@ -82,7 +83,7 @@ export function AutonomousSessionEmptyState({ agent, agentId, loadState = "idle"
       <div className="mx-auto max-w-lg space-y-3 rounded-xl border border-red-500/40 bg-red-500/5 px-4 py-5 text-sm">
         <div className="flex items-center gap-2 font-medium text-red-700 dark:text-red-300">
           <ServerCrash className="h-4 w-4 shrink-0" />
-          Bootstrap failed
+          <span className="first-letter:uppercase">{bootstrapFailureLabel(bootstrapError)}</span>
         </div>
         <p className="text-red-800/90 dark:text-red-200/90">
           The first watch and research turn did not complete. Check stack health with{" "}
