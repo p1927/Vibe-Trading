@@ -10,7 +10,8 @@ import {
   type PriceBar,
   type ReplayCalendarDay,
 } from "@/lib/api";
-import { cn, localIsoDate } from "@/lib/utils";
+import { isKnownUnfillable } from "@/components/simulator/StockHistoryCoveragePanel";
+import { cn } from "@/lib/utils";
 import { formatNumber } from "@/lib/formatters";
 
 type Underlying = "NIFTY" | "BANKNIFTY" | "SENSEX";
@@ -708,10 +709,7 @@ function BucketList({
                   // historical fallback for days other than today — the
                   // backend already says so via `fallback`. Skip the
                   // button (and the wasted round trip) and say why.
-                  const knownUnfillable =
-                    day.date !== localIsoDate(new Date()) &&
-                    (status.fallback ?? "").toLowerCase().includes("not backfillable");
-                  if (knownUnfillable) {
+                  if (isKnownUnfillable(day.date, status)) {
                     return (
                       <div className="mt-1.5 text-[10px] text-muted-foreground">
                         Not backfillable for {day.date} — this source only has a

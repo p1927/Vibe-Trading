@@ -88,4 +88,10 @@ describe("no browser-zone date rendering in src", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  // "Today" for market data is the IST day (istTodayIso/istToday), not the browser's.
+  it("no calendar takes today from the browser clock", () => {
+    const re = /\b(?:localIsoDate|isoDate|mondayOf)\(new Date\(\)\)|const today = (?:useMemo\(\(\) => )?new Date\(\)/;
+    expect(files.filter((f) => re.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length))).toEqual([]);
+  });
 });

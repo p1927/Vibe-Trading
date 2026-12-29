@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type MarketReplayCalendarDay } from "@/lib/api";
+import { istToday, istTodayIso } from "@/lib/istTime";
 import { localIsoDate } from "@/lib/utils";
 
 const WINDOW_DAYS = 120;
@@ -114,7 +115,7 @@ export function useMarketReplayCalendar(country: string) {
 
   const grid = useMemo(() => {
     const end =
-      windowEnd ?? (days.length > 0 ? days.reduce((max, d) => (d.date > max ? d.date : max), days[0].date) : localIsoDate(new Date()));
+      windowEnd ?? (days.length > 0 ? days.reduce((max, d) => (d.date > max ? d.date : max), days[0].date) : istTodayIso());
     return recentDates(end, WINDOW_DAYS);
   }, [days, windowEnd]);
 
@@ -133,8 +134,7 @@ export function useMarketReplayCalendar(country: string) {
       if (current === null) return current;
       const cursor = new Date(current + "T00:00:00");
       cursor.setDate(cursor.getDate() + WINDOW_DAYS);
-      const today = localIsoDate(new Date());
-      return cursor >= new Date(today + "T00:00:00") ? null : localIsoDate(cursor);
+      return cursor >= istToday() ? null : localIsoDate(cursor);
     });
   }, []);
 
