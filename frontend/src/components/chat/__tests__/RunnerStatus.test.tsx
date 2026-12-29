@@ -159,4 +159,19 @@ describe("RunnerStatus compact connector panel", () => {
     rerender(<RunnerStatus status={live} staleError="503 upstream" onRefresh={vi.fn()} />);
     expect(screen.getByTestId("runner-status-stale")).toHaveAttribute("title", "503 upstream");
   });
+
+  it("refreshes timestamps and status immediately when a hidden tab becomes visible", () => {
+    const onRefresh = vi.fn();
+    render(
+      <RunnerStatus
+        status={status([broker("longbridge", { configured: true, connection_state: "connected" })])}
+        onRefresh={onRefresh}
+      />,
+    );
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
 });

@@ -993,3 +993,35 @@ def test_chain_tool_envelope_carries_a_read_time() -> None:
     chain = {"underlying_ltp": 24000.0, "expiry_date": "2099-01-29", "chain": [], "strikes": []}
     data = json.loads(_success("NIFTY", "stock_simulator", chain, underlying="NIFTY"))["data"]
     assert datetime.fromisoformat(data["as_of"]).tzinfo is not None
+
+
+@pytest.mark.parametrize(
+    ("inferred_at", "reused"),
+    [
+        ("2026-10-27T09:00:00+00:00", True),
+        ("2026-10-24T09:00:00+00:00", False),  # the tick stopped days ago
+        ("2026-10-27T11:00:00+00:00", False),  # live snapshot seen from a replayed past
+        (None, False),
+    ],
+)
+def test_pop_forecast_reuses_only_a_current_snapshot(
+    monkeypatch: pytest.MonkeyPatch, inferred_at: str | None, reused: bool
+) -> None:
+    from datetime import datetime, timezone
+
+    from trade_integrations.autonomous_agents import replay_clock
+    from trade_integrations.dataflows.index_research.prediction_algorithms import (
+        context_builder,
+        reinference_trigger,
+    )
+
+    snapshot = {"inferred_at": inferred_at, "horizon_days": 7, "forecast": {"quantiles": {"p50": 1.0}}}
+    monkeypatch.setattr(reinference_trigger, "load_reinference_snapshot", lambda ticker: snapshot)
+    monkeypatch.setattr(replay_clock, "current_utc", lambda *a, **k: datetime(2026, 10, 27, 10, 0, tzinfo=timezone.utc))
+    monkeypatch.setattr(context_builder, "context_from_hub", lambda *a, **k: None)
+
+    if reused:
+        assert india_options_routes._quantile_forecast_for_pop("NIFTY", 7).quantiles == {"p50": 1.0}
+    else:  # falls through to a fresh run, which has no hub context here
+        with pytest.raises(RuntimeError, match="no cached forecast context"):
+            india_options_routes._quantile_forecast_for_pop("NIFTY", 7)
