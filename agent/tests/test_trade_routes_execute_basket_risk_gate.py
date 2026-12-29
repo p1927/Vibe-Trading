@@ -376,3 +376,16 @@ def test_a_basket_let_through_as_a_close_is_sent_as_one_openalgo_must_prove(env,
 
     [(_endpoint, payload)] = env.posts
     assert payload.get("require_reduce_only", False) is closes
+
+
+@pytest.mark.parametrize("held_in", ["active_trade_plan_widget_id", "approved_trade_plan_widget_id", "last_decision"])
+def test_a_plan_bound_to_an_agent_is_not_placed_as_a_manual_order(env, monkeypatch: pytest.MonkeyPatch, held_in) -> None:
+    """The widget file of an agent session's plan carries no agent id: the binding is on the agent record."""
+    value = {"widget_id": WIDGET_ID} if held_in == "last_decision" else WIDGET_ID
+    record = {"id": "aa_1", "status": "stopped", held_in: value}
+    monkeypatch.setattr("trade_integrations.autonomous_agents.store.list_agents", lambda: [record])
+    env.agent_record, env.bridge_agent = record, True
+    with pytest.raises(HTTPException) as exc:
+        _run(env, widget=_widget(), orders=[ORDER])
+    assert exc.value.status_code == 403
+    assert env.posts == []

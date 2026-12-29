@@ -299,6 +299,10 @@ def execute_basket(
     # plan only executes through its approval flow, so naming its widget must not unlock a
     # free-form order list.
     agent_id = str(widget.get("autonomous_agent_id") or widget.get("agent_id") or "").strip()
+    if not agent_id:  # an agent session's widget is bound on the agent record, not always stamped on the file
+        from trade_integrations.autonomous_agents.plan_approval import agent_bound_to_widget
+
+        agent_id = agent_bound_to_widget(body.widget_id)
     if agent_id:
         from trade_integrations.execution.enforce import is_bridge_autonomous_agent
 
