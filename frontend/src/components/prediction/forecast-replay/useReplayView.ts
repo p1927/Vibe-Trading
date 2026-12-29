@@ -73,7 +73,8 @@ export function useReplayView(o: ReplayViewOptions) {
   }, [allSources]);
   /** Every loaded record of the shown sources, whatever horizons it carries (the horizon picker's source). */
   const loaded: ReplayRecord[] = useMemo(
-    () => uniqueBy(bundle?.records ?? [], (r) => `${r.source_id}|${r.issued_at}`).filter((r) => shown.includes(r.source_id)),
+    () => uniqueBy(bundle?.records ?? [], // A replayed day stamps every horizon with one instant, and live and replay can share one: all are kept.
+    (r) => `${r.source_id}|${r.provenance}|${r.issued_at}|${r.points.map((p) => p.horizon_days).join(",")}`).filter((r) => shown.includes(r.source_id)),
     [bundle, shown],
   );
   const records: ReplayRecord[] = useMemo(() => forHorizon(loaded, o.horizon), [loaded, o.horizon]);

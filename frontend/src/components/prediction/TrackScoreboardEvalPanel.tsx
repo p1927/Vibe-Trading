@@ -133,7 +133,7 @@ export function TrackScoreboardEvalPanel({ report, horizonDays }: Props) {
                 <th className="py-1.5 pr-3">Nifty</th>
                 <th className="py-1.5 pr-3">Predicted {horizonDays}d</th>
                 <th className="py-1.5 pr-3">Actual {horizonDays}d</th>
-                <th className="py-1.5 pr-3">Error</th>
+                <th className="py-1.5 pr-3">Actual − predicted</th>
                 <th className="py-1.5">Hit</th>
               </tr>
             </thead>
@@ -155,7 +155,8 @@ export function TrackScoreboardEvalPanel({ report, horizonDays }: Props) {
                       ) : null}
                     </td>
                     <td className="py-1.5 pr-3 tabular-nums">{formatSignedPercent(row.actual_pct)}</td>
-                    <td className="py-1.5 pr-3 tabular-nums">{formatSignedPercent(row.error_pct)}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{/* stored as predicted − actual; shown with the replay views' sign */}
+                      {formatSignedPercent(row.error_pct == null ? row.error_pct : -row.error_pct)}</td>
                     <td className="py-1.5">
                       <span
                         className={cn(
