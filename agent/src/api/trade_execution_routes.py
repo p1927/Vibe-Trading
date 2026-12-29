@@ -104,7 +104,8 @@ def _openalgo_analyzer_status(host: str, api_key: str) -> bool | None:
         logger.warning("OpenAlgo analyzer status failed: %s", exc)
         return None
     data = body.get("data") if isinstance(body.get("data"), dict) else body
-    return bool(data.get("analyze_mode"))
+    mode = data.get("analyze_mode")
+    return mode if isinstance(mode, bool) else None  # an answer without the flag is unreadable, never "live"
 
 
 def _assert_execution_allowed(analyze: bool) -> None:

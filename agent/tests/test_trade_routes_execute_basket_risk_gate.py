@@ -318,3 +318,13 @@ def test_only_a_paper_basket_asks_openalgo_to_refuse_live(env, monkeypatch, anal
     env.analyze = analyze
     _run(env, widget=_widget(), orders=[ORDER])
     assert _basket_posts(env)[0][1].get("require_analyze", False) is analyze
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("reply", [{}, {"data": {}}, {"data": {"analyze_mode": "false"}}])
+def test_an_analyzer_reply_without_the_flag_is_unreadable_not_live(reply):
+    from src.api.trade_execution_routes import _openalgo_analyzer_status
+
+    client = SimpleNamespace(post=lambda *_a, **_k: reply)
+    with patch("trade_integrations.openalgo.rest_client.get_rest_client", return_value=client):
+        assert _openalgo_analyzer_status("http://x", "k") is None
