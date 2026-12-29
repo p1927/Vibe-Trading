@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { EconomyPanel } from "../EconomyPanel";
+import { EconomyPanel, withoutJoinPoints } from "../EconomyPanel";
 
 const { apiMock, MockApiError } = vi.hoisted(() => {
   class MockApiError extends Error {
@@ -58,6 +58,15 @@ describe("EconomyPanel", () => {
     expect(screen.getByText("2.5")).toBeInTheDocument();
     // The 5 markets with no mocked data resolve to a 404 -> honest "not sourced" state.
     expect(screen.getAllByText("Not sourced for this market").length).toBe(MARKETS.length - 2);
+  });
+
+  it("does not list the realised joining point as a forecast in the tooltip", () => {
+    const bridge = { IN: 6.8, IN_forecast: 6.8 };
+    const ahead = { IN: null, IN_forecast: 6.1 };
+    const keys = (payload: Record<string, unknown>) =>
+      withoutJoinPoints([{ dataKey: "IN", payload }, { dataKey: "IN_forecast", payload }])!.map((e) => e.dataKey);
+    expect(keys(bridge)).toEqual(["IN"]);
+    expect(keys(ahead)).toEqual(["IN", "IN_forecast"]);
   });
 
   it("headlines the newest realised value, and names a forecast when that is all there is", async () => {
