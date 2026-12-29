@@ -112,3 +112,18 @@ describe("a stored forecast for another horizon", () => {
     expect(text({ ...base, horizon: { days: 14 } } as IndexPredictionArtifact)).not.toContain("stored forecast is for");
   });
 });
+
+describe("accuracy split by headline basis", () => {
+  const withBasis = (by_headline_basis: object) =>
+    ({ ...base, accuracy: { sample_count: 3, by_headline_basis } }) as unknown as IndexPredictionArtifact;
+
+  it("shows both pools once label-only headlines have settled", () => {
+    const t = text(withBasis({
+      model: { sample_count: 2, direction_hit_rate: 0.5, mae_pct: 1.2 },
+      no_model_edge: { sample_count: 1, direction_hit_rate: null, mae_pct: 2 },
+    }));
+    expect(t).toContain("model: 50% hit, MAE 1.20% (2)");
+    expect(t).toContain("no model view: hit —, MAE 2.00% (1)");
+    expect(text(withBasis({ model: { sample_count: 3 } }))).not.toContain("Ledger by basis");
+  });
+});
