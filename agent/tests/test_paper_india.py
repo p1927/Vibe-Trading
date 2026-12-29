@@ -30,8 +30,10 @@ def test_symbols_and_session():
     assert (current.opens.hour, current.opens.minute) == (3, 45)  # 09:15 IST
     assert (current.closes.hour, current.closes.minute) == (10, 0)  # 15:30 IST
     assert session("in", date(2026, 12, 25)) is None  # Christmas
-    # Past calendar coverage the session is tentative, not invented as confirmed.
-    assert session("in", date(2027, 3, 1)).scheduled is False
+    # 2027 comes from Trade's NSE holiday file; past every list a session is only tentative.
+    assert session("in", date(2027, 3, 1)).scheduled is True
+    assert session("in", date(2027, 1, 26)) is None  # Republic Day
+    assert session("in", date(2029, 3, 1)).scheduled is False
     # After 15:00 IST the closing average is already forming: next open.
     late = execution_time("in", datetime(2026, 12, 28, 9, 40, tzinfo=UTC))
     assert (late.session.day, late.phase) == (date(2026, 12, 29), "open")

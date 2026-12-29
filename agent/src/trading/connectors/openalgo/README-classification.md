@@ -6,19 +6,18 @@ connector talks to that server, not to a broker directly. It sends only `POST`
 requests to a fixed set of read endpoints under `/api/v1/`: `ping`, `analyzer`
 (status only), `funds`, `positionbook`, `holdings`, `orderbook`, `tradebook`,
 `quotes` and `history`. Every order endpoint and `analyzer/toggle` are outside
-that set. Both order entry points refuse before any network call, and the curated
-classification map pins them as writes.
+that set; the two order calls of the Trade paper profile are the one exception (below). The curated
+classification map pins both as writes.
 
-## Why there are no writes, paper included
+## Who may write
 
-OpenAlgo's analyzer mode is a sandbox that simulates fills, and the server reports
-it. It is not a safe paper boundary for this connector: the mode is application
-wide, any client or the web UI can change it, and the placement and cancellation
-services read it again while handling the write. A status check made before an
-order therefore cannot guarantee where the order goes. Remote paper execution
-would need a server-enforced sandbox-only credential or endpoint, or an atomic
-expected-mode condition that rejects before broker dispatch. Neither exists at the
-pinned version, so the profile is read-only.
+A saved connection (`openalgo-live-rest-readonly`) never writes: OpenAlgo's analyzer mode is a
+server-wide setting any client can change, so a remote server is not a safe paper boundary.
+Trade's `openalgo-paper-trade` profile places and cancels NSE/BSE CNC orders only, because Trade's
+own OpenAlgo honours `require_analyze` (it refuses instead of routing live), the connector re-reads
+the analyzer mode at send time, and a reply that names another mode is reported as
+`order_outcome_unknown`. Orders go through Trade's one order seam (D37), never this read transport.
+Trade's profiles also read `brokerinfo` and `marketcontext`.
 
 ## Provenance
 
@@ -112,9 +111,10 @@ pinned documentation samples and sandbox source through the real HTTP client.
 They were not captured from a real broker account, and no live or analyzer-mode
 OpenAlgo server was contacted.
 
-## Trade profiles (fork)
+## Trade profiles
 
-Everything above describes the `openalgo-live-rest-readonly` profile (`sdk.py`). The
-`openalgo-paper-sdk`, `openalgo-live-sdk-readonly` and
-`openalgo-paper-trade` profiles run on `trade_sdk.py`: their orders go through Trade's
-one order seam, and the analyzer mode is re-checked at send time and against the reply.
+The same `sdk.py` serves the `openalgo-paper-sdk`, `openalgo-live-sdk-readonly` and
+`openalgo-paper-trade` profiles, so the mode, completeness and error rules above apply to them.
+They differ only where `config["profile"]` is set: host and key come from `openalgo.json` or the
+environment, a book from the other analyzer mode is refused, symbols go through Trade's resolver
+(US symbols are read-only through OpenAlgo's Alpaca plugin), and only the paper profile orders.

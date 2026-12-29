@@ -153,9 +153,8 @@ def test_orders_refused_before_any_http_request(monkeypatch, operation):
     assert result["status"] == "error"
     for config in (None, _config(), sdk.OpenAlgoConfig(HOST, KEY, environment="paper")):
         with pytest.raises(sdk.OpenAlgoAPIError, match="disabled"):
-            getattr(sdk, operation)(
-                config, config=config, symbol="RELIANCE", side="buy", quantity=1
-            )
+            extra = {"symbol": "RELIANCE", "side": "buy", "quantity": 1} if operation == "place_order" else {}
+            getattr(sdk, operation)(config, **extra)
     assert calls == []
 
 

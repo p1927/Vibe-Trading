@@ -73,6 +73,20 @@ def _exchange(market):
     return cls(name, start="1997-01-01" if market == "in" else "1980-01-01")
 
 
+@cache
+def _nse_holidays(year: int) -> frozenset[str] | None:
+    """NSE holidays from Trade's one source of record (Trade D461), or None for an unlisted year."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    try:
+        ensure_trade_stack_path()
+        from nautilus_openalgo_bridge.config import _static_holiday_calendar
+    except ImportError:  # standalone install: the exchange calendar alone
+        return None
+    entry = _static_holiday_calendar().get(str(year))
+    return None if entry is None else frozenset(row["date"] for row in entry["holidays"])
+
+
 def local_day(market: str, instant: datetime) -> date:
     """Return the exchange-local calendar date for an aware instant."""
     return utc(instant).astimezone(ZoneInfo(_CONFIG["markets"][market]["timezone"])).date()
@@ -114,6 +128,10 @@ def session(market: str, day: date) -> Session | None:
 
     covered = exchange.first_session.date() <= day <= exchange.last_session.date()
     extra = "coverage_start" in config and config["coverage_start"] <= day <= config["coverage_end"]
+    if market == "in" and (closed := _nse_holidays(day.year)) is not None:
+        if label in closed:
+            return None
+        extra = True
     if covered:
         if not exchange.is_session(label):
             return None
@@ -136,6 +154,8 @@ def warn_coverage(as_of: datetime) -> None:
     for market, config in _CONFIG["markets"].items():
         last = _exchange(market).last_session.date()
         last = max(last, config.get("coverage_end", last))
+        while market == "in" and _nse_holidays(last.year + 1) is not None:
+            last = date(last.year + 1, 12, 31)
         if (last - local_day(market, as_of)).days < _CONFIG["coverage_warning_days"]:
             logging.getLogger(__name__).warning("Paper calendar %s expires on %s", market, last)
 

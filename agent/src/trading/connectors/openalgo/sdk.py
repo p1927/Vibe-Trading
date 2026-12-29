@@ -1,4 +1,4 @@
-"""Read-only OpenAlgo REST transport with explicit analyzer/live provenance.
+"""OpenAlgo REST transport: reads with analyzer/live provenance, analyzer-only paper orders.
 
 OpenAlgo (https://github.com/marketcalls/openalgo) is a self-hosted server that
 fronts one Indian broker account behind a single ``/api/v1`` REST API. Every
@@ -14,9 +14,15 @@ book returned here records ``openalgo_mode`` from the response that produced it,
 and a read that combines two books refuses to mix an analyzer book with a live
 one. Quotes and history always come from the broker's market data.
 
-Writes: there is no write path. ``place_order``/``cancel_order`` refuse before any
-network operation, and the transport accepts only a fixed vocabulary of read
-endpoints, which excludes every order endpoint and the analyzer toggle.
+Two configurations share this one transport:
+
+* A saved connection (``openalgo-live-rest-readonly``): host and key from the OS
+  credential vault, read-only, never a secret file.
+* Trade's profiles (``config["profile"]`` is ``paper``, ``live-readonly`` or
+  ``live``): host and key from ``openalgo.json`` or the environment. Reads require
+  the analyzer mode to match the profile, symbols go through Trade's resolver and
+  US symbols are read-only. Only the paper profile places orders, through Trade's
+  one order seam (Trade D37) after re-reading the analyzer mode.
 
 Holdings and net positions are separate broker books; their overlap is not
 inferred. Funds are margin/limit values, not cash or net liquidation. This
@@ -25,23 +31,31 @@ connector cannot enter portfolio aggregation.
 
 from __future__ import annotations
 
-import functools
 import ipaddress
+import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 import httpx
 
+from src.config.accessor import get_env_config
+from src.config.paths import get_runtime_root
+from src.trading.types import ConnectorVendorError
+
 #: OpenAlgo release and upstream commit whose REST contract this module maps.
 OPENALGO_CONTRACT = "2.0.3.3@7ba5267f7d5d15c352606b3aea6b12ab20223428"
-_OVERRIDE_KEYS = ("host_url", "api_key")
+_OVERRIDE_KEYS = ("host_url", "host", "api_key")
+CONFIG_FILENAME = "openalgo.json"
+PROFILE_ENVIRONMENTS = {"paper": "paper", "live-readonly": "live", "live": "live"}
 
-#: The only endpoints this transport will ever call. Every OpenAlgo order
+#: The only endpoints the read transport will ever call. Every OpenAlgo order
 #: endpoint (placeorder, cancelorder, modifyorder, closeposition, ...) and the
-#: ``analyzer/toggle`` mode switch are absent by construction.
+#: ``analyzer/toggle`` mode switch are absent by construction; the paper profile
+#: sends its two order calls through :func:`_send_order` only.
 READ_ENDPOINTS = frozenset(
     {
         "ping",
@@ -53,6 +67,8 @@ READ_ENDPOINTS = frozenset(
         "tradebook",
         "quotes",
         "history",
+        "brokerinfo",
+        "marketcontext",
     }
 )
 
@@ -91,6 +107,7 @@ _INTERVALS = {
     "1d": "D",
     "1D": "D",
     "D": "D",
+    "1w": "W",
 }
 _INTERVAL_MINUTES = {
     "1m": 1,
@@ -119,31 +136,50 @@ class _ModeConflict(OpenAlgoAPIError):
 
 @dataclass(frozen=True)
 class OpenAlgoConfig:
-    """Server address and API key supplied by the connection's OS credential vault."""
+    """Server address, API key and, for Trade's profiles, the profile name."""
 
     host_url: str = ""
     api_key: str = field(default="", repr=False)
     environment: str = "live"
     timeout: float = 15.0
+    profile: str = ""
+
+    @property
+    def is_paper(self) -> bool:
+        return self.environment == "paper"
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any] | None = None) -> OpenAlgoConfig:
-        """Build the only supported environment; never simulate an account.
+        """Build a saved connection (no ``profile``) or a Trade profile config.
 
         Raises:
-            ValueError: For a non-live environment, a non-string credential or an
-                unsafe host URL.
+            ValueError: For an unknown profile or environment, a non-string
+                credential or an unsafe host URL.
         """
         values = dict(data or {})
-        if values.get("environment", "live") != "live":
+        profile = str(values.get("profile") or "").strip().lower()
+        if profile and profile not in PROFILE_ENVIRONMENTS:
+            raise ValueError("profile must be 'paper', 'live-readonly' or 'live'")
+        if not profile and values.get("environment", "live") != "live":
             raise ValueError("OpenAlgo supports only live read-only connections")
         for key in _OVERRIDE_KEYS:
-            if not isinstance(values.get(key, ""), str):
+            if not isinstance(values.get(key) or "", str):
                 raise ValueError(f"{key} must be a string")
-        host_url = values.get("host_url", "").strip().rstrip("/")
+        host_url = (values.get("host_url") or (profile and values.get("host")) or "").strip()
+        api_key = (values.get("api_key") or "").strip()
+        if profile:
+            host_url = host_url or get_env_config().trade.openalgo_host
+            api_key = api_key or str(get_env_config().trade.openalgo_api_key or "").strip()
+        host_url = host_url.rstrip("/")
         if host_url:
             _validate_host(host_url)
-        return cls(host_url=host_url, api_key=values.get("api_key", "").strip())
+        return cls(
+            host_url=host_url,
+            api_key=api_key,
+            environment=PROFILE_ENVIRONMENTS.get(profile, "live"),
+            timeout=float(values.get("timeout") or (20.0 if profile else 15.0)),
+            profile=profile,
+        )
 
 
 def _validate_host(host: str) -> None:
@@ -174,20 +210,49 @@ def _is_loopback(hostname: str) -> bool:
         return False
 
 
+def config_path() -> Path:
+    """The file behind Trade's profiles (written by ``scripts/setup_vibe.py``)."""
+    return get_runtime_root() / CONFIG_FILENAME
+
+
+def load_config() -> OpenAlgoConfig:
+    """Trade's profile config from ``openalgo.json``, else from the environment."""
+    path = config_path()
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return OpenAlgoConfig.from_mapping({"profile": "paper", **saved})
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError(f"invalid OpenAlgo config at {path}: {exc}") from exc
+
+
+def save_config(config: OpenAlgoConfig) -> Path:
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    from src.core.atomic_write import SECRET_WRITE, write_json_atomic
+
+    write_json_atomic(path, asdict(config), newline=True, **SECRET_WRITE)  # holds api_key
+    return path
+
+
 def build_config(
     profile_config: Mapping[str, Any] | None = None,
     overrides: Mapping[str, Any] | None = None,
 ) -> OpenAlgoConfig:
-    """Resolve profile settings and approved overrides, without a secret file."""
+    """Resolve profile settings and approved overrides.
+
+    Only Trade's profiles read the saved file; a connection profile never does.
+    """
     values = dict(profile_config or {})
-    values.update(
-        {
-            key: value
-            for key, value in dict(overrides or {}).items()
-            if key in _OVERRIDE_KEYS and value is not None
-        }
-    )
-    return OpenAlgoConfig.from_mapping(values)
+    if "profile" in values:
+        saved = asdict(load_config())
+        saved.pop("profile")
+        saved.pop("environment")
+        values = {**saved, **{k: v for k, v in values.items() if v is not None}}
+    clean = {k: v for k, v in dict(overrides or {}).items() if k in _OVERRIDE_KEYS and v not in (None, "")}
+    host = clean.pop("host", None)  # the profiles' spelling; a saved connection has only host_url
+    if host and "profile" in values:
+        clean["host_url"] = host
+    return OpenAlgoConfig.from_mapping({**values, **clean})
 
 
 # ---------------------------------------------------------------------------
@@ -290,6 +355,42 @@ def _rows(value: Any, what: str) -> list[dict[str, Any]]:
             f"OpenAlgo returned an unmapped {what} shape; no empty book is inferred."
         )
     return value
+
+
+def _assert_mode(cfg: OpenAlgoConfig, analyze: bool) -> dict[str, Any] | None:
+    """Refuse a Trade profile whose environment the server's mode does not match."""
+    if not cfg.profile or cfg.is_paper is analyze:
+        return None
+    message = (
+        "OpenAlgo Analyze mode is OFF but profile is paper. "
+        "Enable Analyze in OpenAlgo UI (or toggle analyzer) before using openalgo-paper-*."
+        if cfg.is_paper
+        else "OpenAlgo Analyze mode is ON but profile is live-readonly. "
+        "Switch OpenAlgo to Live mode for live broker reads."
+    )
+    return {"status": "error", "error": message, "analyze_mode": analyze}
+
+
+def analyzer_status(cfg: OpenAlgoConfig) -> bool:
+    """Read the server's analyzer flag; an unreadable flag raises, never defaults."""
+    data = _post(cfg, "analyzer").get("data")
+    flag = data.get("analyze_mode") if isinstance(data, dict) else None
+    if not isinstance(flag, bool):
+        raise OpenAlgoAPIError("Missing OpenAlgo Analyzer flag.")
+    return flag
+
+
+def _finish(cfg: OpenAlgoConfig, book: dict[str, Any]) -> dict[str, Any]:
+    """Label a Trade profile's book, or replace it with the mode refusal."""
+    if not cfg.profile:
+        return book
+    analyze = book["openalgo_mode"] == "analyze"
+    return _assert_mode(cfg, analyze) or {
+        **book,
+        "profile": cfg.profile,
+        "is_paper": cfg.is_paper,
+        "analyze_mode": analyze,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -456,20 +557,21 @@ def _book(mode: str, **values: Any) -> dict[str, Any]:
 
 def get_account_snapshot(config: OpenAlgoConfig | None = None) -> dict[str, Any]:
     """Return funds/margin limits with no invented cash or net-equity summary."""
-    payload = _post(config or build_config(), "funds")
+    cfg = config or build_config()
+    payload = _post(cfg, "funds")
     data = payload.get("data")
     if not isinstance(data, dict):
         raise OpenAlgoAPIError(
             "OpenAlgo returned an unmapped funds shape; no empty account is inferred."
         )
-    return _book(
+    return _finish(cfg, _book(
         _mode(payload),
         funds=_map(data, _FUNDS_FIELDS),
         currency=None,
         currency_note="OpenAlgo reports no currency; Indian broker adapters report INR.",
         valuation_basis="margin_limits_not_net_liquidation",
         note="Available cash, collateral and utilised debits are margin limits, not cash or net assets.",
-    )
+    ))
 
 
 def get_positions(config: OpenAlgoConfig | None = None) -> dict[str, Any]:
@@ -486,7 +588,7 @@ def get_positions(config: OpenAlgoConfig | None = None) -> dict[str, Any]:
         )
     holdings = _inventory(holdings_data.get("holdings"), "holdings")
     statistics = holdings_data.get("statistics")
-    return _book(
+    return _finish(cfg, _book(
         mode,
         holdings=[_row_with_currency(row, _HOLDING_FIELDS) for row in holdings],
         holdings_statistics=(
@@ -497,7 +599,7 @@ def get_positions(config: OpenAlgoConfig | None = None) -> dict[str, Any]:
         net_positions=[_row_with_currency(row, _POSITION_FIELDS) for row in net],
         valuation_basis="broker_books_unaggregated",
         note="Holdings and net positions are separate books; delivery positions can appear in both. Do not sum them.",
-    )
+    ))
 
 
 def _activity(value: Any, book: str) -> list[dict[str, Any]]:
@@ -557,7 +659,7 @@ def get_open_orders(
     )
     if executions is not None:
         result["executions"] = executions
-    return result
+    return _finish(cfg, result)
 
 
 def _instrument(symbol: str, exchange: str | None) -> tuple[str, str]:
@@ -577,6 +679,73 @@ def _instrument(symbol: str, exchange: str | None) -> tuple[str, str]:
     return text, venue
 
 
+def _resolve_india(symbol: str) -> tuple[str, str]:
+    """Trade's one symbol resolver (D30: spellings and NSE renames live in the entity registry)."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.openalgo.symbols import resolve_openalgo_symbol
+
+    return resolve_openalgo_symbol(symbol)
+
+
+def _is_us_symbol(symbol: str) -> bool:
+    from src.agent.instrument_identity import india_index_tickers
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.dataflows.company_research.market import Market, detect_market
+
+    raw = symbol.strip().upper()
+    if raw.endswith((".NS", ".BO")) or raw in india_index_tickers() or raw.startswith("^"):
+        return False
+    return detect_market(raw) == Market.US
+
+
+def _target(cfg: OpenAlgoConfig, symbol: str, exchange: str | None) -> tuple[str, str]:
+    """OpenAlgo symbol and exchange for a read.
+
+    Trade profiles accept Trade spellings (``RELIANCE.NS``, ``NIFTY``) through the
+    resolver and send US symbols to OpenAlgo's Alpaca plugin.
+    """
+    if not cfg.profile or exchange or ":" in str(symbol):
+        return _instrument(symbol, exchange)
+    clean = str(symbol or "").strip().upper()
+    if not clean:
+        raise OpenAlgoAPIError("symbol is required")
+    try:
+        return (clean, "NASDAQ") if _is_us_symbol(clean) else _resolve_india(clean)
+    except Exception as exc:  # noqa: BLE001 - an unmappable symbol is an error reply, not a crash
+        raise OpenAlgoAPIError(f"cannot resolve {clean!r} for OpenAlgo: {exc}") from exc
+
+
+def _live_guard(cfg: OpenAlgoConfig) -> None:
+    """Market data carries no mode marker, so a live profile asks the analyzer."""
+    if cfg.profile and not cfg.is_paper:
+        if refused := _assert_mode(cfg, analyzer_status(cfg)):
+            raise OpenAlgoAPIError(refused["error"])
+
+
+def _us_quote(symbol: str, cfg: OpenAlgoConfig) -> dict[str, Any]:
+    try:
+        from trade_integrations.openalgo.market_data import fetch_openalgo_quote
+
+        quote = fetch_openalgo_quote(symbol)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "error", "error": str(exc), "symbol": symbol}
+    if not quote or quote.get("ltp") is None:
+        return {"status": "error", "error": f"no OpenAlgo quote for {symbol}", "symbol": symbol}
+    return {
+        "status": "ok",
+        "symbol": symbol,
+        "market": "US",
+        "profile": cfg.profile,
+        "quote": {key: quote.get(key) for key in ("ltp", "bid", "ask", "volume")}
+        | {"feed": quote.get("feed") or "openalgo"},
+        "note": "US quotes via OpenAlgo Alpaca broker plugin.",
+    }
+
+
 def get_quote(
     symbol: str,
     *,
@@ -586,11 +755,13 @@ def get_quote(
 ) -> dict[str, Any]:
     """Read one broker quote snapshot for ``EXCHANGE:SYMBOL`` (bare symbols use NSE)."""
     try:
-        clean, venue = _instrument(symbol, exchange)
-        payload = _post(
-            config or build_config(), "quotes", {"symbol": clean, "exchange": venue}
-        )
-    except OpenAlgoAPIError as exc:
+        cfg = config or build_config()
+        clean, venue = _target(cfg, symbol, exchange)
+        if venue == "NASDAQ":
+            return _us_quote(clean, cfg)
+        _live_guard(cfg)
+        payload = _post(cfg, "quotes", {"symbol": clean, "exchange": venue})
+    except (OpenAlgoAPIError, ValueError) as exc:
         return {
             "status": "error",
             "error": str(exc),
@@ -650,10 +821,12 @@ def get_historical_bars(
         }
     bars_wanted = min(max(int(limit), 1), _MAX_BARS)
     try:
-        clean, venue = _instrument(symbol, exchange)
-        start, end = _window(interval, bars_wanted)
+        cfg = config or build_config()
+        clean, venue = _target(cfg, symbol, exchange)
+        _live_guard(cfg)
+        start, end = _window("D" if interval == "W" else interval, bars_wanted * (5 if interval == "W" else 1))
         payload = _post(
-            config or build_config(),
+            cfg,
             "history",
             {
                 "symbol": clean,
@@ -664,7 +837,7 @@ def get_historical_bars(
             },
         )
         rows = _rows(payload.get("data"), "history")
-    except OpenAlgoAPIError as exc:
+    except (OpenAlgoAPIError, ValueError) as exc:
         return {"status": "error", "error": str(exc), "symbol": shown}
     bars = []
     for row in rows:
@@ -706,10 +879,95 @@ def get_historical_bars(
     }
 
 
+def _broker_meta(cfg: OpenAlgoConfig) -> dict[str, Any]:
+    """Which broker the server is logged in to, and any stale-token warning."""
+    try:
+        body = _post(cfg, "brokerinfo")
+    except OpenAlgoAPIError:
+        body = _post(cfg, "ping")
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    broker = str(
+        data.get("broker") or data.get("session_broker") or data.get("configured_broker") or ""
+    ).strip().lower() or None
+    display = broker and broker.replace("_", " ").title()
+    if broker:
+        try:
+            from trade_integrations.dataflows.broker_charges.calculate import load_presets, normalize_broker_id
+
+            preset = load_presets().get("brokers", {}).get(normalize_broker_id(broker), {})
+            display = str(preset.get("display_name") or display)
+        except Exception:  # noqa: BLE001 - presets are cosmetic
+            pass
+    warning = None
+    if data.get("is_env_token_broker"):
+        if data.get("token_sync_ok") is False:
+            warning = (f"{display or broker} access token in OpenAlgo .env does not match the auth "
+                       "database — sync token in OpenAlgo UI.")
+        elif not data.get("env_secret_set"):
+            warning = f"{display or broker} access token missing in OpenAlgo .env (BROKER_API_SECRET)."
+    return {
+        "broker": broker,
+        "broker_display": display,
+        "configured_broker": data.get("configured_broker"),
+        "token_sync_ok": data.get("token_sync_ok"),
+        "token_sync_warning": warning,
+    }
+
+
+def _profile_status(cfg: OpenAlgoConfig) -> dict[str, Any]:
+    """A Trade profile's connection report: mode match, margin limits and broker."""
+    report: dict[str, Any] = {
+        "status": "ok",
+        "host": cfg.host_url,
+        "paper_guard": "openalgo_analyzer_toggle",
+    }
+    missing = [name for name, value in (("api_key (or OPENALGO_API_KEY)", cfg.api_key),
+                                        ("host (or OPENALGO_HOST)", cfg.host_url)) if not value]
+    if missing:
+        return {**report, "status": "error",
+                "error": f"OpenAlgo connector not configured: missing {', '.join(missing)}."}
+    try:
+        analyze = analyzer_status(cfg)
+        report["analyze_mode"] = analyze
+        if refused := _assert_mode(cfg, analyze):
+            return {**report, "status": "error", "error": refused["error"]}
+        funds = get_account_snapshot(cfg)
+        if funds["status"] != "ok":
+            return {**report, "status": "error", "error": funds["error"]}
+        report.update(_broker_meta(cfg))
+        report["switch_url"] = f"{cfg.host_url}/"
+        report["account"] = {
+            "profile": cfg.profile,
+            "is_paper": cfg.is_paper,
+            "analyze_mode": analyze,
+            "availablecash": funds["funds"]["available_cash"],
+            "utiliseddebits": funds["funds"]["utilised_debits"],
+        }
+        if report["token_sync_warning"]:
+            report["warning"] = report["token_sync_warning"]
+    except (OpenAlgoAPIError, ValueError) as exc:
+        report.update(status="error", error=str(exc))
+    return report
+
+
+def market_context(config: OpenAlgoConfig | None = None) -> dict[str, Any]:
+    """Fetch OpenAlgo's market context (broker, analyze mode, simulator)."""
+    cfg = config or build_config()
+    try:
+        data = _post(cfg, "marketcontext").get("data")
+    except OpenAlgoAPIError as exc:
+        return {"status": "error", "error": str(exc)}
+    if not isinstance(data, dict) or not data:
+        return {"status": "error", "error": "MarketContext unavailable"}
+    return {"status": "success", "data": data}
+
+
 def check_status(config: OpenAlgoConfig | None = None) -> dict[str, Any]:
     """Verify key, analyzer state and the position read without exposing books or credentials."""
     try:
         cfg = config or build_config()
+        if cfg.profile:
+            return _profile_status(cfg)
         ping = _post(cfg, "ping")
         analyzer = _post(cfg, "analyzer")
         positions = _post(cfg, "positionbook")
@@ -747,69 +1005,202 @@ def check_status(config: OpenAlgoConfig | None = None) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Orders: refused for every configuration
+# Orders: the Trade paper profile only, always analyzer (sandbox)
 # ---------------------------------------------------------------------------
 
 _ORDER_REFUSED = (
-    "OpenAlgo order placement and cancellation are disabled: analyzer mode is a mutable "
-    "server-wide setting, so no request-time check can guarantee a write stays in the sandbox."
+    "OpenAlgo order placement and cancellation are disabled for this connection: "
+    "only the openalgo-paper-trade profile places (analyzer) orders."
 )
 
 
+class _ModeRefused(RuntimeError):
+    """The analyzer mode did not match the profile at send time; carries the error envelope."""
+
+    def __init__(self, envelope: dict[str, Any]) -> None:
+        super().__init__(str(envelope.get("error")))
+        self.envelope = envelope
+
+
+def _order_config(config: OpenAlgoConfig | None) -> OpenAlgoConfig:
+    """Raise before any network call unless this is a Trade profile."""
+    if config is None or not config.profile:
+        raise OpenAlgoAPIError(_ORDER_REFUSED)
+    return config
+
+
+def _send_order(cfg: OpenAlgoConfig, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Send an order-changing request through Trade's one OpenAlgo order seam (Trade D37).
+
+    ``OpenAlgoRestClient.post`` claims every order by content (an identical order
+    inside its window raises ``DuplicateOrderBlocked``) and never retries one (a
+    lost reply raises ``AmbiguousOrderOutcome``).
+    """
+    from trade_integrations.openalgo.rest_client import get_rest_client
+
+    # The mode is checked HERE, at the one place an order is sent: analyze can be
+    # toggled between a caller's check and its send (CEO 2026-10-14, TOCTOU). An
+    # unreadable mode raises, so an unknown mode never sends.
+    if refused := _assert_mode(cfg, analyzer_status(cfg)):
+        raise _ModeRefused(refused)
+    parsed = get_rest_client(host=cfg.host_url, api_key=cfg.api_key).post(
+        path, {**payload, "apikey": cfg.api_key}, timeout=cfg.timeout
+    )
+    if parsed.get("mode") not in (None, "analyze"):
+        # the reply says the order did not go to the sandbox: it may be live, never read it as ok
+        raise _ModeRefused({
+            "status": "error",
+            "error": f"OpenAlgo replied mode={parsed.get('mode')!r} to a paper order; it may have reached the live broker.",
+            "code": "order_outcome_unknown",
+        })
+    if parsed.get("status") not in (None, "success", "ok"):
+        raise ConnectorVendorError(str(parsed.get("message") or parsed.get("error") or "OpenAlgo error"))
+    return parsed
+
+
+def _order_error(exc: Exception) -> dict[str, Any]:
+    """The error shape for a failed order call, with a ``code`` for Trade's two D37 refusals.
+
+    ``duplicate_order_blocked``: an identical order went out inside the dedupe window, so this one
+    was not sent. ``order_outcome_unknown``: the request may have reached OpenAlgo and was not
+    retried, so check the order book before sending it again. Matched by class name so a
+    standalone install without Trade's ``trade_integrations`` still imports this module.
+    """
+    if isinstance(exc, _ModeRefused):
+        return exc.envelope
+    out: dict[str, Any] = {"status": "error", "error": str(exc)}
+    codes = {"DuplicateOrderBlocked": "duplicate_order_blocked", "AmbiguousOrderOutcome": "order_outcome_unknown"}
+    # by MRO name, so a subclass (OrderQueuedForApproval) keeps its parent's code
+    code = next((codes[c.__name__] for c in type(exc).__mro__ if c.__name__ in codes), None)
+    if code:
+        out["code"] = code
+    return out
+
+
 def place_order(
-    *args: Any, config: OpenAlgoConfig | None = None, **kwargs: Any
+    config: OpenAlgoConfig | None = None,
+    *,
+    symbol: str,
+    side: str,
+    quantity: float | None = None,
+    notional: float | None = None,
+    order_type: str = "market",
+    limit_price: float | None = None,
+    time_in_force: str = "day",
 ) -> dict[str, Any]:
-    """Refuse every order before any network operation."""
-    raise OpenAlgoAPIError(_ORDER_REFUSED)
+    """Place a simple NSE/BSE equity order via OpenAlgo (paper/analyzer only)."""
+    cfg = _order_config(config)
+    if not cfg.is_paper:
+        return {
+            "status": "error",
+            "error": "OpenAlgo connector order placement is paper-only; use openalgo-paper-trade profile.",
+        }
+    del time_in_force, notional  # CNC day orders only in v1
+
+    clean = symbol.strip().upper()
+    if not clean or _is_us_symbol(clean):
+        return {"status": "error", "error": "US order placement is not supported on OpenAlgo connector profiles."}
+
+    side_token = str(side or "").strip().upper()
+    if side_token not in ("BUY", "SELL"):
+        return {"status": "error", "error": "side must be 'buy' or 'sell'"}
+
+    if quantity is None:
+        return {"status": "error", "error": "quantity is required for OpenAlgo orders"}
+    try:
+        qty = int(quantity)
+        if qty != float(quantity):  # 1.5 must not silently order 1
+            return {"status": "error", "error": "quantity must be a whole number"}
+        if qty <= 0:
+            return {"status": "error", "error": "quantity must be positive"}
+    except (TypeError, ValueError, OverflowError):
+        return {"status": "error", "error": "quantity must be an integer"}
+
+    type_token = str(order_type or "").strip().lower()
+    if type_token not in ("market", "limit"):
+        return {"status": "error", "error": "order_type must be 'market' or 'limit'"}
+
+    try:
+        oa_symbol, exchange = _resolve_india(clean)
+    except Exception as exc:  # noqa: BLE001 - an unmappable symbol is an order refusal, not a crash
+        return {"status": "error", "error": f"cannot resolve {clean!r} for OpenAlgo: {exc}"}
+    if exchange.endswith("_INDEX"):
+        return {"status": "error", "error": "index symbols cannot be ordered; use an equity or F&O symbol."}
+    if exchange not in ("NSE", "BSE"):
+        # CNC equity orders only: never re-label an NFO/MCX/CDS symbol as an NSE equity order.
+        return {"status": "error", "error": f"exchange {exchange!r} is not supported for OpenAlgo connector orders (NSE/BSE only)"}
+
+    payload: dict[str, Any] = {
+        "strategy": "vibe_connector",
+        "symbol": oa_symbol,
+        "exchange": exchange,
+        "action": side_token,
+        "product": "CNC",
+        "pricetype": "MARKET" if type_token == "market" else "LIMIT",
+        "quantity": str(qty),
+        "require_analyze": True,  # paper-only: OpenAlgo refuses rather than route it live
+    }
+    if type_token == "limit":
+        if limit_price is None:
+            return {"status": "error", "error": "limit order requires limit_price"}
+        try:
+            price = float(limit_price)
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "limit_price must be a number"}
+        if not math.isfinite(price) or price <= 0:
+            return {"status": "error", "error": "limit_price must be a finite positive number"}
+        payload["price"] = str(price)
+
+    try:
+        body = _send_order(cfg, "placeorder", payload)
+        order_id = body.get("orderid") or body.get("order_id")
+        if not order_id and isinstance(body.get("data"), dict):
+            order_id = body["data"].get("orderid")
+        if not order_id:
+            return {"status": "error", "error": body.get("message") or "OpenAlgo did not return orderid"}
+    except Exception as exc:  # noqa: BLE001
+        return _order_error(exc)
+
+    return {
+        "status": "ok",
+        "order_id": str(order_id),
+        "symbol": clean,
+        "side": side_token.lower(),
+        "profile": cfg.profile,
+        "is_paper": True,
+        "order_type": type_token,
+        "quantity": qty,
+        "limit_price": limit_price,
+        "analyze_mode": True,
+    }
 
 
 def cancel_order(
-    *args: Any, config: OpenAlgoConfig | None = None, **kwargs: Any
+    config: OpenAlgoConfig | None = None,
+    order_id: str = "",
+    *,
+    symbol: str | None = None,
 ) -> dict[str, Any]:
-    """Refuse cancellation before any network operation."""
-    raise OpenAlgoAPIError(_ORDER_REFUSED)
-
-
-# ---------------------------------------------------------------------------
-# Fork hook: the Trade paper/live profiles (their config names a ``profile``) run
-# on ``trade_sdk``; everything else is the read-only transport above.
-# ---------------------------------------------------------------------------
-
-from src.trading.connectors.openalgo import trade_sdk as _trade_sdk  # noqa: E402
-
-config_path = _trade_sdk.config_path  # file behind the fork profiles' saved key
-market_context = _trade_sdk.market_context
-
-
-def _routed(read_only):
-    fork = getattr(_trade_sdk, read_only.__name__)
-
-    @functools.wraps(read_only)
-    def call(*args: Any, **kwargs: Any) -> Any:
-        fork_config = any(isinstance(v, _trade_sdk.OpenAlgoConfig) for v in (*args, *kwargs.values()))
-        return (fork if fork_config else read_only)(*args, **kwargs)
-
-    return call
-
-
-_read_only_build_config = build_config
-
-
-def build_config(
-    profile_config: Mapping[str, Any] | None = None,
-    overrides: Mapping[str, Any] | None = None,
-) -> Any:
-    """Config for ``profile_config``'s family (see the hook comment above)."""
-    if "profile" in (profile_config or {}):
-        return _trade_sdk.build_config(profile_config, overrides)
-    return _read_only_build_config(profile_config, overrides)
-
-
-check_status = _routed(check_status)
-get_account_snapshot = _routed(get_account_snapshot)
-get_positions = _routed(get_positions)
-get_open_orders = _routed(get_open_orders)
-get_quote = _routed(get_quote)
-get_historical_bars = _routed(get_historical_bars)
-place_order = _routed(place_order)
-cancel_order = _routed(cancel_order)
+    """Cancel an analyzer order placed by the Trade paper profile."""
+    cfg = _order_config(config)
+    if not cfg.is_paper:
+        return {"status": "error", "error": "OpenAlgo connector cancel is paper-only."}
+    clean_id = str(order_id or "").strip()
+    if not clean_id:
+        return {"status": "error", "error": "order_id is required"}
+    try:
+        _send_order(cfg, "cancelorder", {
+            "strategy": "vibe_connector",
+            "orderid": clean_id,
+            "require_analyze": True,  # paper-only, as the order is
+        })
+    except Exception as exc:  # noqa: BLE001
+        return _order_error(exc)
+    return {
+        "status": "ok",
+        "order_id": clean_id,
+        "symbol": symbol,
+        "profile": cfg.profile,
+        "is_paper": True,
+        "cancelled": True,
+    }

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from src.config import accessor
-from src.trading.connectors.openalgo import trade_sdk as sdk  # the fork write-enabled connector (holds the key)
+from src.trading.connectors.openalgo import sdk  # holds the Trade profiles' key
 
 
 @pytest.fixture(autouse=True)
@@ -24,17 +24,17 @@ def _fresh_env_config():
 def test_openalgo_host_default_follows_the_tier_not_a_dev_literal(monkeypatch) -> None:
     monkeypatch.delenv("OPENALGO_HOST", raising=False)
     monkeypatch.setenv("STACK_PROFILE", "release")
-    assert sdk.OpenAlgoConfig().host.endswith(":5011")  # release OpenAlgo (stack/ports.yaml), never dev's 5001
-    assert sdk.OpenAlgoConfig.from_mapping({}).host.endswith(":5011")
+    # release OpenAlgo (stack/ports.yaml), never dev's 5001
+    assert sdk.OpenAlgoConfig.from_mapping({"profile": "paper"}).host_url.endswith(":5011")
     monkeypatch.setenv("STACK_PROFILE", "dev")
     accessor.reset_env_config()
-    assert sdk.OpenAlgoConfig().host.endswith(":5001")
+    assert sdk.OpenAlgoConfig.from_mapping({"profile": "paper"}).host_url.endswith(":5001")
 
 
 def test_save_config_is_atomic_and_0600(monkeypatch, tmp_path: Path) -> None:
     target = tmp_path / "openalgo.json"
     monkeypatch.setattr(sdk, "config_path", lambda: target)
-    sdk.save_config(sdk.OpenAlgoConfig(host="http://127.0.0.1:1", api_key="SECRETKEY"))
+    sdk.save_config(sdk.OpenAlgoConfig(host_url="http://127.0.0.1:1", api_key="SECRETKEY", profile="paper"))
     assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
     assert "SECRETKEY" in target.read_text()
     assert not [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]

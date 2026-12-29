@@ -229,9 +229,7 @@ CLOCK_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/trade_prediction_job
  'agent/src/tools/technical_indicator_tool.py': (1,
                                                  'a vendor fetch / history window bound, not a stored market-day key (market_today '
                                                  'docstring)'),
- 'agent/src/trading/connectors/openalgo/trade_sdk.py': (2,
-                                                  'a vendor fetch / history window bound, not a stored market-day key (market_today '
-                                                  'docstring)')}
+}
 UTCDAY_ALLOWED: dict[str, tuple[int, str]] = {}
 WRITES_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/memory/versioning.py': (1, 'one-time .gitignore of a fresh memory repo'),
  'agent/src/scheduled_research/child_dispatch.py': (2, 'files inside a TemporaryDirectory handed to one child process'),
