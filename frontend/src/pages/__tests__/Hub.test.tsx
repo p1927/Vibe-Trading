@@ -37,6 +37,15 @@ beforeEach(() => {
 });
 
 describe("Hub page", () => {
+  it("a failed first load claims nothing about news or the hub", async () => {
+    mocked.getHubStatus.mockRejectedValue(new Error("hub down"));
+    render(<Hub />);
+    expect(await screen.findByText("hub down")).toBeInTheDocument();
+    expect(screen.queryByText(/No index snapshot/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Verified news")).not.toBeInTheDocument();
+    expect(document.querySelector(".border-dashed")).toBeNull();
+  });
+
   it("source health lists every circuit, degraded ones first", async () => {
     const rows = Array.from({ length: 15 }, (_, i) => ({ vendor: `v${i}`, capability: "f", status: "available" }));
     mocked.getHubStatus.mockResolvedValue(

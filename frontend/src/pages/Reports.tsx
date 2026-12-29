@@ -80,11 +80,9 @@ export function Reports() {
     const params = new URLSearchParams({ source, order: sortMode, limit: String(PAGE), offset: String(offset) });
     if (query.trim()) params.set("search", query.trim());
     if (statusFilter !== "all") params.set("status", statusFilter);
-    if (startDate) params.set("since", String(Date.parse(startDate + "T00:00:00") / 1000));
+    if (startDate) params.set("since", String(Date.parse(startDate + "T00:00:00+05:30") / 1000));
     if (endDate) {
-      const end = new Date(endDate + "T00:00:00");
-      end.setDate(end.getDate() + 1);
-      params.set("until", String(end.getTime() / 1000));
+      params.set("until", String(Date.parse(endDate + "T00:00:00+05:30") / 1000 + 86_400)); // IST has no DST
     }
     setError(null);
     setLoading(true);

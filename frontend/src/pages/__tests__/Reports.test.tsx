@@ -226,6 +226,18 @@ describe("Reports page", () => {
     expect(params.has("until")).toBe(false);
   });
 
+  it("filters by IST days, whatever the browser's zone", async () => {
+    apiMock.reports.mockResolvedValue(page([row]));
+    render(<Reports />, {wrapper: MemoryRouter});
+    await screen.findByText("Old report");
+    fireEvent.change(screen.getByLabelText("Start date"), {target: {value: "2026-05-10"}});
+    fireEvent.change(screen.getByLabelText("End date"), {target: {value: "2026-05-10"}});
+    await waitFor(() => expect(apiMock.reports.mock.calls.at(-1)![0].get("until")).not.toBeNull());
+    const [params] = apiMock.reports.mock.calls.at(-1)!;
+    expect(Number(params.get("since"))).toBe(Date.UTC(2026, 4, 9, 18, 30) / 1000);
+    expect(Number(params.get("until"))).toBe(Date.UTC(2026, 4, 10, 18, 30) / 1000);
+  });
+
   it("uses server-side source filtering for reports without metrics", async () => {
     apiMock.reports.mockImplementation(async (q: URLSearchParams) => q.get("source") === "agent"
       ? page([{...row, prompt: "Memo", source: "agent", parts: ["pdf"]}]) : page([]));

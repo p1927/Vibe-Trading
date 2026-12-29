@@ -1,3 +1,4 @@
+import { LegsTable } from "../LegsTable";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 import { IndiaSelectorPanel } from "../IndiaSelectorPanel";
@@ -131,4 +132,12 @@ describe("IndiaStrategyPanel legs", () => {
     expect(await screen.findByRole("cell", { name: "BUY" })).toBeInTheDocument();
     expect(screen.queryByText(/"option_type"/)).not.toBeInTheDocument();
   });
+});
+
+it("tells a calendar spread's legs apart by their expiry", () => {
+  render(<LegsTable legs={[
+    { side: "SELL", option_type: "CE", strike: 24000, expiry: "2026-10-29" },
+    { side: "BUY", option_type: "CE", strike: 24000, expiry: "2026-11-26" },
+  ]} />);
+  expect(screen.getByRole("cell", { name: /2026-11-26/ })).toBeInTheDocument();
 });

@@ -21,7 +21,11 @@ export function LegsTable({ legs }: { legs: SelectorCandidate["legs"] }) {
           <tr key={i} className="border-b border-border/30 last:border-0">
             <td className="py-0.5 pr-2">{String(leg.side ?? "–")}</td>
             <td className="py-0.5 pr-2">{String(leg.option_type ?? "–")}</td>
-            <td className="py-0.5 pr-2">{formatNumber(leg.strike, { maximumFractionDigits: 1 })}</td>
+            <td className="py-0.5 pr-2">
+              {formatNumber(leg.strike, { maximumFractionDigits: 1 })}
+              {/* only a calendar spread's legs carry their own expiry, and it is what tells them apart */}
+              {leg.expiry ? <span className="ml-1">({String(leg.expiry)})</span> : null}
+            </td>
             <td className="py-0.5">{leg.quantity ?? leg.lots ?? "–"}</td>
           </tr>
         ))}

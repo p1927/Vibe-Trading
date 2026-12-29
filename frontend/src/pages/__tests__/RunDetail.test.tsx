@@ -72,6 +72,20 @@ describe("RunDetail page", () => {
     expect(await screen.findByTestId("candlestick-chart")).toBeInTheDocument();
   });
 
+  it("a bulk chart load keeps every symbol's failure, not only the last", async () => {
+    apiMock.getRun
+      .mockResolvedValueOnce({ run_id: "old", status: "success", chart_symbols: ["AAA", "BBB"] })
+      .mockRejectedValueOnce(new Error("first down"))
+      .mockRejectedValueOnce(new Error("still down"))
+      .mockResolvedValue({ run_id: "old", status: "success", price_series: { BBB: [{ time: "2026-12-29" }] } });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail();
+    expect(await screen.findByRole("alert")).toHaveTextContent("AAA");
+    fireEvent.click(screen.getByRole("button", { name: /load all/i }));
+    await screen.findByTestId("candlestick-chart");
+    expect(screen.getByRole("alert")).toHaveTextContent("AAA");
+  });
+
   it.each([
     { entries: ["/runs/old"], destination: "Report index" },
     { entries: ["/", "/runs/old"], destination: "Prior page" },
