@@ -226,7 +226,7 @@ def commit_autonomous_agent_route(
         if (
             not result.get("already_committed")
             and agent.get("id")
-            and str(agent.get("status") or "") != "draft"
+            and str(agent.get("status") or "") == "running"  # not one paused or stopped during the commit
             and not result.get("infra_paused")
         ):
             from src.scheduled_research.autonomous_bootstrap import schedule_agent_bootstrap

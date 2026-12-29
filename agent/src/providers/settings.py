@@ -325,7 +325,7 @@ class SettingsStore:
         # only the connection selected in this file, never a process override.
         if values.get("LANGCHAIN_PROVIDER") or values.get("LANGCHAIN_MODEL_NAME"):
             caps, key, generic = _connection_fields(
-                values.get("LANGCHAIN_PROVIDER") or "openai", values.get("LANGCHAIN_MODEL_NAME"), values
+                values.get("LANGCHAIN_PROVIDER") or "minimax", values.get("LANGCHAIN_MODEL_NAME"), values
             )
             if caps.name != "custom":
                 names.add(caps.base_url_env)

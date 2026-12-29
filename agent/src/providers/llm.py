@@ -86,9 +86,9 @@ def build_llm(
     if not name:
         raise RuntimeError("LANGCHAIN_MODEL_NAME is not set")
     provider = snapshot.provider
-    from src.providers.openrouter_gate import assert_not_openrouter
+    from src.providers.provider_gate import assert_adapter_served_provider
 
-    assert_not_openrouter(provider)
+    assert_adapter_served_provider(provider)
     caps = get_provider_capabilities(provider, name)
     options = snapshot.options
     temperature = options.langchain_temperature

@@ -1287,7 +1287,7 @@ def test_settings_use_the_same_legacy_service_alias_as_the_client(client, tmp_pa
 
 
 @pytest.mark.parametrize(("label", "name"), [
-    ("kimi", "moonshot"), ("nvidia-nim", "nvidia"), ("", "deepseek"),
+    ("kimi", "moonshot"), ("nvidia-nim", "nvidia"), ("", "minimax"),  # fork: an unset provider means MiniMax (D419), not upstream's DeepSeek
 ])
 def test_legacy_selection_round_trip(client, monkeypatch, tmp_path, label, name):
     from src.setup_status import _model

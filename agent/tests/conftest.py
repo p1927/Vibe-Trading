@@ -379,19 +379,6 @@ def _no_provenance_cite_in_exact_result_suites(request, monkeypatch):
         monkeypatch.setattr("src.provenance.hook.record_tool_result", lambda *a, **k: None)
 
 
-#: Upstream suites that use OpenRouter or claude-cli as their sample provider; Trade bans both at build time (openrouter_gate).
-_BANNED_PROVIDER_SAMPLE_SUITES = ("test_llm", "test_llm_reasoning_effort", "test_provider_header_isolation", "test_session_model_selection",
-                                  "test_claude_cli_provider", "test_claude_cli_models")
-
-
-@pytest.fixture(autouse=True)
-def _allow_banned_providers_in_sample_suites(request, monkeypatch):
-    name = request.node.name
-    if (request.module.__name__.rsplit(".", 1)[-1] in _BANNED_PROVIDER_SAMPLE_SUITES
-            or name.startswith("test_claude_cli_model_list") or name.startswith("test_gateway_real_sdk_preserves_route_id[openrouter")):
-        monkeypatch.setattr("src.providers.openrouter_gate.assert_not_openrouter", lambda provider: None)
-
-
 #: Upstream suites that expect no LLM configured in the process; the hermetic config above would override their values.
 _UNCONFIGURED_LLM_SUITES = ("test_copilot_provider", "test_security_auth_api", "test_claude_cli_provider")
 
@@ -401,3 +388,21 @@ def _no_sandbox_llm_in_unconfigured_suites(request, monkeypatch):
     if request.module.__name__.rsplit(".", 1)[-1] in _UNCONFIGURED_LLM_SUITES:
         for name in ("LANGCHAIN_PROVIDER", "LANGCHAIN_MODEL_NAME", "OPENAI_API_KEY", "OPENAI_BASE_URL"):
             monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _upstream_providers_callable(monkeypatch):
+    """Switch Trade's provider allow-list off so upstream's multi-vendor tests stay meaningful.
+
+    The gate's own tests (test_provider_gate.py) switch it back on.
+    """
+    from src.providers import provider_gate
+
+    monkeypatch.setattr(provider_gate, "ENFORCE", False)
+
+
+@pytest.fixture(autouse=True)
+def _upstream_token_calibration(request, monkeypatch):
+    """Upstream's budget suite is calibrated on len//4; the fork's digit weighting is off there only."""
+    if request.module.__name__.rsplit(".", 1)[-1] == "test_context_budget":
+        monkeypatch.setattr("src.session.context_budget.DIGIT_EXTRA_CHARS", 0)

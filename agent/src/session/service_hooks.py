@@ -239,7 +239,7 @@ async def after_attempt(service: "SessionService", session: Session, attempt: An
     )
     await run_resend_guards(
         service, session, attempt.prompt, attempt.summary or "", tools_called,
-        turn_kind=attempt.turn_kind,
+        turn_kind=attempt.turn_kind, guard_retry=attempt.guard_retry,
     )
 
 
@@ -420,8 +420,13 @@ async def run_resend_guards(
     tools_called: set[str] | list[str],
     *,
     turn_kind: str | None = None,
+    guard_retry: bool = False,
 ) -> bool:
     """Run the guards that re-prompt the session, after its in-flight claim is released.
+
+    ``guard_retry`` marks a turn that is itself one of these re-prompts: the propose and
+    decision guards skip it, or a model that keeps skipping the tool is re-prompted without
+    end. The bootstrap guard still runs; it is bounded by its own recovery slot.
 
     Each guard starts its follow-up turn through ``send_message``, which claims the
     session; called while the finished run still held it, every re-prompt failed with
@@ -431,7 +436,7 @@ async def run_resend_guards(
     # Re-read the config: committing the turn's proposal promotes this orchestrator session
     # to the agent's session mid-turn, and the turn-start config would still say orchestrator.
     current = service.get_session(session.session_id) or session
-    if await maybe_orchestrator_propose_guard(
+    if not guard_retry and await maybe_orchestrator_propose_guard(
         service,
         session.session_id,
         user_message,
@@ -440,6 +445,6 @@ async def run_resend_guards(
         dict(current.config),
     ):
         return True
-    if await maybe_autonomous_decision_guard(service, session, tools_called, turn_kind):
+    if not guard_retry and await maybe_autonomous_decision_guard(service, session, tools_called, turn_kind):
         return True
     return await maybe_bootstrap_finalize_guard(service, session, turn_kind, tools_called)

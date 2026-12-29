@@ -464,6 +464,7 @@ class SessionService:
         include_shell_tools: bool = False,
         queue_if_busy: bool = False,
         turn_kind: Optional[str] = None,
+        guard_retry: bool = False,
     ) -> Dict[str, Any]:
         """Start a user turn or enqueue its message durably when busy.
 
@@ -476,6 +477,8 @@ class SessionService:
             queue_if_busy: Allow durable enqueue when the session is busy.
             turn_kind: Autonomous scheduler turn kind, passed by the dispatcher as data (never
                 parsed from ``content``); None for a chat turn (D220).
+
+            guard_retry: the message is a resend guard's re-prompt (see ``Attempt.guard_retry``).
 
         Returns:
             A message and attempt receipt, a queued receipt with a 1-based position, or just the
@@ -535,7 +538,7 @@ class SessionService:
             await asyncio.to_thread(service_hooks.maybe_refresh_agent_intent, self, session, content, "")
             result = self._start_turn(
                 session, content, include_shell_tools=include_shell_tools, duplex=queue_if_busy,
-                turn_kind=turn_kind,
+                turn_kind=turn_kind, guard_retry=guard_retry,
             )
             handed_off = True
             return result
@@ -558,6 +561,7 @@ class SessionService:
         queued: Optional[PendingInput] = None,
         duplex: bool = False,
         turn_kind: Optional[str] = None,
+        guard_retry: bool = False,
     ) -> Dict[str, Any]:
         """Record the user message and schedule its turn."""
         session_id = session.session_id
@@ -567,7 +571,7 @@ class SessionService:
 
         if attempt is None:
             attempt = Attempt(session_id=session_id, parent_attempt_id=session.last_attempt_id, prompt=content,
-                              turn_kind=turn_kind)
+                              turn_kind=turn_kind, guard_retry=guard_retry)
         attempt.duplex = duplex or queued is not None
         if queued is not None:
             attempt.queued_input_id = queued.input_id

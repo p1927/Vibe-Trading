@@ -329,7 +329,10 @@ def run_onboarding(*, console: Console | None = None) -> Path | None:
     providers = {p.key: p for p in PROVIDERS}
 
     def step_provider() -> object:
-        choices = [(p.key, f"{p.label:<14}  {p.description}") for p in PROVIDERS]
+        from src.providers.provider_gate import offered_providers
+
+        choices = [(p.key, f"{p.label:<14}  {p.description}")
+                   for p in offered_providers(PROVIDERS, lambda item: item.key)]
         result = _select_with_back("Pick a model provider", choices,
                                     default_index=0, console=cons)
         if result is BACK or result is CANCEL:

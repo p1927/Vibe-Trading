@@ -14,6 +14,8 @@ import type { AgentMessage } from "@/types/agent";
 import { useAgentStore, type StoredAgentMessage } from "@/stores/agent";
 import { AgentAvatar } from "./AgentAvatar";
 import { RunCompleteCard } from "./RunCompleteCard";
+import { SourceCitationLink } from "@/components/research/ContextDrawer";
+import { preprocessCitationLinks } from "@/stores/provenance";
 
 // singleDollarTextMath off: dollar amounts ("$150 to $120") must never parse as
 // formulas; LLM \(...\)/\[...\] delimiters are normalized to $$ before render.
@@ -34,6 +36,10 @@ const markdownComponents: ReactMarkdownOptions["components"] = {
   },
   a: ({ node, ...props }) => {
     void node;
+    if (props.href?.startsWith("#source-")) {
+      const refId = decodeURIComponent(props.href.slice("#source-".length));
+      return <SourceCitationLink refId={refId} label={String(props.children)} />;
+    }
     const report = props.href?.match(/^\/api\/reports\/([0-9a-f]{32})$/);
     if (report) {
       return <a {...props} onClick={(event) => {
@@ -126,11 +132,12 @@ export const MarkdownContent = memo(function MarkdownContent({
   showCursor = false,
   resolveNotes = false,
 }: MarkdownContentProps) {
-  let normalized = content;
+  const cited = preprocessCitationLinks(content);
+  let normalized = cited;
   try {
-    normalized = normalizeMathDelimiters(content);
+    normalized = normalizeMathDelimiters(cited);
   } catch {
-    normalized = content;
+    normalized = cited;
   }
 
   const structuralMarkdown = (

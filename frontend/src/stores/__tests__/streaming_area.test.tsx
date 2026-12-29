@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import { useAgentStore } from "@/stores/agent";
 import type { AgentMessage } from "@/types/agent";
-import { MarkdownContent } from "@/components/chat/MarkdownContent";
+import { MarkdownContent } from "@/components/chat/MessageBubble";
 import { useThrottledValue } from "@/hooks/useThrottledValue";
 
 /**

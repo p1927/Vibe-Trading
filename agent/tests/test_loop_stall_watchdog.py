@@ -99,3 +99,22 @@ def test_stall_is_published_while_it_lasts(tmp_path, monkeypatch) -> None:
 
     asyncio.run(_scenario())
     assert seen[0]["stalled_since"] is not None and time.time() - seen[0]["updated_at"] < 5
+
+
+def test_a_long_stall_raises_one_alert_while_it_lasts(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
+    raised: list[tuple[float, str]] = []
+    monkeypatch.setattr(wd, "_alert", lambda stalled_for, stack: raised.append((stalled_for, stack)))
+
+    async def _scenario() -> None:
+        wd.start_loop_stall_watchdog(probe_interval_s=0.05, stall_threshold_s=0.2, alert_after_s=0.5)
+        try:
+            await asyncio.sleep(0.1)
+            _block_the_loop_synchronously(1.2)
+            assert len(raised) == 1  # raised during the stall, not after recovery
+            await asyncio.sleep(0.2)
+        finally:
+            wd.stop_loop_stall_watchdog()
+
+    asyncio.run(_scenario())
+    assert len(raised) == 1 and raised[0][0] >= 0.5 and "_block_the_loop_synchronously" in raised[0][1]

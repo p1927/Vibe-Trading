@@ -99,7 +99,8 @@ def test_catalog_only_provider_reaches_settings_and_real_sdk(tmp_path, provider_
         else:
             for name in ("LANGCHAIN_PROVIDER", "LANGCHAIN_MODEL_NAME"):
                 os.environ.pop(name, None)
-        from src.providers import registry
+        from src.providers import provider_gate, registry
+        provider_gate.ENFORCE = False  # a made-up provider: upstream's plumbing under test, not Trade's allow-list
         registry.CATALOG_PATH = Path(sys.argv[1])
         from cli import onboard
         from cli.commands import common, setup_memory

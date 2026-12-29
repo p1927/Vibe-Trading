@@ -258,14 +258,34 @@ def _saved_connection(provider: LLMProviderOption, values: dict[str, str]) -> tu
     return base or provider.default_base_url, secret, False
 
 
+def _require_served(provider_name: str) -> None:
+    """Refuse (400) a provider no Trade model adapter serves (fork rule D394/D419)."""
+    from src.providers.provider_gate import ProviderRefused, assert_adapter_served_provider
+
+    try:
+        assert_adapter_served_provider(provider_name)
+    except ProviderRefused as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
 def _build_llm_settings_response(
     values: Optional[Dict[str, str]] = None,
 ) -> LLMSettingsResponse:
     """Build the public settings payload from dotenv values."""
     host = _api_host()
+    from src.providers.provider_gate import ProviderRefused, assert_adapter_served_provider, offered_providers
+
     env_values = _model_values(values)
     provider_name = configured_provider_name(env_values)
     provider = provider_option(provider_name, env_values) or LLM_PROVIDER_BY_NAME["openai"]
+    offered = offered_providers(LLM_PROVIDERS, lambda item: item.name)
+    try:
+        assert_adapter_served_provider(provider.name)
+    except ProviderRefused:
+        if offered:
+            # A refused provider is configured: show the primary with its own defaults, not the old vendor's.
+            provider, provider_name = offered[0], offered[0].name
+            env_values = {k: v for k, v in env_values.items() if k != "LANGCHAIN_MODEL_NAME"}
     base_url, api_key, _ = _saved_connection(provider, env_values)
     if provider.auth_type == "oauth":
         from src.providers.openai_codex import validate_codex_base_url
@@ -277,7 +297,7 @@ def _build_llm_settings_response(
             base_url, api_key_configured = provider.default_base_url, False
     else:
         api_key_configured, api_key_hint = credential_status(provider, api_key)
-    options = LLM_PROVIDERS if provider.name in LLM_PROVIDER_BY_NAME else [*LLM_PROVIDERS, provider]
+    options = offered if provider.name in LLM_PROVIDER_BY_NAME else [*offered, provider]
     if provider_name == "custom":
         from src.providers.custom_profiles import CustomProviderStore
 
@@ -288,7 +308,7 @@ def _build_llm_settings_response(
         base_url = active_url
         env_values = {**env_values, "LANGCHAIN_MODEL_NAME": active_model}
         api_key_configured, api_key_hint = bool(active and active["api_key_configured"]), None
-        options = [*LLM_PROVIDERS, provider]
+        options = [*offered, provider]
     # Restore the saved endpoint when switching back to a provider. Keep
     # the catalog defaults intact for the explicit reset button.
     if provider.auth_type == "api_key" and base_url:
@@ -498,6 +518,7 @@ def register_settings_routes(
             )
         except ModelSelectionError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        _require_served(provider.name)
         if provider.name == "custom" and (
             payload.base_url not in (None, provider.default_base_url)
             or payload.api_key or payload.clear_api_key
@@ -586,14 +607,9 @@ def register_settings_routes(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported LLM provider"
             )
+        _require_served(provider.name)
         if provider.auth_type == "claude_cli":
             # No HTTP endpoint: the base URL checks below would reject it outright.
-            from src.providers.openrouter_gate import assert_not_openrouter
-
-            try:
-                assert_not_openrouter(provider.name)  # D394: no local-login Claude Code calls
-            except RuntimeError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
             return await _list_claude_cli_models(provider, refresh=payload.refresh)
         if provider.backend == "openai_codex":
             # OAuth credentials only go to our fixed Codex catalog endpoint.

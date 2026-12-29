@@ -55,6 +55,11 @@ class TestEstimateTokens:
         # Should be roughly 100 tokens for 400 chars of content (plus overhead)
         assert 80 < tokens < 200
 
+    def test_numbers_cost_more_than_prose(self) -> None:
+        # MiniMax splits numbers into 1-3 digit tokens: 4800 chars of chain rows are ~1900 tokens, not 1200
+        rows = '{"ltp": 123.45, "oi": 9876543}, ' * 150
+        assert estimate_tokens([{"role": "tool", "content": rows}]) > 1.3 * len(rows) // 4
+
 
 # ---------------------------------------------------------------------------
 # _microcompact

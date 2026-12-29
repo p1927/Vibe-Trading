@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from src.api import trade_routes as routes
+from src.api import trade_run_stream_routes as routes
 
 
 class _FakeRequest:

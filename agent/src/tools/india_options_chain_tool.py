@@ -289,6 +289,7 @@ def _leg_row_live(
         "implied_volatility": _normalize_iv(leg.get("iv")),
         "in_the_money": _in_the_money(strike, option_type, underlying_ltp),
         "expiration": expiration,
+        **({"stale": True} if leg.get("stale") else {}),  # replay: an earlier session's close (D604)
     }
 
 

@@ -52,6 +52,10 @@ _NON_CJK_RE = re.compile(
 )
 
 
+#: Fork: characters a digit counts for beyond its own one. Upstream's calibration suite sets it to 0.
+DIGIT_EXTRA_CHARS = 2
+
+
 def estimate_text_tokens(text: str) -> int:
     """Estimate tokens for raw text using script-aware weighting.
 
@@ -62,10 +66,13 @@ def estimate_text_tokens(text: str) -> int:
     """
     if not text:
         return 0
+    # Fork: digits count three times. MiniMax cuts numbers into groups of at most three digits, so
+    # number-heavy JSON (option chains) ran to 1.1-1.6x a plain ``len // 4`` estimate.
+    extra = DIGIT_EXTRA_CHARS * sum(map(str.isdigit, text))
     if text.isascii():
-        return len(text) // 4
+        return (len(text) + extra) // 4
     cjk_chars = len(_NON_CJK_RE.sub("", text))
-    other_chars = len(text) - cjk_chars
+    other_chars = len(text) - cjk_chars + extra
     return cjk_chars + (other_chars // 4)
 
 

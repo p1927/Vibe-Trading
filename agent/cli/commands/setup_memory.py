@@ -285,18 +285,21 @@ def cmd_init() -> int:
     provider_table.add_column("Provider", style="cyan")
     provider_table.add_column("Default model", style="dim")
     provider_table.add_column("Credential", style="dim")
-    for idx, option in enumerate(common._PROVIDER_CHOICES, start=1):
+    from src.providers.provider_gate import offered_providers
+
+    provider_choices = offered_providers(common._PROVIDER_CHOICES, lambda item: item["provider"])
+    for idx, option in enumerate(provider_choices, start=1):
         credential = "OAuth" if get_provider_capabilities(str(option["provider"])).backend == "openai_codex" else "none" if option["key_env"] is None else str(option["key_env"])
         provider_table.add_row(str(idx), str(option["label"]), str(option["model"]), credential)
     common.console.print(provider_table)
 
     choice = common.IntPrompt.ask(
         "Provider",
-        choices=[str(i) for i in range(1, len(common._PROVIDER_CHOICES) + 1)],
+        choices=[str(i) for i in range(1, len(provider_choices) + 1)],
         default=1,
         show_choices=False,
     )
-    selected = common._PROVIDER_CHOICES[choice - 1]
+    selected = provider_choices[choice - 1]
 
     provider = str(selected["provider"])
     key_env = selected["key_env"]

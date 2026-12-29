@@ -138,7 +138,7 @@ function SkeletonRows() {
 }
 
 interface Props {
-  /** Entry spot from the builder: last-resort ATM anchor for chains that carry no ATM or LTP. */
+  /** Entry spot from the builder: last-resort ATM anchor for chains that carry no spot of their own. */
   referenceSpot?: number;
   /** Market/source are controlled from the page-level selector (OptionsLab). */
   market?: MarketId;
@@ -218,10 +218,16 @@ export function OptionsChainTable({ referenceSpot, market = "us", source, underl
 
   let atmStrike = data?.atm_strike != null && Number.isFinite(data.atm_strike)
     && data.atm_strike > 0 ? data.atm_strike : null;
-  // India sources may send no ATM strike: anchor on the chain's LTP, then the builder's entry spot.
-  if (atmStrike === null && data && market !== "us") {
-    const spot = data.underlying_ltp ?? referenceSpot;
-    const index = spot == null ? -1 : nearestStrikeIndex(data.calls, spot);
+  // Sources may send no ATM strike: the chain's own LTP first, else where its call ITM flags flip,
+  // and only then the builder's entry spot (a placeholder for a chain that says neither).
+  if (atmStrike === null && data) {
+    const itm = data.calls.filter((r) => r.in_the_money === true).map((r) => r.strike);
+    const otm = data.calls.filter((r) => r.in_the_money === false).map((r) => r.strike);
+    const flip = itm.length && otm.length ? (Math.max(...itm) + Math.min(...otm)) / 2 : undefined;
+    const spot = [data.underlying_ltp, flip, referenceSpot].find(
+      (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0,
+    );
+    const index = spot === undefined ? -1 : nearestStrikeIndex(data.calls, spot);
     if (index >= 0) atmStrike = data.calls[index].strike;
   }
 

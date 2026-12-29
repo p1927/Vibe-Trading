@@ -329,3 +329,32 @@ def test_an_analyzer_reply_without_the_flag_is_unreadable_not_live(reply):
     client = SimpleNamespace(post=lambda *_a, **_k: reply)
     with patch("trade_integrations.openalgo.rest_client.get_rest_client", return_value=client):
         assert _openalgo_analyzer_status("http://x", "k") is None
+
+
+def test_the_principals_lock_is_held_while_the_order_is_sent_and_booked(env, monkeypatch) -> None:
+    """Two baskets sent at once both read "nothing held" and both passed the limits."""
+    import fcntl
+    import os
+
+    from nautilus_openalgo_bridge.hub_paths import agent_order_lock_path
+    from trade_integrations.risk.manual_operator import MANUAL_OPERATOR_ID
+
+    free: list[bool] = []
+
+    class _Posts(list):
+        def append(self, item) -> None:  # runs while the order is being sent
+            path = agent_order_lock_path(MANUAL_OPERATOR_ID)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(path, os.O_CREAT | os.O_RDWR)  # a second request's own descriptor
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                free.append(True)
+            except BlockingIOError:
+                free.append(False)
+            finally:
+                os.close(fd)
+            super().append(item)
+
+    env.posts = _Posts()
+    assert _run(env, widget=_widget(), orders=[ORDER]).status == "success"
+    assert free == [False]

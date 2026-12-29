@@ -215,6 +215,7 @@ class Attempt:
     #: Autonomous scheduler turn kind set by the dispatcher (None for chat); drives the
     #: turn's tools and system prompt (D220) and survives recovery.
     turn_kind: Optional[str] = None
+    guard_retry: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize the attempt to a dictionary.

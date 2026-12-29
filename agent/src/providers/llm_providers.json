@@ -464,6 +464,7 @@
       "https://api.minimax.io/v1",
       "https://api.minimaxi.com/v1"
     ],
+    "onboarding": {"order": 0, "description": "Trade's primary LLM provider"},
     "api_key_required": true,
     "setup": {
       "order": 13,

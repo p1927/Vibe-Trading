@@ -49,6 +49,7 @@ import { buildChatPrompt, MAX_GOAL_CHARS, MAX_MESSAGE_CHARS, promptExceedsLimit,
 import type { AgentMessage, DeskRunStatus } from "@/types/agent";
 import { QueuedInputs } from "@/components/chat/QueuedInputs";
 import { AgentAvatar } from "@/components/chat/AgentAvatar";
+import { GoalPanel, criterionCovered } from "@/components/chat/GoalPanel";
 import { WelcomeScreen } from "@/components/chat/WelcomeScreen";
 import { MarkdownContent, MessageBubble } from "@/components/chat/MessageBubble";
 import { QuestionNavigator } from "@/components/chat/QuestionNavigator";

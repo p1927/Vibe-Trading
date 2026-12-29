@@ -148,7 +148,8 @@ export function PredictionMissAnalysisPanel({
         <div className="text-[11px]">
           <span className="text-muted-foreground">Misses</span>
           <p className="text-lg font-semibold tabular-nums">
-            {summary.miss_count ?? misses.length} / {report.eval_count ?? "—"}
+            {summary.miss_count ?? misses.length}
+            {report.eval_count != null ? ` / ${report.eval_count}` : null}
           </p>
         </div>
         <div className="text-[11px]">

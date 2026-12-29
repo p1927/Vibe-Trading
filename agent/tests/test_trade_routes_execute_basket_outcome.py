@@ -119,6 +119,23 @@ def test_agent_attributed_widget_gets_tagged_vibe_basket():
 
 
 @pytest.mark.unit
+def test_basket_with_every_leg_refused_is_not_booked_as_placed():
+    """OpenAlgo answers 200 "success" although no leg was placed."""
+
+    def _refused(endpoint, payload, timeout=45):
+        return {"status": "success", "results": [{"status": "error", "message": "Insufficient funds"}]}
+
+    with pytest.raises(HTTPException) as exc, patch(
+        "trade_integrations.monitor.manual_basket.record_manual_execution"
+    ) as record:
+        _run_execute_basket(_widget(), post=_refused)
+
+    assert exc.value.status_code == 502
+    assert "Insufficient funds" in exc.value.detail
+    record.assert_not_called()
+
+
+@pytest.mark.unit
 def test_basket_queued_for_approval_is_not_booked_as_placed():
     """Semi-auto OpenAlgo only queues the basket: no execution record, no ENTER outcome."""
     from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
@@ -207,3 +224,21 @@ def test_a_failing_shadow_alignment_never_undoes_the_placed_order():
 
     assert response.status == "success"
     mock_append.assert_called_once()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("verdict, booked", [("unresolved", 1), ("partial", 1), ("not_found", 0)])
+def test_a_lost_reply_is_booked_unless_the_order_book_proves_nothing_was_placed(verdict, booked):
+    """A basket that may be live and is not booked is one the budget and position limits never count."""
+    from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome
+
+    def _lost(endpoint, payload, timeout=45):
+        exc = AmbiguousOrderOutcome("read timed out")
+        exc.reconcile = {"verdict": verdict}
+        raise exc
+
+    with patch("trade_integrations.monitor.manual_basket.record_manual_execution", return_value="ex_1") as record:
+        with pytest.raises(HTTPException) as failed:
+            _run_execute_basket(_widget(), post=_lost)
+
+    assert failed.value.status_code == 502 and record.call_count == booked

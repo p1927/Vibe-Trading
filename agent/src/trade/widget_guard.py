@@ -18,6 +18,8 @@ _WIDGET_TOOLS = frozenset(
         "mcp_openalgo_get_stock_trade_widget",
         "get_index_trade_widget",
         "mcp_openalgo_get_index_trade_widget",
+        "build_custom_strategy",
+        "mcp_openalgo_build_custom_strategy",
     }
 )
 

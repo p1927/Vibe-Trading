@@ -101,10 +101,10 @@ def _check_llm_provider(ping: bool = True) -> CheckResult:
             critical=True,
         )
 
-    from src.providers.openrouter_gate import assert_not_openrouter
+    from src.providers.provider_gate import assert_adapter_served_provider
 
     try:
-        assert_not_openrouter(provider)
+        assert_adapter_served_provider(provider)
     except RuntimeError as exc:
         return CheckResult(
             name=f"LLM ({provider})",

@@ -40,7 +40,8 @@ def configured_provider_name(values: Mapping[str, str]) -> str:
         if get_provider_capabilities(name).name == name:
             return name
         return catalog_connection_name(name)
-    caps, _, _ = _connection_fields("openai", values.get("LANGCHAIN_MODEL_NAME"), values)
+    # Fork: an unset provider means MiniMax (D419), matching ModelOptions' default.
+    caps, _, _ = _connection_fields("minimax", values.get("LANGCHAIN_MODEL_NAME"), values)
     return caps.name
 
 
