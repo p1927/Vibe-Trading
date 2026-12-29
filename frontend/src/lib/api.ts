@@ -1555,7 +1555,7 @@ export const api = {
       { method: "POST" },
     ),
   resumeAutonomousAgent: (agentId: string) =>
-    request<{ status: string; agent: AutonomousAgentInstance; halt_cleared?: string | null }>(
+    request<{ status: string; agent: AutonomousAgentInstance; halt_cleared?: string | null; warning?: string }>(
       `/autonomous-agents/${encodeURIComponent(agentId)}/resume`,
       { method: "POST" },
     ),
@@ -1567,7 +1567,7 @@ export const api = {
     );
   },
   approveAutonomousPlan: (agentId: string, widgetId?: string) =>
-    request<{ status: string; agent: AutonomousAgentInstance }>(
+    request<{ status: string; agent: AutonomousAgentInstance; watch_activation_warnings?: string[] }>(
       `/autonomous-agents/${encodeURIComponent(agentId)}/approve-plan`,
       {
         method: "POST",

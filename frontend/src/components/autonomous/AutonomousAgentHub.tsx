@@ -299,6 +299,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     try {
       const result = await api.resumeAutonomousAgent(id);
       if (result.halt_cleared) toast.success(`Trading halt lifted (was: ${result.halt_cleared})`);
+      if (result.warning) toast.warning(result.warning, { duration: Infinity, closeButton: true });
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Resume failed");
