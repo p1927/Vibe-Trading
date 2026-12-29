@@ -5521,6 +5521,8 @@ export interface IndexPredictionArtifact extends Omit<HubPlanArtifact, "regime" 
   cascade_calibration?: CascadeCalibrationSummary;
   event_overlay?: {
     return_pct?: number;
+    future_events?: { return_pct?: number };
+    scenario_expected_value?: { return_pct?: number };
     active_topics?: Array<{ topic?: string; contribution_pct?: number; sample_count?: number }>;
     method?: string;
     calibration_as_of?: string;

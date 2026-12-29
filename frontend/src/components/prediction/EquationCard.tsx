@@ -37,6 +37,9 @@ function fmtLevel(v: number | null | undefined): string {
 export function EquationCard({ prediction, spot, horizonDays = 14 }: Props) {
   const [showAll, setShowAll] = useState(false);
   const eq = prediction?.equation;
+  const overlays = (
+    prediction as { event_overlay?: { future_events?: { return_pct?: number }; scenario_expected_value?: { return_pct?: number } } } | undefined
+  )?.event_overlay;
 
   const coeffs = eq?.coefficients || {};
   const sorted = useMemo(
@@ -109,19 +112,26 @@ export function EquationCard({ prediction, spot, horizonDays = 14 }: Props) {
               : "—"}
           </p>
         </div>
-        {(prediction as { event_overlay_pct?: number })?.event_overlay_pct != null &&
-        Math.abs((prediction as { event_overlay_pct?: number }).event_overlay_pct ?? 0) > 0.001 ? (
-          <div className="text-[11px] sm:col-span-2">
-            <span className="text-muted-foreground">News event overlay</span>
-            <p className="font-medium tabular-nums">
-              {(prediction as { event_overlay_pct?: number }).event_overlay_pct! >= 0 ? "+" : ""}
-              {(prediction as { event_overlay_pct?: number }).event_overlay_pct!.toFixed(2)}%
-              <span className="ml-2 text-[10px] font-normal text-muted-foreground">
-                (calibrated from reconciled headlines)
-              </span>
-            </p>
-          </div>
-        ) : null}
+        {(
+          [
+            ["News event overlay", (prediction as { event_overlay_pct?: number } | undefined)?.event_overlay_pct],
+            ["Scheduled event overlay", overlays?.future_events?.return_pct],
+            ["Scenario event overlay", overlays?.scenario_expected_value?.return_pct],
+          ] as const
+        ).map(([label, value]) =>
+          value != null && Math.abs(value) > 0.001 ? (
+            <div key={label} className="text-[11px] sm:col-span-2">
+              <span className="text-muted-foreground">{label}</span>
+              <p className="font-medium tabular-nums">
+                {value >= 0 ? "+" : ""}
+                {value.toFixed(2)}%
+                <span className="ml-2 text-[10px] font-normal text-muted-foreground">
+                  (raw: before caps and the blend with scenarios, so the headline moves by a different amount)
+                </span>
+              </p>
+            </div>
+          ) : null,
+        )}
       </div>
       <div className="mt-2 text-[11px]">
         <span className="text-muted-foreground">Walk-forward R² </span>

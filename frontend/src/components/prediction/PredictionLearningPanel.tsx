@@ -71,7 +71,7 @@ export function PredictionLearningPanel({ artifact, history }: Props) {
           <p className="font-medium capitalize tabular-nums">{overlayStatus}</p>
           {overlay?.return_pct != null && Math.abs(overlay.return_pct) > 0.001 ? (
             <p className="text-[10px] text-muted-foreground">
-              Active now: {overlay.return_pct > 0 ? "+" : ""}
+              Raw overlay, before the scenario blend: {overlay.return_pct > 0 ? "+" : ""}
               {overlay.return_pct.toFixed(2)}%
             </p>
           ) : null}
