@@ -5132,7 +5132,7 @@ export interface PlaygroundTrigger {
   primary_factor?: string;
   suggested_factors?: string[];
   suggested_topic_tags?: string[];
-  suggested_shock_pct?: number;
+  suggested_shock_pct?: number | null;
   why?: string;
   probability?: number | null;
   event_preset_id?: string;
