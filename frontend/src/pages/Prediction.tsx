@@ -922,9 +922,6 @@ export function Prediction() {
           </ul>
         ) : null}
 
-        {!running ? <PredictionScheduledJobsPanel /> : null}
-        <DataCapturePanel />
-
         {loading && !artifact ? (
           <div className="flex h-40 items-center justify-center text-muted-foreground">Loading prediction…</div>
         ) : null}
@@ -1219,9 +1216,13 @@ export function Prediction() {
               <QuantReviewPanel ticker="NIFTY" horizonDays={horizonDays} />
             </section>
 
-            <PredictionLearningPanel artifact={artifact} history={dailyHistory} historyError={historyError} />
+            <PredictionLearningPanel artifact={artifact} history={dailyHistory} historyError={historyError} horizonDays={horizonDays} />
           </>
         ) : null}
+
+        {/* operations, below the forecast: on a phone they buried it */}
+        {!running ? <PredictionScheduledJobsPanel /> : null}
+        <DataCapturePanel />
           </>
         )}
       </div>

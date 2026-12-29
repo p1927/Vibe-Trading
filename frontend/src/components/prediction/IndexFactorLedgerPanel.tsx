@@ -52,7 +52,7 @@ export function IndexFactorLedgerPanel({ daily, intraday = [], horizonDays = 14,
               <th className="py-1.5 pr-2">Forecast</th>
               <th className="py-1.5 pr-2">Return</th>
               <th className="py-1.5 pr-2">Bottom-up</th>
-              <th className="py-1.5 pr-2">Macro</th>
+              <th className="py-1.5 pr-2">Macro + overlays</th>
               <th className="py-1.5 pr-2">Actual</th>
               <th className="py-1.5">Hit</th>
             </tr>

@@ -544,6 +544,7 @@ export function FactorImpactWorkbench({
           selectedId={selectedTriggerId}
           onSelect={onTriggerSelect}
           loading={contextLoading}
+          failed={Boolean(contextError)}
         />
         </div>
       </div>

@@ -6,9 +6,11 @@ interface Props {
   history: IndexPredictionHistoryRow[];
   /** The history request failed: the ledger counts are unknown, not zero. */
   historyError?: string | null;
+  /** The horizon `history` was read for. */
+  horizonDays?: number;
 }
 
-export function PredictionLearningPanel({ artifact, history, historyError }: Props) {
+export function PredictionLearningPanel({ artifact, history, historyError, horizonDays = 14 }: Props) {
   const accuracy = (artifact.accuracy || {}) as IndexAccuracy;
   const eq = artifact.prediction?.equation;
   const newsCal = artifact.news_shock_calibration;
@@ -36,7 +38,7 @@ export function PredictionLearningPanel({ artifact, history, historyError }: Pro
           <span className="text-muted-foreground">Settled headline forecasts</span>
           <p className="text-lg font-semibold tabular-nums">{sampleCount ?? "—"}</p>
           <p className="text-[10px] text-muted-foreground">
-            {historyError && !totalForecasts ? `Ledger history failed to load: ${historyError}` : `${matured} of ${totalForecasts} in ledger matured`}
+            {historyError && !totalForecasts ? `Ledger history failed to load: ${historyError}` : `${matured} of ${totalForecasts} ${horizonDays}d forecasts in ledger matured`}
           </p>
         </div>
         <div className="text-[11px]">

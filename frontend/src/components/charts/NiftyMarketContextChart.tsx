@@ -66,8 +66,6 @@ export function NiftyMarketContextChart({ series = [], forecastTarget, height = 
       yAxis: {
         type: "value",
         scale: true,
-        name: "Nifty close",
-        nameTextStyle: { fontSize: 9, color: t.textColor },
         axisLabel: { fontSize: 10, color: t.textColor, formatter: (v: number) => fmtLevel(v) },
       },
       series: [

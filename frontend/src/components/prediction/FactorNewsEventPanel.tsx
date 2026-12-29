@@ -8,6 +8,8 @@ interface Props {
   selectedId: string | null;
   onSelect: (trigger: PlaygroundTrigger) => void;
   loading?: boolean;
+  /** The request failed: the lists are unknown, not empty. */
+  failed?: boolean;
 }
 
 function TriggerRow({
@@ -53,6 +55,7 @@ export function FactorNewsEventPanel({
   selectedId,
   onSelect,
   loading,
+  failed,
 }: Props) {
   if (loading) {
     return <p className="text-[11px] text-muted-foreground">Loading news & events…</p>;
@@ -75,7 +78,7 @@ export function FactorNewsEventPanel({
               />
             ))
           ) : (
-            <p className="text-[10px] text-muted-foreground">No headlines fetched for today.</p>
+            <p className="text-[10px] text-muted-foreground">{failed ? "Headlines failed to load." : "No headlines fetched for today."}</p>
           )}
         </div>
       </div>
@@ -95,7 +98,7 @@ export function FactorNewsEventPanel({
               />
             ))
           ) : (
-            <p className="text-[10px] text-muted-foreground">No upcoming events in horizon.</p>
+            <p className="text-[10px] text-muted-foreground">{failed ? "Events failed to load." : "No upcoming events in horizon."}</p>
           )}
         </div>
       </div>

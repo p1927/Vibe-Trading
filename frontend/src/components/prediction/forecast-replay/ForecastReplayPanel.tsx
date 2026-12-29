@@ -79,6 +79,7 @@ export function ForecastReplayPanel({
   );
   const dayRecords = records.filter((r) => r.issue_day === anchorDay);
   const notes = v.allSources.filter((s) => v.selected.includes(s.source_id) && sourceNote(s));
+  const failed = Boolean(v.error) && !v.bundle;
   const empty = v.selected.filter((id) => !v.bundle?.records.some((r) => r.source_id === id) && !notes.some((n) => n.source_id === id));
 
   return (
@@ -105,45 +106,51 @@ export function ForecastReplayPanel({
         </div>
       </div>
 
-      <SourcePicker
-        sources={v.allSources} selected={v.selected} provenance={v.provenance} styles={v.styles} single={single} atCap={v.atSourceCap}
-        onToggleSource={v.toggleSource} onToggleProvenance={v.toggleProvenance}
-      />
+      {failed ? null : (
+        <SourcePicker
+          sources={v.allSources} selected={v.selected} provenance={v.provenance} styles={v.styles} single={single} atCap={v.atSourceCap}
+          onToggleSource={v.toggleSource} onToggleProvenance={v.toggleProvenance}
+        />
+      )}
 
       {v.error ? (
         <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-700 dark:text-red-300">
           Forecast replay failed: {v.error}
         </p>
       ) : null}
-      {notes.map((s) => (
-        <p key={s.source_id} className="text-[11px] text-amber-700 dark:text-amber-400">{s.label}: {sourceNote(s)}</p>
-      ))}
-      {empty.length && v.bundle ? (
-        <p className="text-[11px] text-muted-foreground">
-          No {horizon}d forecasts in this window for {empty.map((id) => v.styles[id]?.label ?? id).join(", ")}.
-        </p>
-      ) : null}
+      {failed ? null : (
+        <>
+          {notes.map((s) => (
+            <p key={s.source_id} className="text-[11px] text-amber-700 dark:text-amber-400">{s.label}: {sourceNote(s)}</p>
+          ))}
+          {empty.length && v.bundle ? (
+            <p className="text-[11px] text-muted-foreground">
+              No {horizon}d forecasts in this window for {empty.map((id) => v.styles[id]?.label ?? id).join(", ")}.
+            </p>
+          ) : null}
 
-      <DayStepper
-        days={days} anchor={anchorDay} onChange={setAnchor}
-        revisions={Math.max(1, ...dayRecords.map((r) => r.meta?.revisions ?? 1))}
-        buckets={dayRecords.length ? maturityBuckets(dayRecords) : undefined}
-        latestMatured={latestMaturedDay(records)}
-      />
+          <DayStepper
+            days={days} anchor={anchorDay} onChange={setAnchor}
+            revisions={Math.max(1, ...dayRecords.map((r) => r.meta?.revisions ?? 1))}
+            buckets={dayRecords.length ? maturityBuckets(dayRecords) : undefined}
+            latestMatured={latestMaturedDay(records)}
+          />
 
-      <ForecastReplayChart
-        records={records} actuals={actuals} anchorDay={anchorDay} focusDays={focusDays} horizon={horizon}
-        sourceStyles={styles} onAnchorChange={setAnchor} height={height} loading={v.loading} emptyHint={emptyHint}
-      />
+          <ForecastReplayChart
+            records={records} actuals={actuals} anchorDay={anchorDay} focusDays={focusDays} horizon={horizon}
+            sourceStyles={styles} onAnchorChange={setAnchor} height={height} loading={v.loading} emptyHint={emptyHint}
+          />
 
-      {chip ? <p className="text-[10px] text-muted-foreground" data-testid="overlay-chip">{chip}</p> : null}
+          {chip ? <p className="text-[10px] text-muted-foreground" data-testid="overlay-chip">{chip}</p> : null}
 
-      {mode === "week" ? <WeekView weeks={weeks} anchor={anchorDay} horizon={horizon} onAnchorChange={setAnchor} /> : null}
-      <DayDetail records={dayRecords} horizon={horizon} styles={styles} />
-      <p className="text-[10px] text-muted-foreground">
-        Markers = days a {horizon}d forecast was recorded (above the line = predicted up). Click a marker or any day, or use the stepper;
-        the green line is what Nifty actually did from the anchor.
-      </p>
+          {mode === "week" ? <WeekView weeks={weeks} anchor={anchorDay} horizon={horizon} onAnchorChange={setAnchor} /> : null}
+          <DayDetail records={dayRecords} horizon={horizon} styles={styles} />
+          <p className="text-[10px] text-muted-foreground">
+            Markers = days a {horizon}d forecast was recorded (above the line = predicted up). Click a marker or any day, or use the stepper;
+            the green line is what Nifty actually did from the anchor.
+          </p>
+        </>
+      )}
     </div>
   );
 }
