@@ -237,10 +237,7 @@ WRITES_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/uploads_routes.py':
                                        'claim marker (its existence is the claim, written under flock) and a stop flag (existence only)')}
 SECRETS_ALLOWED: dict[str, tuple[int, str]] = {}
 FILL_ALLOWED: dict[str, tuple[int, str]] = {}
-HOSTPATH_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/security.py': (14,
-                               'UI origins of BOTH tiers on purpose (a release UI call is cross-origin and CORS-gated; see the comment '
-                               'above the list)'),
- 'agent/src/api/server_main.py': (1, "Vite's own dev-server port in a console hint"),
+HOSTPATH_ALLOWED: dict[str, tuple[int, str]] = {'agent/src/api/server_main.py': (1, "Vite's own dev-server port in a console hint"),
  'agent/src/config/env_schema.py': (1, 'upstream default of VIBE_TRADING_API_URL; tier processes get the real URL from the synced env')}
 
 
