@@ -74,7 +74,8 @@ export function DayMoveCauses({ attribution, causalHypotheses, compact }: Props)
               ) : null}
               {h.confidence != null && !compact ? (
                 <p className="mt-1 text-[9px] tabular-nums text-muted-foreground">
-                  Confidence {Math.round(h.confidence * 100)}%
+                  {/* a fixed heuristic ordering the causes, not a probability */}
+                  Ranking score {h.confidence.toFixed(2)}
                 </p>
               ) : null}
             </li>
