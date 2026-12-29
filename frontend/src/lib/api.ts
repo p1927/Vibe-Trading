@@ -7875,6 +7875,13 @@ export interface PendingWeightProposal {
   reject_reason: string | null;
   reverted_at: string | null;
   revert_reason: string | null;
+  /** Pending weight rows only: what moved with this weight before, and the causal graph's edges for its factor. */
+  correlated_weights?: { weight_id: string; correlation: number; n_observations: number }[];
+  factor_context?: {
+    causal_factor_id: string;
+    edges_where_factor_is_target: { source: string; target: string; coefficient: number }[];
+    edges_where_factor_is_source: { source: string; target: string; coefficient: number }[];
+  } | null;
 }
 
 export interface PendingWeightProposalsResponse {

@@ -433,7 +433,22 @@ export function AgentBoard() {
                     <td className="px-3 py-2">
                       {proposalChange(p)}
                     </td>
-                    <td className="px-3 py-2 max-w-md text-xs text-muted-foreground">{p.rationale}</td>
+                    <td className="px-3 py-2 max-w-md text-xs text-muted-foreground">
+                      {p.rationale}
+                      {p.correlated_weights?.map((c) => (
+                        <div key={c.weight_id}>
+                          Moved with {c.weight_id}: {c.correlation.toFixed(2)} ({c.n_observations} changes)
+                        </div>
+                      ))}
+                      {p.factor_context && (
+                        <div>
+                          Causal graph ({p.factor_context.causal_factor_id}, information only):{" "}
+                          {[...p.factor_context.edges_where_factor_is_target, ...p.factor_context.edges_where_factor_is_source]
+                            .map((e) => `${e.source} → ${e.target} ${e.coefficient.toFixed(2)}`)
+                            .join(", ")}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2">
                       <div className="flex gap-2">
                         <button
