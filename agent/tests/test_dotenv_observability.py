@@ -13,6 +13,8 @@ from src.providers import settings as _provider_configuration
 
 import getpass
 import logging
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -118,3 +120,25 @@ def test_latch_still_skips_second_call(tmp_path, fresh, monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger=LOGGER):
         provider_settings._ensure_dotenv()  # latched -> early return, no new log
     assert not [r for r in caplog.records if "dotenv resolved" in r.getMessage()]
+
+
+def test_concurrent_first_callers_load_once(tmp_path, fresh, monkeypatch, caplog):
+    """A second thread waits for the first load instead of running its own."""
+    env = tmp_path / ".env"
+    env.write_text("FOO=bar\n", encoding="utf-8")
+    monkeypatch.setattr(_provider_configuration, "_ENV_CANDIDATES", [env])
+    monkeypatch.setattr(_provider_configuration, "_ENV_LABELS", ("<TEST_SLOT>",))
+    monkeypatch.setattr(_provider_configuration, "is_bootstrapped", lambda: False)
+    loads = []
+
+    def slow_load(path):
+        loads.append(path)
+        time.sleep(0.2)
+
+    monkeypatch.setattr(_provider_configuration, "_load_env_file", slow_load)
+    threads = [threading.Thread(target=provider_settings._ensure_dotenv) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert loads == [env]

@@ -158,19 +158,24 @@ def _ensure_dotenv() -> None:
     global _dotenv_loaded
     if _dotenv_loaded:
         return
-    if is_bootstrapped():
+    # Under the lock, or two first callers both load and a later one returns before the
+    # env is there to read.
+    with CONFIG_LOCK:
+        if _dotenv_loaded:
+            return
+        if is_bootstrapped():
+            _dotenv_loaded = True
+            return
+        loaded = None
+        for candidate in _ENV_CANDIDATES:
+            if candidate.exists():
+                _load_env_file(candidate)
+                loaded = candidate
+                break
+        if loaded is not None:
+            reset_env_config()
         _dotenv_loaded = True
-        return
-    loaded = None
-    for candidate in _ENV_CANDIDATES:
-        if candidate.exists():
-            _load_env_file(candidate)
-            loaded = candidate
-            break
-    if loaded is not None:
-        reset_env_config()
-    _dotenv_loaded = True
-    logger.info("dotenv resolved from %s", _redact_env_source(loaded))
+        logger.info("dotenv resolved from %s", _redact_env_source(loaded))
 
 
 def _sync_provider_env() -> None:
