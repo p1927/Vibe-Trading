@@ -49,7 +49,7 @@ _AGENT_DIR = Path(__file__).resolve().parents[2]
 
 
 def on_research_clock(dispatch_sync: Callable[[Any], None]) -> Callable[[Any], None]:
-    """A research job's clock: the wall clock, unless a replay is explicitly armed (Trade D584). Decorates the
+    """A research job's clock: the wall clock, unless a replay is explicitly armed (Trade D585). Decorates the
     ``dispatch_*_job_sync`` entry points, so it holds on the worker thread and in the child process alike."""
 
     @functools.wraps(dispatch_sync)  # keeps module and name: `run_in_child` re-imports the function by them
