@@ -289,11 +289,13 @@ export function Scheduled() {
       tone: "destructive",
     });
     if (!ok) return;
+    setActionError(null);
     try {
       await api.deleteScheduledRun(run.id);
       await refresh();
     } catch (error) {
-      setListError(error instanceof ApiError ? error.message : String(error));
+      // Not listError: the next 15s poll clears that, so a failed delete would vanish unread.
+      setActionError(error instanceof ApiError ? error.message : String(error));
     }
   }
 
