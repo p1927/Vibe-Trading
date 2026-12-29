@@ -212,6 +212,8 @@ def trade_charges(
 def _assert_basket_passes_risk_gate(
     host: str, api_key: str, orders: list[dict], widget: dict, widget_id: str, agent_id: str,
     sized: dict[str, float] | None = None,
+    *,
+    execution_mode: str,
 ) -> str:
     """Refuse (HTTP 403/503) unless the one risk gate permits ``orders`` (D453); returns the principal
     id the ledger books them under. Fail closed: margin or lot size that cannot be read is a refusal."""
@@ -245,7 +247,7 @@ def _assert_basket_passes_risk_gate(
         sized["margin_inr"] = float(margin)
     try:
         return assert_manual_order_permitted(
-            orders, margin_inr=float(margin), widget_id=widget_id, lot_size_lookup=client.lot_size, freeze_qty_lookup=client.freeze_qty, agent=agent
+            orders, margin_inr=float(margin), widget_id=widget_id, lot_size_lookup=client.lot_size, freeze_qty_lookup=client.freeze_qty, agent=agent, execution_mode=execution_mode
         )
     except MandateViolation as exc:
         raise HTTPException(status_code=403, detail=f"Order refused by the risk gate ({exc.code}): {exc}") from exc
@@ -349,7 +351,7 @@ def execute_basket(
         _settle_queued_first(host, api_key, orders, agent_id)
         sized: dict[str, float] = {}  # the margin the gate priced: what an edited basket's ledger entry commits
         manual_principal_id = _assert_basket_passes_risk_gate(
-            host, api_key, orders, widget, body.widget_id, agent_id, sized=sized
+            host, api_key, orders, widget, body.widget_id, agent_id, sized=sized, execution_mode=execution_mode
         )
         margin_inr = sized.get("margin_inr")
 
