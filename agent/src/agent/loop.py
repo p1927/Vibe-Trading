@@ -31,6 +31,7 @@ from src.core.atomic_write import atomic_write_text, strict_dumps, write_json_at
 from src.core.atomic_write import write_json_atomic
 from src.agent.compaction_policy import (
     adjust_cut_idx_for_tool_batches,
+    is_failed_poll,
     is_protected_tool,
     is_supersedable_tool,
 )
@@ -507,7 +508,7 @@ def _superseded_poll_results(messages: list) -> set[int]:
         if key is None:
             continue
         content = msg.get("content", "")
-        if _is_tool_success(content) and not _result_data_gone(content):
+        if not is_failed_poll(content) and not _result_data_gone(content):
             superseded.update(older.pop(key, []))
         older.setdefault(key, []).append(id(msg))
     return superseded

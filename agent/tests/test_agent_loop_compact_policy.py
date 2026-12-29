@@ -6,6 +6,7 @@ Autonomous scheduler turns compact like any other turn (D220); the old defer pol
 from __future__ import annotations
 
 import inspect
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -145,3 +146,25 @@ def test_microcompact_keeps_only_latest_identical_protected_poll() -> None:
 
     kept = [m["tool_call_id"] for m in messages if m.get("content") == big]
     assert kept == ["s9", "other", "other2", "o1", "o2", "u0", "u1", "u2"]
+
+
+@pytest.mark.parametrize(
+    "server_reply",
+    [
+        '{"status": "error", "error": "agent not found"}',
+        '{"type": "trade_plan.widget", "error": "no chain"}',
+        "Error getting US quote: timeout",
+    ],
+)
+def test_failed_mcp_poll_does_not_evict_the_last_good_result(server_reply: str) -> None:
+    # MCPRemoteTool wraps every non-raising reply as status "ok" with the server's text.
+    good = json.dumps({"status": "ok", "text": "x" * 5_000})
+    failed = json.dumps({"status": "ok", "text": server_reply})
+    name = "mcp_openalgo_get_options_trade_widget"
+    messages = _call("good", name, "{}", good) + _call("bad", name, "{}", failed)
+    for i in range(loop_mod.KEEP_RECENT):
+        messages += _call(f"u{i}", "read_file", f'{{"p": {i}}}', "y")
+
+    loop_mod._microcompact(messages)
+
+    assert messages[1]["content"] == good
