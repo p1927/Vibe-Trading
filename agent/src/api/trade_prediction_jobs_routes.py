@@ -153,12 +153,11 @@ def get_index_prediction_upcoming_events_history(
     .claude/backlog/items/2026-09-06-scheduled-calendar-event-outcome-tracking-gap.md."""
     key = _ticker_key(ticker)
     with bad_gateway_on_error(logger, "index-prediction upcoming-events history failed for %s", key):
-        from datetime import date as _date
-
         from trade_integrations.dataflows.index_research.event_outcomes import compute_event_market_outcome
         from trade_integrations.dataflows.index_research.snapshots import list_historical_upcoming_events
+        from trade_integrations.market_registry import market_for_ticker, market_today
 
-        today = _date.today().isoformat()
+        today = market_today(market_for_ticker(key)).isoformat()  # the index's day, not the host's
         rows = list_historical_upcoming_events(key, start=start, end=end)
 
         events: List[HistoricalUpcomingEvent] = []

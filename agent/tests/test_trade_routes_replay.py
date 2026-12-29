@@ -220,3 +220,20 @@ def test_a_company_event_outcome_is_that_companys_move_not_the_index() -> None:
         assert _client().get("/trade/index-prediction/upcoming-events/history").status_code == 200
 
     assert seen == [("2024-04-15", "RELIANCE", "constituent"), ("2024-04-16", "NIFTY", "macro")]
+
+
+def test_an_event_matures_on_the_index_markets_day_not_the_hosts() -> None:
+    from datetime import date
+
+    rows = [{"date": d, "event_type": "rbi", "label": "RBI policy", "category": "macro"} for d in ("2024-04-15", "2024-04-16")]
+    seen: list[str] = []
+
+    with patch(
+        "trade_integrations.dataflows.index_research.snapshots.list_historical_upcoming_events", return_value=rows
+    ), patch(
+        "trade_integrations.dataflows.index_research.event_outcomes.compute_event_market_outcome",
+        side_effect=lambda day, **kwargs: seen.append(day),
+    ), patch("trade_integrations.market_registry.market_today", return_value=date(2024, 4, 16)):
+        assert _client().get("/trade/index-prediction/upcoming-events/history").status_code == 200
+
+    assert seen == ["2024-04-15"]
