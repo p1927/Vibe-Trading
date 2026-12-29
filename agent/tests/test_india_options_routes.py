@@ -298,6 +298,7 @@ def test_pop_overlay_success_returns_scored_overlay(
     assert body["ok"] is True
     assert body["ticker"] == "NIFTY"
     assert body["distribution_type"] == "physical"
+    assert body["events_checked"] is True
     assert body["apply_liquidity_discount"] is False
     assert body["horizon_days"] == 7
     assert body["underlying_ltp"] == 24000.0

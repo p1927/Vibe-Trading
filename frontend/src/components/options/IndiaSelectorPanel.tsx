@@ -339,6 +339,12 @@ export function IndiaSelectorPanel({ underlying }: Props) {
               </span>
             </span>
           </div>
+          {data.events_checked === false && (
+            <div className="mt-2 mb-2 text-[11px] text-amber-600 dark:text-amber-400">
+              {t("options.india.selector.eventsUnchecked", { defaultValue: "Events before expiry were not checked: no index data yet." })}
+            </div>
+          )}
+
           {data.candidates.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t("options.india.selector.noCandidates", { defaultValue: "No candidates returned." })}

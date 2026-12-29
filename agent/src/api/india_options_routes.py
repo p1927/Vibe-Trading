@@ -420,7 +420,8 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             ),
             "forecast_quantiles": forecast.quantiles,
             "overlay": overlay,
-            "event_risks": event_risks,
+            "event_risks": event_risks or [],
+            "events_checked": event_risks is not None,
         }
 
     @app.get("/options/india/selector", dependencies=[Depends(require_auth)])
@@ -557,6 +558,7 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             "target_profit": target_profit,
             "rank_by": rank_by,
             "distribution_type": "physical",
+            "events_checked": event_ctx is not None,
             "candidates": [asdict(r) for r in results],
         }
 

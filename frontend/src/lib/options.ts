@@ -367,6 +367,8 @@ export interface SelectorResponseData {
   /** When the chain behind this response was read (ISO, UTC). */
   as_of?: string | null;
   target_profit: number;
+  /** False when there was no index data to look up events in. */
+  events_checked?: boolean;
   rank_by: SelectorRankBy;
   distribution_type: string;
   candidates: SelectorCandidate[];
@@ -446,6 +448,8 @@ export interface PopOverlayResponse {
   forecast_quantiles: { p10: number; p50: number; p90: number };
   overlay: PopOverlayRow[];
   event_risks: PopOverlayEventRisk[];
+  /** False when there was no index data to check: an empty list then says nothing. */
+  events_checked?: boolean;
 }
 
 // ---------------------------------------------------------------------------
