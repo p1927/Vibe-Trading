@@ -69,6 +69,7 @@ export interface IntradayFlow {
   date: string;
   expiry: string;
   bucket_minutes: number;
+  source: string;
   recorded: number;
   times: string[];
   strikes: number[];

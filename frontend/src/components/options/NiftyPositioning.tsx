@@ -226,7 +226,7 @@ function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         Expiry {flow.expiry}. Recorded {flow.recorded} of {flow.times.length} {flow.bucket_minutes}-minute slots from{" "}
-        {flow.times[0]} to {flow.times[flow.times.length - 1]} IST. Figures are in the data feed's own units.{" "}
+        {flow.times[0]} to {flow.times[flow.times.length - 1]} IST. Figures are in the {flow.source} feed's own units.{" "}
         {view.oi ? "Green added, red removed." : "Darker traded more; the data does not say who bought or sold first."}{" "}
         Blank means there is no reading to compare.
       </p>
