@@ -25,7 +25,7 @@ function fmtTime(iso: string): string {
 /** The prior trading day's real recorded intraday price path — the "prior-day actual graph"
  * half of the Command Center dashboard's range panel ask. Rendered as its own compact strip
  * rather than mixed onto IndexEventsForecastChart's forward-looking Day 0..+N axis: the two
- * series are on genuinely different time scales (yesterday's intraday minutes vs. today's
+ * series are on genuinely different time scales (the prior session's intraday minutes vs.
  * forward calendar days), and forcing them onto one x-axis would misrepresent both. */
 export function PriorDayPriceStrip({ day, bars, currentSpot, height = 90 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -87,7 +87,7 @@ export function PriorDayPriceStrip({ day, bars, currentSpot, height = 90 }: Prop
   return (
     <div className="rounded-lg border border-border/50 bg-muted/10 p-2">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-muted-foreground">
-        <span>Yesterday ({day}) actual</span>
+        <span>Prior session ({day}) actual</span>
         <span
           className={
             changePct != null && changePct >= 0
@@ -103,7 +103,7 @@ export function PriorDayPriceStrip({ day, bars, currentSpot, height = 90 }: Prop
       <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
         <span>Low {fmtLevel(dayLow)}</span>
         <span>High {fmtLevel(dayHigh)}</span>
-        {currentSpot != null ? <span>Today's spot {fmtLevel(currentSpot)}</span> : null}
+        {currentSpot != null ? <span>Spot {fmtLevel(currentSpot)}</span> : null}
       </div>
     </div>
   );

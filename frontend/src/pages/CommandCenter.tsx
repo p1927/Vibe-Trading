@@ -425,8 +425,8 @@ function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys
 
   useEffect(() => {
     let cancelled = false;
-    // Yesterday's closed session never changes, so this is a one-time fetch on mount — not
-    // part of the live stream. "Yesterday" is resolved from the real recorded-days list
+    // The prior closed session never changes, so this is a one-time fetch on mount — not
+    // part of the live stream. The prior session is resolved from the real recorded-days list
     // (the most recent recorded day strictly before today, IST) rather than naive date
     // arithmetic, so weekends/holidays resolve correctly to the actual last trading session.
     api
