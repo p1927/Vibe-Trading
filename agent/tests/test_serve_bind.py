@@ -150,3 +150,11 @@ def test_serve_mounts_frontend_when_routes_include_router_without_path(
         assert _run_serve([]) == "127.0.0.1"
     finally:
         api_server.app.routes.pop(0)
+
+
+@pytest.mark.unit
+def test_cli_serve_parser_defaults_to_loopback() -> None:
+    """``vibe-trading serve`` run directly parses through ``_legacy``, not ``cli.main``."""
+    from cli import _legacy
+
+    assert _legacy._build_parser().parse_args(["serve"]).host == "127.0.0.1"
