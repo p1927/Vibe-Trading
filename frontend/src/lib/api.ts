@@ -54,6 +54,14 @@ export interface QVerisStatus {
   invite_code: string;
 }
 
+/** The persistent warning for a basket that may or may not have reached the broker (no reply at all, or the
+ * server's own "Order outcome unknown"), else `null`: resending it could place it twice. */
+export function orderOutcomeUnknown(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status === 0) return "No response from the server — the order status is unknown. Check your positions before retrying.";
+  return err.status === 502 && err.message.startsWith("Order outcome unknown") ? err.message : null;
+}
+
 export class ApiError extends Error {
   status: number;
   detail?: unknown;
