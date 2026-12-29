@@ -389,3 +389,16 @@ def test_a_plan_bound_to_an_agent_is_not_placed_as_a_manual_order(env, monkeypat
         _run(env, widget=_widget(), orders=[ORDER])
     assert exc.value.status_code == 403
     assert env.posts == []
+
+
+def test_an_unreachable_openalgo_is_a_named_refusal(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _down(*_a, **_k):
+        raise RuntimeError("OpenAlgo request failed: connection refused")
+
+    monkeypatch.setattr("trade_integrations.execution.context_verify.ensure_paper_execution_ready", _down)
+    with pytest.raises(HTTPException) as exc, patch(
+        "src.api.trade_execution_routes.load_trade_widget", return_value=_widget()
+    ):
+        execute_basket(ExecuteBasketRequest(widget_id=WIDGET_ID, orders=[ORDER], confirmed_mode="paper"), None)
+    assert exc.value.status_code == 503 and "Nothing was sent" in exc.value.detail
+    assert env.posts == []
