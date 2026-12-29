@@ -347,3 +347,14 @@ def _reset_run_log_buffer():
 def _isolate_nautilus_watch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Watch CRUD takes a lock and writes a registry under Trade's checkout; keep it in a per-test dir."""
     _tier_state_guard.isolate_nautilus_watch(monkeypatch, tmp_path / "nautilus_trade_root")
+
+
+@pytest.fixture(autouse=True)
+def _upstream_providers_callable(monkeypatch):
+    """Switch Trade's provider allow-list off so upstream's multi-vendor tests stay meaningful.
+
+    The gate's own tests (test_provider_gate.py) switch it back on.
+    """
+    from src.providers import provider_gate
+
+    monkeypatch.setattr(provider_gate, "ENFORCE", False)

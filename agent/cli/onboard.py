@@ -104,6 +104,10 @@ PROVIDERS: Final[tuple[Provider, ...]] = (
              "qwen2.5:32b", None, "OLLAMA_BASE_URL",
              "http://localhost:11434", None,
              ("qwen2.5:32b", "llama3.3:70b", "deepseek-r1:14b")),
+    Provider("minimax", "MiniMax", "Trade's primary LLM provider",
+             "MiniMax-M3", "MINIMAX_API_KEY", "MINIMAX_BASE_URL",
+             "https://api.minimax.io/v1", None,
+             ("MiniMax-M3",)),
 )
 
 TIMEOUT_CHOICES: Final[tuple[tuple[str, str], ...]] = (
@@ -417,7 +421,10 @@ def run_onboarding(*, console: Console | None = None) -> Path | None:
     state: dict[str, object] = {"provider": None, "model": None, "key": None}
 
     def step_provider() -> object:
-        choices = [(p.key, f"{p.label:<14}  {p.description}") for p in PROVIDERS]
+        from src.providers.provider_gate import offered_providers
+
+        choices = [(p.key, f"{p.label:<14}  {p.description}")
+                   for p in offered_providers(PROVIDERS, lambda item: item.key)]
         result = _select_with_back("Pick a model provider", choices,
                                     default_index=0, console=cons)
         if result is BACK or result is CANCEL:

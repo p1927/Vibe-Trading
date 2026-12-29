@@ -123,6 +123,9 @@ def _resolve_provider_config() -> dict[str, str]:
 
     env = get_env_config()
     provider = env.llm.langchain_provider.strip().lower()
+    from src.providers.provider_gate import assert_adapter_served_provider
+
+    assert_adapter_served_provider(provider)
     model_name = env.llm.langchain_model_name.strip()
 
     model_override = env.ocr.vibe_trading_ocr_llm_model

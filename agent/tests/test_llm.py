@@ -165,6 +165,7 @@ class TestSyncProviderEnv:
     def test_openai_default(self) -> None:
         result = self._run_sync(
             {
+                "LANGCHAIN_PROVIDER": "openai",
                 "OPENAI_API_KEY": "sk-test",
             }
         )

@@ -359,8 +359,15 @@ def _build_llm_settings_response(
     """Build the public settings payload from dotenv values."""
     host = _host()
     env_values = values if values is not None else _read_settings_env_values()
-    provider_name = env_values.get("LANGCHAIN_PROVIDER", "openai").strip().lower()
+    from src.providers.provider_gate import offered_providers
+
+    provider_name = env_values.get("LANGCHAIN_PROVIDER", "minimax").strip().lower()
     provider = LLM_PROVIDER_BY_NAME.get(provider_name, LLM_PROVIDER_BY_NAME["openai"])
+    providers = offered_providers(LLM_PROVIDERS, lambda item: item.name)
+    if providers and provider not in providers:
+        # A refused provider is configured: show the primary with its own defaults, not the old vendor's.
+        provider = providers[0]
+        env_values = {k: v for k, v in env_values.items() if k != "LANGCHAIN_MODEL_NAME"}
     api_key = env_values.get(provider.api_key_env or "", "") if provider.api_key_env else ""
     api_key_configured = host._is_configured_secret(api_key, LLM_API_KEY_PLACEHOLDERS)
     api_key_hint = None
@@ -396,7 +403,7 @@ def _build_llm_settings_response(
         reasoning_effort=env_values.get("LANGCHAIN_REASONING_EFFORT", "").strip().lower(),
         sse_timeout_seconds=host._coerce_int(env_values.get("VIBE_TRADING_SSE_TIMEOUT", "90"), 90),
         env_path=host._project_relative_path(host.ENV_PATH),
-        providers=LLM_PROVIDERS,
+        providers=providers,
     )
 
 
@@ -618,6 +625,12 @@ def register_settings_routes(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported LLM provider"
             )
+        from src.providers.provider_gate import ProviderRefused, assert_adapter_served_provider
+
+        try:
+            assert_adapter_served_provider(provider.name)
+        except ProviderRefused as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
         model_name = payload.model_name.strip()
         if not model_name:
