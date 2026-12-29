@@ -114,6 +114,7 @@ def get_agent_decision_quality(agent_id: str, horizon: str = "T+1d") -> Dict[str
     _require_agent(agent_id)
     metrics = compute_decision_quality_metrics(agent_id=agent_id, horizon=horizon)
     metrics.pop("scored_rows", None)
+    metrics.pop("market_scored_rows", None)  # raw rows (NaN cells); `market_track` is their reading
     return {"agent_id": agent_id, "horizon": horizon, "metrics": metrics}
 
 
