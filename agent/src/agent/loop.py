@@ -313,8 +313,14 @@ def _format_timeout(seconds: float) -> str:
     return f"{seconds:.0f}s"
 
 
+def _weighted_chars(text: str) -> int:
+    """``len(text)`` with each digit counted three times: MiniMax's tokenizer cuts numbers into groups of at most
+    three digits, so number-heavy JSON (option chains) ran to 1.1-1.6x a plain ``len // 4`` estimate."""
+    return len(text) + 2 * sum(map(str.isdigit, text))
+
+
 def estimate_tokens(messages: list) -> int:
-    """Rough token count estimate (~4 chars/token).
+    """Rough token count estimate (~4 chars/token, digits weighted by :func:`_weighted_chars`).
 
     A message budget, not a full-prompt size: tool schemas (~37k tokens for
     the 112 local tools) are left out on purpose. ``TOKEN_THRESHOLD`` (40k) is
@@ -326,7 +332,7 @@ def estimate_tokens(messages: list) -> int:
     Returns:
         Estimated token count.
     """
-    return len(json.dumps(messages, default=str, ensure_ascii=False)) // 4
+    return _weighted_chars(json.dumps(messages, default=str, ensure_ascii=False)) // 4
 
 
 def _summary_chunks(msgs: list, limit: int = SUMMARY_CHUNK_CHARS) -> list[str]:
@@ -614,20 +620,20 @@ def _context_collapse(messages: list) -> None:
 
 
 def _msg_estimate_chars(msg: dict) -> int:
-    """Rough character size of a message for token budgeting.
+    """Rough character size (digits weighted) of a message for token budgeting.
 
     Sizes ``content`` plus every tool-call ``arguments`` payload. Assistant
     tool-call messages carry their payload in ``tool_calls[].function.
     arguments`` with empty ``content``; sizing them by content alone made the
     layer-3 tail budget count a 100 KB arguments blob as ~10 tokens.
     """
-    size = len(str(msg.get("content", "")))
+    size = _weighted_chars(str(msg.get("content", "")))
     for tc in msg.get("tool_calls") or []:
         fn = tc.get("function")
         if isinstance(fn, dict) and fn.get("arguments") is not None:
             # Sized via ``str`` (matches ``estimate_tokens``' full-serialization
             # gate) so dict/object arguments count instead of being ignored.
-            size += len(str(fn["arguments"]))
+            size += _weighted_chars(str(fn["arguments"]))
     return size
 
 
