@@ -75,6 +75,22 @@ def notify_trade_plan_widget(session_id: str, widget: dict[str, Any]) -> None:
     )
 
 
+def bind_plan_widget_from_tool_result(session_id: str, data: dict[str, Any]) -> None:
+    """Bind the plan widget a finished widget tool built to the autonomous agent owning the session.
+
+    Called where the tool result is produced, so it happens with or without anyone watching the
+    session: binding used to be a side effect of the SSE stream, and an unattended agent's plan was
+    never bound, so it could not reach plan approval.
+    """
+    from types import SimpleNamespace
+
+    from src.api.trade_routes import trade_plan_widget_from_tool_result
+
+    widget = trade_plan_widget_from_tool_result(SimpleNamespace(event_type="tool_result", data=data))
+    if widget is not None:
+        notify_trade_plan_widget(session_id, widget)
+
+
 def mark_user_chat_turn(agent_id: str) -> None:
     if not agent_id:
         return

@@ -710,6 +710,7 @@ class SessionService:
                 tool = str(data.get("tool") or "")
                 if tool:
                     tools_called.add(tool)
+                service_hooks.bind_plan_widget(session_id, data)
 
         tools_called: set[str] = set()
 

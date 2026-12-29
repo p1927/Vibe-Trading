@@ -262,14 +262,6 @@ def _trade_plan_widget_frame_from_tool_result(event: Any) -> Optional[str]:
         return frame
     if isinstance(widget, dict) and _should_skip_duplicate_trade_widget(session_id, widget):
         return None
-    try:
-        from src.trade.plan_widget_hook import notify_trade_plan_widget
-
-        notify_trade_plan_widget(session_id, widget)
-    except Exception:
-        # Binding failure must be visible (2026-09-07-plan-widget-never-bound); the frame is
-        # still forwarded so the user's stream is not cut off by a binder error.
-        logger.exception("plan widget hook failed for session %s", session_id)
     return frame
 
 

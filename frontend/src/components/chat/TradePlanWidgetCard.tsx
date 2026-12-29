@@ -63,6 +63,7 @@ interface Props {
 
 function formatInr(value: unknown, precise = false): string {
   const n = Number(value);
+  if (n === Infinity || n === -Infinity) return "Unlimited";
   if (value == null || !Number.isFinite(n)) return "—";
   if (precise || (Math.abs(n) > 0 && Math.abs(n) < 100)) {
     return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -977,7 +978,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                 {formatInr(
                   legsModified
                     ? null
-                    : (payoffInputs?.payoff.maxProfit ?? displayRec.net_max_profit ?? displayRec.max_profit),
+                    : (payoffInputs?.payoff.maxProfit ??
+                        (displayRec.unlimited_profit ? Infinity : (displayRec.net_max_profit ?? displayRec.max_profit))),
                 )}
               </div>
               <div>
@@ -985,7 +987,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                 {formatInr(
                   legsModified
                     ? null
-                    : (payoffInputs?.payoff.maxLoss ?? displayRec.net_max_loss ?? displayRec.max_loss),
+                    : (payoffInputs?.payoff.maxLoss ??
+                        (displayRec.unlimited_loss ? -Infinity : (displayRec.net_max_loss ?? displayRec.max_loss))),
                 )}
               </div>
             </div>
