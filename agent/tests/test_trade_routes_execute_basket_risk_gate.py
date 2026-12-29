@@ -51,7 +51,8 @@ class _Env:
 
 
 @pytest.fixture
-def env(monkeypatch: pytest.MonkeyPatch):
+def env(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    monkeypatch.setenv("TRADE_STACK_HUB_DIR", str(tmp_path))  # no waiting order from another test
     e = _Env()
     monkeypatch.setenv("OPENALGO_API_KEY", "test-openalgo-key")
     monkeypatch.setenv("OPENALGO_PAPER_MODE", "true")
