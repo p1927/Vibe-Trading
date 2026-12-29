@@ -1,3 +1,4 @@
+import { apiLabel } from "@/lib/apiBase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -61,7 +62,7 @@ function apiUnreachableMessage(err: unknown): string {
   }
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("Failed to fetch") || msg.includes("Network error") || msg.includes("NetworkError")) {
-    return "Cannot reach the Vibe API (port 8899). It may be stuck reloading — check the terminal or restart ./trade dev.";
+    return `Cannot reach the Vibe API at ${apiLabel()}. It may be stuck reloading — check the terminal or restart ./trade dev.`;
   }
   return msg || "Refresh failed";
 }

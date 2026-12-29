@@ -1,3 +1,4 @@
+import { apiLabel } from "@/lib/apiBase";
 import { useCallback, useEffect, useRef } from "react";
 import {
   api,
@@ -77,7 +78,7 @@ async function fetchJobSnapshotResult(jobId: string): Promise<JobSnapshotResult>
 
 function formatStreamError(msg: string): string {
   return msg.includes("Network error") || msg.includes("Failed to fetch")
-    ? `${msg} Ensure the API is running on port 8899. For faster runs, leave “Refresh all constituents” unchecked.`
+    ? `${msg} Ensure the API is running at ${apiLabel()}. For faster runs, leave “Refresh all constituents” unchecked.`
     : msg;
 }
 

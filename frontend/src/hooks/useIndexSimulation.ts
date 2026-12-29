@@ -1,3 +1,4 @@
+import { apiLabel } from "@/lib/apiBase";
 import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
@@ -53,7 +54,7 @@ export function useIndexSimulation(
         if (seq !== seqRef.current) return;
         const msg = err instanceof Error ? err.message : "Simulation request failed";
         show(null, err instanceof ApiError && (err.status === 404 || err.status === 405)
-          ? `${msg} — restart trade API on port 8899.`
+          ? `${msg} — restart the trade API at ${apiLabel()}.`
           : msg);
       } finally {
         if (seq === seqRef.current) setSimulating(false);
