@@ -31,7 +31,7 @@ category: analysis
 每条规则含：`rule_id`、`human_text`（≤30 字）、`support_count`、`coverage_rate`、`holding_days_range`。规则不是"必赚公式"，而是"用户盈利时的共性画像"。
 
 ### 回测矩阵
-- `per_market`：四市场的 Sharpe/年化/最大回撤
+- `per_market`：五市场的 Sharpe/年化/最大回撤
 - `combined`：合并池表现
 - `equity_curve`：净值时序（进入 PDF Section 3）
 
