@@ -177,7 +177,8 @@ def trade_charges(
 
 
 def _assert_basket_passes_risk_gate(
-    host: str, api_key: str, orders: list[dict], widget: dict, widget_id: str, agent_id: str
+    host: str, api_key: str, orders: list[dict], widget: dict, widget_id: str, agent_id: str,
+    sized: dict[str, float] | None = None,
 ) -> str:
     """Refuse (HTTP 403/503) unless the one risk gate permits ``orders`` (D453); returns the principal
     id the ledger books them under. Fail closed: margin or lot size that cannot be read is a refusal."""
@@ -207,6 +208,8 @@ def _assert_basket_passes_risk_gate(
         raise HTTPException(status_code=503, detail=f"Margin check failed: {redacted_error_detail(exc)}") from exc
     if margin is None:
         raise HTTPException(status_code=503, detail="Margin unavailable: the order cannot be sized against the risk limits")
+    if sized is not None:
+        sized["margin_inr"] = float(margin)
     try:
         return assert_manual_order_permitted(
             orders, margin_inr=float(margin), widget_id=widget_id, lot_size_lookup=client.lot_size, freeze_qty_lookup=client.freeze_qty, agent=agent
@@ -304,80 +307,108 @@ def execute_basket(
             status_code=409,
             detail=f"Order mode is now {execution_mode.upper()}, not {body.confirmed_mode.upper()} as confirmed. Nothing was sent; confirm again.",
         )
-    _settle_queued_first(host, api_key, orders, agent_id)
-    manual_principal_id = _assert_basket_passes_risk_gate(host, api_key, orders, widget, body.widget_id, agent_id)
+    from nautilus_openalgo_bridge.hub_paths import agent_file_lock, agent_order_lock_path
+    from trade_integrations.risk.manual_operator import MANUAL_OPERATOR_ID
 
-    payload = {"apikey": api_key, "strategy": body.strategy, "orders": orders}
-    if execution_mode == "paper":
-        payload["require_analyze"] = True  # closes the window between the check above and the send
-    from trade_integrations.monitor.manual_basket import (
-        after_manual_order,
-        queue_manual_order,
-        record_manual_execution,
-    )
-    from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval, reply_placed_nothing
-
-    try:
-        from trade_integrations.openalgo.rest_client import get_rest_client
-
-        body_json = get_rest_client(host=host, api_key=api_key).post(
-            "basketorder",
-            payload,
-            timeout=45,
+    # One order of a principal at a time from the gate to the booking, as the agents' path does: two baskets sent at
+    # once both read "nothing held" and both passed the limits.
+    with agent_file_lock(agent_order_lock_path(agent_id or MANUAL_OPERATOR_ID)):
+        _settle_queued_first(host, api_key, orders, agent_id)
+        sized: dict[str, float] = {}  # the margin the gate priced: what an edited basket's ledger entry commits
+        manual_principal_id = _assert_basket_passes_risk_gate(
+            host, api_key, orders, widget, body.widget_id, agent_id, sized=sized
         )
-    except OrderQueuedForApproval as exc:
-        # Semi-auto OpenAlgo: nothing is placed until a human approves. Kept, so it is booked once filled.
-        queue_manual_order(
-            orders,
-            pending_order_id=exc.pending_order_id,
-            strategy=body.strategy,
-            widget_id=body.widget_id,
-            execution_mode=execution_mode,
-            principal_id=manual_principal_id,
+        margin_inr = sized.get("margin_inr")
+
+        payload = {"apikey": api_key, "strategy": body.strategy, "orders": orders}
+        if execution_mode == "paper":
+            payload["require_analyze"] = True  # closes the window between the check above and the send
+        from trade_integrations.monitor.manual_basket import (
+            after_manual_order,
+            queue_manual_order,
+            record_manual_execution,
+            sent_plan,
         )
-        return ExecuteBasketResponse(status="queued", message=str(exc), execution_mode=execution_mode)
-    except RuntimeError as exc:
-        logger.warning("OpenAlgo basket order failed: %s", exc)
-        raise HTTPException(status_code=502, detail=f"OpenAlgo request failed: {redacted_error_detail(exc)}") from exc
+        from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, reply_placed_nothing
 
-    # OpenAlgo answers "success" even when every leg failed: nothing was placed, so nothing is booked.
-    if body_json.get("status") == "error" or reply_placed_nothing(body_json):
-        legs = "; ".join(str(r.get("message") or r) for r in body_json.get("results") or [] if isinstance(r, dict))
-        raise HTTPException(status_code=502, detail=body_json.get("message") or legs or str(body_json))
+        try:
+            from trade_integrations.openalgo.rest_client import get_rest_client
 
-    if body_json.get("mode") == "analyze":
-        execution_mode = "paper"  # record where the orders went, not what was read before sending
-    results = body_json.get("results") or body_json.get("data") or []
-    if isinstance(results, dict):
-        results = [results]
-    if not isinstance(results, list):
-        results = []
-
-    if body.widget_id:
-        widget = load_trade_widget(body.widget_id)
-        if widget:
-            execution_id: str | None = None
-            try:
-                from src.trade.hub_bridge import ensure_trade_stack_path
-
-                ensure_trade_stack_path()
-                execution_id = record_manual_execution(
-                    widget, results, execution_mode=execution_mode, principal_id=manual_principal_id
-                )
-            except Exception:
-                logger.warning(
-                    "Failed to record execution ledger for widget %s",
-                    body.widget_id,
-                    exc_info=True,
-                )
-            after_manual_order(
-                widget,
-                body.widget_id,
-                strategy=body.strategy,
-                execution_id=execution_id,
-                host=host,
-                api_key=api_key,
+            body_json = get_rest_client(host=host, api_key=api_key).post(
+                "basketorder",
+                payload,
+                timeout=45,
             )
+        except OrderQueuedForApproval as exc:
+            # Semi-auto OpenAlgo: nothing is placed until a human approves. Kept, so it is booked once filled.
+            queue_manual_order(
+                orders,
+                pending_order_id=exc.pending_order_id,
+                strategy=body.strategy,
+                widget_id=body.widget_id,
+                execution_mode=execution_mode,
+                principal_id=manual_principal_id,
+                margin_inr=margin_inr,
+            )
+            return ExecuteBasketResponse(status="queued", message=str(exc), execution_mode=execution_mode)
+        except AmbiguousOrderOutcome as exc:
+            # The order may be live: unless the order book proves nothing was placed, book it so the limits count
+            # it (an entry with no position on the book is closed by the next reconcile).
+            if (getattr(exc, "reconcile", None) or {}).get("verdict") != "not_found":
+                try:
+                    record_manual_execution(
+                        widget, [], execution_mode=execution_mode, principal_id=manual_principal_id,
+                        orders=orders, margin_inr=margin_inr,
+                    )
+                except Exception:
+                    logger.error("possibly placed basket of widget %s not booked", body.widget_id, exc_info=True)
+            raise HTTPException(
+                status_code=502,
+                detail=f"Order outcome unknown, check the order book: {redacted_error_detail(exc)}",
+            ) from exc
+        except RuntimeError as exc:
+            logger.warning("OpenAlgo basket order failed: %s", exc)
+            raise HTTPException(status_code=502, detail=f"OpenAlgo request failed: {redacted_error_detail(exc)}") from exc
+
+        # OpenAlgo answers "success" even when every leg failed: nothing was placed, so nothing is booked.
+        if body_json.get("status") == "error" or reply_placed_nothing(body_json):
+            legs = "; ".join(str(r.get("message") or r) for r in body_json.get("results") or [] if isinstance(r, dict))
+            raise HTTPException(status_code=502, detail=body_json.get("message") or legs or str(body_json))
+
+        if body_json.get("mode") == "analyze":
+            execution_mode = "paper"  # record where the orders went, not what was read before sending
+        results = body_json.get("results") or body_json.get("data") or []
+        if isinstance(results, dict):
+            results = [results]
+        if not isinstance(results, list):
+            results = []
+
+        if body.widget_id:
+            widget = load_trade_widget(body.widget_id)
+            if widget:
+                execution_id: str | None = None
+                try:
+                    from src.trade.hub_bridge import ensure_trade_stack_path
+
+                    ensure_trade_stack_path()
+                    execution_id = record_manual_execution(
+                        widget, results, execution_mode=execution_mode, principal_id=manual_principal_id,
+                        orders=orders, margin_inr=margin_inr,
+                    )
+                except Exception:
+                    logger.warning(
+                        "Failed to record execution ledger for widget %s",
+                        body.widget_id,
+                        exc_info=True,
+                    )
+                after_manual_order(
+                    sent_plan(widget, orders, margin_inr),
+                    body.widget_id,
+                    strategy=body.strategy,
+                    execution_id=execution_id,
+                    host=host,
+                    api_key=api_key,
+                )
 
     mode_label = "Paper" if execution_mode == "paper" else "Live"
     return ExecuteBasketResponse(

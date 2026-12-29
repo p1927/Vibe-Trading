@@ -8,8 +8,11 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from src.api.helpers import redacted_error_detail, safe_path_component
 from src.api.security import require_local_or_auth
-from typing import Any, Dict
+from typing import TYPE_CHECKING, Any, Dict
 from .trade_routes import AutoRecordRequest, AutoRecordStatusResponse, ConstituentInfo, RecordingActiveResponse, RecordingConstituentsResponse, RecordingJobResponse, RecordingJobSnapshot, RecordingRunStartResponse, RecordingSessionsResponse, ReplayStatusResponse, SeekReplayRequest, SetReplaySpeedRequest, StartRecordingRequest, StartReplayRequest, _sse_event_stream, logger, trade_router
+
+if TYPE_CHECKING:
+    from trade_integrations.stock_simulator.client import StockSimulatorClient
 
 
 _RECORDING_POLL_SECONDS = 0.5
