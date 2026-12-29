@@ -16,6 +16,8 @@ function fmtInr(v: number | null | undefined): string {
   return v.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 }
 
+const RANGE_NAME = "p10–p90 range";
+
 export interface PnlForecastBandPoint {
   days_ahead: number;
   pnl_p10_inr: number;
@@ -87,9 +89,10 @@ export function PnlForecastBandChart({ band, height = 220, emptyLabel }: PnlFore
               fontSize: 11,
               color: theme.tooltipText,
             }}
-            formatter={(value, name) => {
+            formatter={(value, name, item) => {
               if (name === "p50") return [fmtInr(Number(value)), "Median (p50)"];
-              if (name === "p10") return [fmtInr(Number(value)), "p10"];
+              // the shaded series' value is the band's width: read both edges off the row
+              if (name === RANGE_NAME) return [`${fmtInr(item.payload.p10)} to ${fmtInr(item.payload.p90)}`, RANGE_NAME];
               return [fmtInr(Number(value)), String(name)];
             }}
           />
@@ -99,6 +102,7 @@ export function PnlForecastBandChart({ band, height = 220, emptyLabel }: PnlFore
             stackId="band"
             stroke="none"
             fill="transparent"
+            tooltipType="none"
             isAnimationActive={false}
           />
           <Area
@@ -109,7 +113,7 @@ export function PnlForecastBandChart({ band, height = 220, emptyLabel }: PnlFore
             fill={theme.infoColor}
             fillOpacity={dark ? 0.18 : 0.12}
             isAnimationActive={false}
-            name="p10–p90 range"
+            name={RANGE_NAME}
           />
           <Line
             type="monotone"

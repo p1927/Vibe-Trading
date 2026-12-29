@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import { ExecutionAdvisor, adviceAge, STALE_ADVICE_MS } from "../ExecutionAdvisor";
 import { api } from "@/lib/api";
@@ -69,5 +69,28 @@ describe("ExecutionAdvisor page", () => {
   it("flags stale advice loudly", async () => {
     mount([advice({ advised_at: new Date(Date.now() - 5 * 3_600_000).toISOString() })]);
     expect(await screen.findByTestId("advice-age")).toHaveTextContent(/stale/);
+  });
+
+  it("one symbol held in two products gets two cards with distinct keys", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    mount([advice({ product: "MIS" }), advice({ product: "NRML" })]);
+    expect(await screen.findAllByTestId("advisory-card")).toHaveLength(2);
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    expect(screen.getByText("MIS")).toBeInTheDocument();
+  });
+
+  it("one symbol held on two exchanges gets two cards that say which is which", async () => {
+    mount([advice({ exchange: "NSE", product: "CNC" }), advice({ exchange: "BSE", product: "CNC" })]);
+    expect(await screen.findByText("NSE CNC")).toBeInTheDocument();
+    expect(screen.getByText("BSE CNC")).toBeInTheDocument();
+  });
+
+  it("a failed poll keeps the cards already loaded, next to the error", async () => {
+    mount([advice()]);
+    await screen.findByTestId("advisory-card");
+    vi.spyOn(api, "getExecutionAdvisorAdvisories").mockRejectedValue(new Error("poll blew up"));
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+    expect(await screen.findByText(/poll blew up/)).toBeInTheDocument();
+    expect(screen.getByTestId("advisory-card")).toBeInTheDocument();
   });
 });

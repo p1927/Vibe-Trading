@@ -26,6 +26,8 @@ from src.tools.qveris_tool import (
     save_qveris_config,
 )
 
+from src.config.accessor import get_env_config
+
 qveris_router = APIRouter()
 
 
@@ -141,6 +143,12 @@ async def put_qveris_config(update: QVerisConfigUpdate) -> QVerisConfigResponse:
     )
     if update.base_url is not None:
         cfg.base_url = _validate_base_url(update.base_url)
+        # The key is write-only: it must not follow a new address. An env key would be sent there whatever is typed.
+        live = load_qveris_config()
+        if cfg.base_url.rstrip("/") != live.base_url.strip().rstrip("/") and live.api_key and (
+            get_env_config().data.qveris_api_key or not (update.api_key or "").strip()
+        ):
+            raise HTTPException(status_code=400, detail="Enter the key for the new base_url (an env key cannot be moved).")
     if update.api_key:
         cfg.api_key = update.api_key.strip()
     if update.mode is not None:

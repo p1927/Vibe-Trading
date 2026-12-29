@@ -43,7 +43,12 @@ function AdvisoryCard({ advisory, now }: { advisory: ExecutionAdvisorAdvisory; n
   return (
     <div className="rounded-lg border border-border/60 bg-muted/20 p-3" data-testid="advisory-card">
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <div className="text-sm font-semibold">{advisory.symbol}</div>
+        <div className="text-sm font-semibold">
+          {advisory.symbol}
+          <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">
+            {[advisory.exchange, advisory.product].filter(Boolean).join(" ")}
+          </span>
+        </div>
         <div className="flex items-center gap-1.5">
           {notYetAdvised ? (
             <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
@@ -117,7 +122,7 @@ function StrategyGroup({
       </div>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {advisories.map((advisory) => (
-          <AdvisoryCard key={advisory.symbol} advisory={advisory} now={now} />
+          <AdvisoryCard key={`${advisory.exchange}|${advisory.symbol}|${advisory.product}`} advisory={advisory} now={now} />
         ))}
       </div>
     </div>
@@ -235,21 +240,25 @@ export function ExecutionAdvisor() {
         </div>
 
         {error && (
-          <div className="mb-3 rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">{error}</div>
+          <div className="mb-3 rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
+            {error}
+            {totalCount > 0 && lastUpdated ? ` - showing the cards fetched ${formatIstTime(lastUpdated)}.` : ""}
+          </div>
         )}
 
         {!error && grouped && totalCount === 0 && (
           <p className="text-sm text-muted-foreground">No open positions.</p>
         )}
 
-        {!error && groupEntries.length > 0 && (
+        {groupEntries.length > 0 && (
           <div className="space-y-4">
             {groupEntries.map(([strategyId, advisories]) => (
               <StrategyGroup
                 key={strategyId}
                 strategyId={strategyId}
                 advisories={advisories}
-                now={lastUpdated?.getTime() ?? Date.now()}
+                // the clock, not the last good fetch: advice keeps ageing while polls fail
+                now={Date.now()}
               />
             ))}
           </div>

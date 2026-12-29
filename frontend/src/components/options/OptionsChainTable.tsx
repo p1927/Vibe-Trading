@@ -148,7 +148,7 @@ interface Props {
   /** Fired once a chain successfully loads, with whatever the source
    * carries, so the page can align the payoff builder's entry_spot/strikes
    * and contract multiplier to the actual market. Either field may be absent. */
-  onChainMeta?: (meta: { spot?: number; lotSize?: number }) => void;
+  onChainMeta?: (meta: { ticker: string; spot?: number; lotSize?: number }) => void;
 }
 
 export function OptionsChainTable({ referenceSpot, market = "us", source, underlying, onChainMeta }: Props = {}) {
@@ -186,10 +186,10 @@ export function OptionsChainTable({ referenceSpot, market = "us", source, underl
       setAnsweredBy(res.source || null);
       const ltp = res.data.underlying_ltp;
       const lotSize = res.data.lot_size;
-      const meta: { spot?: number; lotSize?: number } = {};
+      const meta: { ticker: string; spot?: number; lotSize?: number } = { ticker };
       if (ltp != null && Number.isFinite(ltp) && ltp > 0) meta.spot = ltp;
       if (lotSize != null && Number.isFinite(lotSize) && lotSize > 0) meta.lotSize = lotSize;
-      if (meta.spot !== undefined || meta.lotSize !== undefined) onChainMeta?.(meta);
+      onChainMeta?.(meta); // a chain without a lot size is news too: the page must drop another ticker's lot
     } catch (e) {
       if (generation.current !== gen) return;
       setError(e instanceof Error ? e.message : t("options.chain.errorTitle"));
