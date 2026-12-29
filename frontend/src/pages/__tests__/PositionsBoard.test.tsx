@@ -67,3 +67,22 @@ describe("PositionsBoard loud states", () => {
     expect(screen.getByText(/BANKNIFTY · 5d to expiry/)).toBeInTheDocument();
   });
 });
+
+describe("PositionsBoard failed loads", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("never reads a failed positions load as an empty book", async () => {
+    vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [agent("a")] } as never);
+    vi.spyOn(api, "getAgentLivePositions").mockRejectedValue(new Error("broker down"));
+    render(<PositionsBoard />);
+    expect(await screen.findByText(/broker down/)).toBeInTheDocument();
+    expect(screen.queryByText(/No open option positions/)).not.toBeInTheDocument();
+  });
+
+  it("never reads a failed agent list as no agents", async () => {
+    vi.spyOn(api, "listAutonomousAgents").mockRejectedValue(new Error("api down"));
+    render(<PositionsBoard />);
+    expect(await screen.findByText(/api down/)).toBeInTheDocument();
+    expect(screen.queryByText(/No autonomous agents/)).not.toBeInTheDocument();
+  });
+});

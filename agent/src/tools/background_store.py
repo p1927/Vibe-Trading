@@ -22,9 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
-import tempfile
 import threading
 import time
 from dataclasses import asdict, dataclass, field, replace
@@ -32,7 +30,7 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from src.tools.redaction import redact_text
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import atomic_write_text, strict_dumps
 
 # A failed write cannot itself be recorded on an unavailable disk. Surface
 # degraded durability to the host until that task is persisted successfully.
@@ -177,31 +175,8 @@ class BackgroundTaskStore:
     @staticmethod
     def _write_json_atomically(path: Path, payload: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        content = (strict_dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-        try:
-            try:
-                with os.fdopen(fd, "wb") as handle:
-                    fd = -1
-                    handle.write(content)
-                    handle.flush()
-                    if hasattr(os, "fchmod"):
-                        os.fchmod(handle.fileno(), 0o600)
-                    os.fsync(handle.fileno())
-            finally:
-                if fd >= 0:
-                    os.close(fd)
-            os.replace(temporary, path)
-        except BaseException:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
-            raise
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        content = strict_dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        atomic_write_text(path, content, mode=0o600)
 
 
 def record_from_task(task_id: str, task: dict, *, started_at: Optional[float] = None) -> TaskRecord:

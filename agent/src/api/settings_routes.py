@@ -518,7 +518,6 @@ def register_settings_routes(
             )
         except ModelSelectionError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        _require_served(provider.name)
         if provider.name == "custom" and (
             payload.base_url not in (None, provider.default_base_url)
             or payload.api_key or payload.clear_api_key

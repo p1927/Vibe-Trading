@@ -116,7 +116,7 @@ export function StackHealthStrip({ health }: { health: AutonomousStackHealth | u
             : "text-muted-foreground",
         )}
       >
-        trading {health.agent_trading_enabled ? "live" : "off"}
+        trading {health.agent_trading_enabled ? "on" : "off"}
       </span>
       {health.can_trade !== true && health.cannot_trade_reason && (
         <span

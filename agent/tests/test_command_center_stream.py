@@ -14,6 +14,7 @@ import asyncio
 
 import pytest
 
+from src.api import trade_routes  # noqa: F401  -- first: it imports the stream routes back (cycle)
 from src.api import trade_run_stream_routes as routes
 
 
@@ -206,3 +207,26 @@ def test_blocking_legs_do_not_stall_the_event_loop(monkeypatch: pytest.MonkeyPat
     assert len(leg_threads) == 3
     assert loop_thread[0] not in leg_threads  # every leg ran off the loop thread
     assert max_gap < 0.2, f"event loop stalled for {max_gap:.2f}s while a leg ran"
+
+
+def test_a_recovered_leg_is_re_sent_even_when_its_data_did_not_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page clears a leg's error only on that leg's next data frame."""
+    calls = {"positions": 0}
+
+    def _positions(agent_id: str) -> dict:
+        calls["positions"] += 1
+        if calls["positions"] == 2:
+            raise RuntimeError("broker down")
+        return {"agent_id": agent_id, "groups": [], "skipped": []}
+
+    monkeypatch.setattr("nautilus_openalgo_bridge.live_pop.compute_live_pop_for_agent", _positions)
+    monkeypatch.setattr("src.trade.hub_bridge.load_hub_plan_artifact", lambda ticker, kind: {"spot": 24000.0})
+    monkeypatch.setattr("trade_integrations.context.hub.load_index_research_json", lambda ticker: None)
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.news_hub_bridge.resolve_news_impact", lambda **kwargs: {"items": []}
+    )
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_POSITIONS_POLL_SECONDS", 0.0)
+
+    events = [e for e, _ in _drive("aa_one", "NIFTY", alive_ticks=3) if e.startswith("positions")]
+
+    assert events == ["positions", "positions_error", "positions"]

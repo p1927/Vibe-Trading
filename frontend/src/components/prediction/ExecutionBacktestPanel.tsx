@@ -38,9 +38,6 @@ export function ExecutionBacktestPanel() {
             Threshold {report.best_threshold} chosen on {report.selection_rows} windows; hold-out ({report.eval_rows} windows):{" "}
             {holdout ? `net ${pct(holdout.net_return_pct)}, gross ${pct(holdout.gross_return_pct)}, ${holdout.trades} trades` : "too few rows"}
           </p>
-          {report.backtrader?.return_pct != null && (
-            <p className="mt-1 tabular-nums">One lot, before charges: {pct(report.backtrader.return_pct)}</p>
-          )}
           <p className="mt-1 text-muted-foreground">As of {report.as_of?.slice(0, 10)}</p>
         </>
       )}

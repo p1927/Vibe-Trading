@@ -22,7 +22,7 @@ import yaml
 
 from src.config.limits import limit_reader
 from src.research_lab.provenance import evidence_json
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import atomic_write_text, strict_dumps
 
 try:  # POSIX
     import fcntl
@@ -119,20 +119,7 @@ def write_atomic(path: Path, text: str) -> None:
         path: Destination.
         text: Full file content.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    with open(tmp, "w", encoding="utf-8", newline="") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    for attempt in range(40):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:  # pragma: no cover - Windows: a reader holds the target open
-            if os.name != "nt" or attempt == 39:
-                raise
-            time.sleep(0.05)
+    atomic_write_text(path, text)
 
 
 def render_entry(meta: dict[str, Any], body: str) -> str:

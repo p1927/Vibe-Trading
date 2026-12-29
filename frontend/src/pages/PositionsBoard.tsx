@@ -92,6 +92,7 @@ function PositionCard({ group }: { group: LivePositionGroup }) {
 
 export function PositionsBoard() {
   const [agents, setAgents] = useState<AutonomousAgentInstance[]>([]);
+  const [agentsLoaded, setAgentsLoaded] = useState(false); // "no agents" only once the list has answered
   const [agentId, setAgentId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<LivePositionGroup[]>([]);
@@ -106,6 +107,7 @@ export function PositionsBoard() {
       .then((res) => {
         if (cancelled) return;
         setAgents(res.agents);
+        setAgentsLoaded(true);
         if (res.agents.length > 0) setAgentId((prev) => prev || res.agents[0].id);
       })
       .catch((err) => {
@@ -120,14 +122,14 @@ export function PositionsBoard() {
   const load = useCallback((id: string) => {
     const isCurrent = begin(); // a slow answer for the previous agent / an earlier poll tick must not land
     setLoading(true);
-    setError(null);
-    api
+    api // the last error stays up until a newer answer replaces it
       .getAgentLivePositions(id)
       .then((res) => {
         if (!isCurrent()) return;
         setGroups(res.groups);
         setSkipped(res.skipped);
         setLastOkAt(new Date());
+        setError(null);
       })
       .catch((err) => {
         if (!isCurrent()) return;
@@ -144,6 +146,7 @@ export function PositionsBoard() {
     setGroups([]);
     setSkipped([]);
     setLastOkAt(null);
+    setError(null);
     load(agentId);
     const timer = window.setInterval(() => load(agentId), BOARD_POLL_MS);
     return () => window.clearInterval(timer);
@@ -192,13 +195,16 @@ export function PositionsBoard() {
         </div>
       ) : null}
 
-      {!agentId ? (
+      {/* An empty state is a claim about the book: made only from an answer, never from a pending or failed load. */}
+      {!(agentId ? lastOkAt : agentsLoaded) ? (
+        error ? null : (
+          <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-6 text-center text-sm text-muted-foreground">
+            Loading…
+          </div>
+        )
+      ) : !agentId ? (
         <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-6 text-center text-sm text-muted-foreground">
           No autonomous agents exist yet.
-        </div>
-      ) : loading && groups.length === 0 && skipped.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-6 text-center text-sm text-muted-foreground">
-          Loading…
         </div>
       ) : groups.length === 0 && skipped.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-6 text-center text-sm text-muted-foreground">

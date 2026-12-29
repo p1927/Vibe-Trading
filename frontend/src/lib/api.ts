@@ -539,6 +539,8 @@ function requireList<T>(value: unknown, what: string, path: string): T[] {
 async function errorFromResponse(res: Response): Promise<ApiError> {
   let detail: unknown = `HTTP ${res.status}`;
   let code: string | undefined;
+  // A structured refusal keyed by `error` (agent delete's `open_positions`) is handed on whole: callers branch on it.
+  let structuredError: unknown;
   try {
     const body = await res.json();
     // Options endpoints report errors under an `error` key
@@ -558,7 +560,8 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
       });
       if (details.length) detail = details.join("; ");
     } else if (raw && typeof raw === "object") {
-      const structured = raw as { code?: unknown; message?: unknown; max_length?: unknown };
+      const structured = raw as { code?: unknown; message?: unknown; max_length?: unknown; error?: unknown };
+      if (typeof structured.error === "string") structuredError = raw;
       if (typeof structured.code === "string" && structured.code) code = structured.code;
       if (typeof structured.message === "string" && structured.message) detail = structured.message;
       else if (code) detail = code;
@@ -572,7 +575,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   if (res.status === 401 || res.status === 403) {
     return new ApiError(AUTH_REQUIRED_MESSAGE, res.status, code, detail);
   }
-  return new ApiError(formatApiDetail(detail), res.status, code, detail);
+  return new ApiError(formatApiDetail(detail), res.status, code, structuredError ?? detail);
 }
 
 export async function request<T>(path: string, options?: RequestInit & { timeoutMs?: number }, timeoutMs?: number): Promise<T> {
@@ -2322,10 +2325,14 @@ export const api = {
   // directly from the *exact* candidate the user reviewed (not a ticker+name lookup against
   // a different pipeline), so approving it and calling executeTradeBasket makes the order
   // visible to outcome_ledger the same way the chat/Advisory-board widget flows are.
-  prepareSelectorWidget: (ticker: string, candidate: SelectorCandidate) =>
+  prepareSelectorWidget: (
+    ticker: string,
+    candidate: SelectorCandidate,
+    snapshot: { as_of?: string; spot?: number; expiry_date?: string },
+  ) =>
     request<SelectorPrepareWidgetResponse>("/options/india/selector/prepare-widget", {
       method: "POST",
-      body: JSON.stringify({ ticker, candidate }),
+      body: JSON.stringify({ ticker, candidate, ...snapshot }),
     }),
 
   // Execution advisor (module 7) — advisory-only, never mutates an order.
@@ -8078,7 +8085,6 @@ export interface ExecutionBacktestReport {
   best_threshold?: number;
   threshold_sweep?: unknown[];
   holdout_result?: { gross_return_pct: number; net_return_pct: number; trades: number } | null;
-  backtrader?: { status: string; return_pct?: number };
 }
 
 export interface IndexCounterfactualResponse {
@@ -9480,8 +9486,9 @@ export interface AdvisoryConfidence {
 export interface AdvisoryCandidate {
   name: string;
   base_score: number;
-  ev_inr: number;
-  net_ev_inr: number;
+  /** Null when the candidate has no legs to price. */
+  ev_inr: number | null;
+  net_ev_inr: number | null;
   max_loss_inr: number | null;
   max_profit_inr: number | null;
   /** The side has no bound; its `max_*_inr` is then null. */

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -13,7 +11,7 @@ from typing import Any, Dict, List, Optional
 from src.session.models import Attempt, Message, Session
 from src.session.replay import project_turn
 from src.session.thread import THREAD_FILENAME, ThreadLog
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import write_json_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -373,22 +371,7 @@ class SessionStore:
 
     @staticmethod
     def _write_json(path: Path, data: Dict[str, Any], *, indent: Optional[int] = 2) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        encoded = strict_dumps(data, ensure_ascii=False, indent=indent).encode("utf-8")
-        fd, temporary_name = tempfile.mkstemp(
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-        )
-        temporary_path = Path(temporary_name)
-        try:
-            with os.fdopen(fd, "wb") as temporary_file:
-                temporary_file.write(encoded)
-                temporary_file.flush()
-                os.fsync(temporary_file.fileno())
-            os.replace(temporary_path, path)
-        finally:
-            temporary_path.unlink(missing_ok=True)
+        write_json_atomic(path, data, indent=indent, mode=0o600)
 
     @staticmethod
     def _read_json(path: Path) -> Optional[Dict[str, Any]]:

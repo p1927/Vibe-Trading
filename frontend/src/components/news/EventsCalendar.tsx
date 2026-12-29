@@ -310,7 +310,7 @@ export function EventsCalendar({
       {eventsByDate.undated.length ? (
         <div className="mt-3">
           <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Undated events this week ({eventsByDate.undated.length})
+            Undated events ({eventsByDate.undated.length})
           </p>
           <div className="flex flex-wrap gap-1.5">
             {eventsByDate.undated.map((item) => (

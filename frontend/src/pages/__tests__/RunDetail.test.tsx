@@ -59,6 +59,19 @@ describe("RunDetail page", () => {
     apiMock.getRunFactor.mockReset();
   });
 
+  it("shows a failed symbol chart load and retries it", async () => {
+    apiMock.getRun
+      .mockResolvedValueOnce({ run_id: "old", status: "success", chart_symbols: ["NIFTY"] })
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue({ run_id: "old", status: "success", price_series: { NIFTY: [{ time: "2026-12-29" }] } });
+    apiMock.getRunCode.mockResolvedValue({});
+    renderRunDetail();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("NIFTY");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("candlestick-chart")).toBeInTheDocument();
+  });
+
   it.each([
     { entries: ["/runs/old"], destination: "Report index" },
     { entries: ["/", "/runs/old"], destination: "Prior page" },

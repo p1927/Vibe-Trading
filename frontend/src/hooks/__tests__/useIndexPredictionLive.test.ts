@@ -49,3 +49,24 @@ describe("useIndexPredictionLive gate", () => {
     expect(result.current.lastReason).toBe("gate down");
   });
 });
+
+describe("useIndexPredictionLive horizon switch", () => {
+  it("drops the old horizon's late refresh and still refreshes the new one", async () => {
+    gate.mockResolvedValue({ skip_reason: null });
+    let release: (v: unknown) => void = () => {};
+    refresh
+      .mockReturnValueOnce(new Promise((resolve) => { release = resolve; }))
+      .mockResolvedValue({ status: "ok", artifact: { as_of: "new" } });
+    const onUpdate = vi.fn();
+    const { rerender } = renderHook(
+      ({ horizonDays }) => useIndexPredictionLive({ pollMs: 300_000, horizonDays, onUpdate }),
+      { initialProps: { horizonDays: 14 } },
+    );
+    await settle();
+    rerender({ horizonDays: 30 });
+    await settle();
+    expect(refresh).toHaveBeenLastCalledWith({ ticker: "NIFTY", horizon_days: 30 });
+    await act(async () => release({ status: "ok", artifact: { as_of: "old" } }));
+    expect(onUpdate.mock.calls).toEqual([[{ as_of: "new" }]]);
+  });
+});

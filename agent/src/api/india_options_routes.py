@@ -42,6 +42,10 @@ AuthDep = Callable[..., Awaitable[Any] | Any]
 class SelectorPrepareWidgetRequest(BaseModel):
     ticker: str
     candidate: dict[str, Any]
+    # The reviewed selector answer's own snapshot: the order gate refuses a plan without them.
+    as_of: str | None = None
+    spot: float | None = None
+    expiry_date: str | None = None
 
 # The options_research pipeline (aggregator.py) runs several sequential
 # external-data stages (chain, events via nselib, analytics via yfinance/
@@ -592,13 +596,22 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             "max_profit": body.candidate.get("max_profit"),
         }
         widget_id = f"tp_{ticker_norm}_{uuid.uuid4().hex[:12]}"
-        implementation_steps = build_implementation_steps(recommended, options_exchange="NFO")
+        from trade_integrations.dataflows.options_research.market import resolve_options_instrument
+
+        implementation_steps = build_implementation_steps(
+            recommended, options_exchange=resolve_options_instrument(ticker_norm).options_exchange
+        )
         widget = {
             "type": "trade_plan.widget",
             "widget_id": widget_id,
             "underlying": ticker_norm,
             "recommended": recommended,
             "implementation_steps": implementation_steps,
+            "market": "IN",
+            "as_of": body.as_of,
+            "spot": body.spot,
+            "expiry": body.expiry_date,
+            "plan_status": "ready",
         }
         if persist_trade_widget(widget) is None:
             # The store refuses an id outside its pattern (a ticker like "M&M"); reporting ok

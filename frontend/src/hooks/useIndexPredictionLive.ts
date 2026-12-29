@@ -31,23 +31,29 @@ export function useIndexPredictionLive({
   const materialNewsCount = finiteOrNull(context?.material_news_count);
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
-  const refreshInFlightRef = useRef(false);
+  // Per horizon: a slow refresh of the old horizon neither blocks the new one's nor lands on top of it.
+  const inFlightRef = useRef(new Set<number>());
+  const horizonRef = useRef(horizonDays);
+  horizonRef.current = horizonDays;
 
   const refreshLight = useCallback(async () => {
-    if (refreshInFlightRef.current) {
+    if (inFlightRef.current.has(horizonDays)) {
       return;
     }
-    refreshInFlightRef.current = true;
+    inFlightRef.current.add(horizonDays);
+    const current = () => horizonRef.current === horizonDays;
     setRefreshing(true);
     try {
       // The server runs a poll only in market hours, never during an armed replay, one at a time.
       // Ask its gate first so a closed market / armed or unknown replay never sends the POST at all.
       const gate = await api.getIndexPredictionRefreshGate(ticker);
+      if (!current()) return;
       if (gate.skip_reason) {
         setLastReason(`skipped: ${gate.skip_reason}`);
         return;
       }
       const res = await api.refreshIndexPrediction({ ticker, horizon_days: horizonDays });
+      if (!current()) return;
       if (res.status === "skipped") {
         setLastReason(`skipped: ${res.reason || "unknown"}`);
       } else if (res.status === "ok") {
@@ -57,11 +63,12 @@ export function useIndexPredictionLive({
         setLastReason(res.message || "refresh_failed");
       }
     } catch (e) {
+      if (!current()) return;
       const msg = e instanceof Error ? e.message : "refresh_failed";
       setLastReason(msg.length > 80 ? `refresh_failed: ${msg.slice(0, 77)}…` : msg);
     } finally {
-      refreshInFlightRef.current = false;
-      setRefreshing(false);
+      inFlightRef.current.delete(horizonDays);
+      setRefreshing(inFlightRef.current.size > 0);
     }
   }, [ticker, horizonDays]);
 

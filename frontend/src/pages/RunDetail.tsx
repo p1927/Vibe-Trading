@@ -149,6 +149,7 @@ export function RunDetail() {
   const [chartLoadingSymbols, setChartLoadingSymbols] = useState<Record<string, boolean>>({});
   const [bulkChartLoading, setBulkChartLoading] = useState(false);
   const [bulkChartProgress, setBulkChartProgress] = useState<ChartLoadProgress>({ done: 0, total: 0 });
+  const [chartError, setChartError] = useState<{ symbol: string; message: string }>();
   const chartCacheRef = useRef<ChartCache>({});
   const cancelBulkChartLoadRef = useRef(false);
   const runGenerationRef = useRef(0);
@@ -198,6 +199,7 @@ export function RunDetail() {
     setChartLoadingSymbols({});
     setBulkChartLoading(false);
     setBulkChartProgress({ done: 0, total: 0 });
+    setChartError(undefined);
 
     if (!runId) {
       setLoading(false);
@@ -272,6 +274,7 @@ export function RunDetail() {
     if (!requestedRunId || !symbol || runGenerationRef.current !== generation) return;
     if (chartCacheRef.current[symbol]?.price_series?.[symbol]?.length) return;
     setChartLoadingSymbols((prev) => ({ ...prev, [symbol]: true }));
+    setChartError(undefined);
     try {
       const nextRun = await api.getRun(requestedRunId, { chart_symbol: symbol, report_sha256: reportPin, ...scope });
       if (runGenerationRef.current !== generation) return;
@@ -286,7 +289,12 @@ export function RunDetail() {
         trade_log: nextRun.trade_log?.length ? nextRun.trade_log : prev.trade_log,
       } : nextRun);
     } catch (error) {
-      if (reportPin == null && !scope) throw error;
+      if (reportPin == null && !scope) {
+        if (runGenerationRef.current === generation) {
+          setChartError({ symbol, message: userError(error, i18n.t("compare.loadError")) });
+        }
+        return;
+      }
       if (runGenerationRef.current === generation) setRun(null);
     } finally {
       if (runGenerationRef.current === generation) {
@@ -488,6 +496,7 @@ export function RunDetail() {
               selectedSymbols={selectedSymbols}
               chartCache={chartCache}
               loadingSymbols={chartLoadingSymbols}
+              error={chartError}
               bulkLoading={bulkChartLoading}
               bulkProgress={bulkChartProgress}
               onPickSymbol={setChartPickerSymbol}
@@ -887,6 +896,7 @@ function ChartTab({
   selectedSymbols,
   chartCache,
   loadingSymbols,
+  error,
   bulkLoading,
   bulkProgress,
   onPickSymbol,
@@ -901,6 +911,7 @@ function ChartTab({
   selectedSymbols: string[];
   chartCache: ChartCache;
   loadingSymbols: Record<string, boolean>;
+  error?: { symbol: string; message: string };
   bulkLoading: boolean;
   bulkProgress: ChartLoadProgress;
   onPickSymbol: (symbol: string) => void;
@@ -1002,7 +1013,8 @@ function ChartTab({
           )}
         </div>
       )}
-      {entries.length === 0 && (
+      {error && <ReadFailure message={`${error.symbol}: ${error.message}`} retry={() => void onAddSymbol(error.symbol)} />}
+      {entries.length === 0 && !error && (
         <div className="rounded-xl border border-dashed border-border/60 bg-card p-5 text-center text-sm text-muted-foreground shadow-sm">
           {Object.keys(loadingSymbols).length > 0 ? i18n.t("runDetail.loadingSelectedChart") : i18n.t("runDetail.pickSymbolToLoad")}
         </div>

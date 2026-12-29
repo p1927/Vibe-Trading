@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
-import type { IndiaOptionsResearchData, RankedOptionStrategy } from "@/lib/options";
+import type { IndiaOptionsResearchData, RankedOptionStrategy, SelectorCandidate } from "@/lib/options";
 import { formatCurrency } from "@/lib/marketConfig";
 import { formatNumber } from "@/lib/formatters";
 import { formatIst } from "@/lib/istTime";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
+import { LegsTable } from "./LegsTable";
 
 const DEFAULT_TICKER = "NIFTY";
 
 function StrategyCard({ strategy }: { strategy: RankedOptionStrategy }) {
   const { t } = useTranslation();
-  const legs = Array.isArray(strategy.legs) ? strategy.legs : [];
+  const legs = strategy.legs;
   return (
     <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -50,15 +51,7 @@ function StrategyCard({ strategy }: { strategy: RankedOptionStrategy }) {
           </span>
         </div>
       </div>
-      {legs.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
-          {legs.map((leg, i) => (
-            <span key={i} className="rounded border border-border/50 px-1.5 py-0.5">
-              {JSON.stringify(leg)}
-            </span>
-          ))}
-        </div>
-      )}
+      <LegsTable legs={legs as SelectorCandidate["legs"]} />
     </div>
   );
 }
@@ -86,10 +79,6 @@ export function IndiaStrategyPanel({ underlying }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const beginLoad = useLatestRequest();
-
-  useEffect(() => {
-    if (underlying) setTickerInput(underlying);
-  }, [underlying]);
 
   const load = useCallback(async (ticker: string) => {
     const current = beginLoad();
