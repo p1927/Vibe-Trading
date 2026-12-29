@@ -315,7 +315,7 @@ def execute_basket(
         queue_manual_order,
         record_manual_execution,
     )
-    from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
+    from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval, reply_placed_nothing
 
     try:
         from trade_integrations.openalgo.rest_client import get_rest_client
@@ -340,11 +340,10 @@ def execute_basket(
         logger.warning("OpenAlgo basket order failed: %s", exc)
         raise HTTPException(status_code=502, detail=f"OpenAlgo request failed: {redacted_error_detail(exc)}") from exc
 
-    if body_json.get("status") == "error":
-        raise HTTPException(
-            status_code=502,
-            detail=body_json.get("message") or str(body_json),
-        )
+    # OpenAlgo answers "success" even when every leg failed: nothing was placed, so nothing is booked.
+    if body_json.get("status") == "error" or reply_placed_nothing(body_json):
+        legs = "; ".join(str(r.get("message") or r) for r in body_json.get("results") or [] if isinstance(r, dict))
+        raise HTTPException(status_code=502, detail=body_json.get("message") or legs or str(body_json))
 
     if body_json.get("mode") == "analyze":
         execution_mode = "paper"  # record where the orders went, not what was read before sending
