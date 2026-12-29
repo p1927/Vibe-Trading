@@ -226,7 +226,7 @@ export function IndexEventsForecastChart({
           .map((s) => s.name as string)
           .filter((n) => n !== "Range low (band base)"),
       },
-      grid: { left: 56, right: 16, top: 52, bottom: 48 },
+      grid: { left: 56, right: 16, top: 52, bottom: 64 }, // room for the axis name above the legend
       tooltip: {
         trigger: "axis",
         formatter: (params: unknown) => {
