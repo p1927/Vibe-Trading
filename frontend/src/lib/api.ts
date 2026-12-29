@@ -4784,7 +4784,8 @@ export interface HubStockHistoryCoverageBucketStatus {
 
 export interface HubStockHistoryCoverageDay {
   day: string;
-  is_weekday: boolean;
+  /** A settled NSE session; a holiday or unsettled day carries no buckets. */
+  is_session: boolean;
   is_complete: boolean;
   present: string[];
   missing: string[];

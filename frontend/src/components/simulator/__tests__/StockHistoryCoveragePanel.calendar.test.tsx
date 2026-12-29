@@ -28,7 +28,7 @@ function week(weekStart: string, present = true) {
     const bucket = "nifty_ohlcv_daily";
     return {
       day,
-      is_weekday: true,
+      is_session: true,
       is_complete: present,
       present: present ? [bucket] : [],
       missing: present ? [] : [bucket],
