@@ -354,11 +354,14 @@ def execute_basket(
         except AmbiguousOrderOutcome as exc:
             # The order may be live: unless the order book proves nothing was placed, book it so the limits count
             # it (an entry with no position on the book is closed by the next reconcile).
-            if (getattr(exc, "reconcile", None) or {}).get("verdict") != "not_found":
+            check = getattr(exc, "reconcile", None) or {}
+            if check.get("verdict") not in ("not_found", "rejected"):  # "rejected": every leg refused, nothing live
+                from trade_integrations.monitor.manual_basket import lost_reply_results
+
                 try:
                     record_manual_execution(
-                        widget, [], execution_mode=execution_mode, principal_id=manual_principal_id,
-                        orders=orders, margin_inr=margin_inr,
+                        widget, lost_reply_results(check), execution_mode=execution_mode,
+                        principal_id=manual_principal_id, orders=orders, margin_inr=margin_inr,
                     )
                 except Exception:
                     logger.error("possibly placed basket of widget %s not booked", body.widget_id, exc_info=True)
