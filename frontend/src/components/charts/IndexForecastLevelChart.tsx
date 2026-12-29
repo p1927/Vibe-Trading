@@ -3,11 +3,14 @@ import { initEChart } from "@/lib/echarts";
 import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import type { IssueTimelinePoint } from "@/lib/forecastReplay/timeline";
+import { LoadFailed } from "@/components/prediction/LoadFailed";
 
 interface Props {
   rows: IssueTimelinePoint[];
   horizonDays?: number;
   height?: number;
+  /** The request behind this chart failed: say so, never "no data". */
+  error?: string | null;
 }
 
 function fmtDate(day: string): string {
@@ -19,7 +22,7 @@ function fmtLevel(v: number | undefined): string {
   return v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 }
 
-export function IndexForecastLevelChart({ rows, horizonDays = 14, height = 240 }: Props) {
+export function IndexForecastLevelChart({ rows, horizonDays = 14, height = 240, error }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const { dark } = useDarkMode();
   const sorted = rows; // issueTimeline() output: ascending by issue day
@@ -106,6 +109,8 @@ export function IndexForecastLevelChart({ rows, horizonDays = 14, height = 240 }
       chart.dispose();
     };
   }, [sorted, horizonDays, dark]);
+
+  if (!sorted.length && error) return <LoadFailed what="Forecast levels" error={error} />;
 
   if (!sorted.length) {
     return (

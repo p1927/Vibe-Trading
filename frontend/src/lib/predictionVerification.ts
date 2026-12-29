@@ -167,7 +167,8 @@ export function runPredictionUiAudit(
     };
   }
 
-  const horizon = external.horizonDays ?? artifact.horizon?.days ?? 14;
+  // the figure these rows print is the stored run's, so its own horizon labels it
+  const horizon = artifact.horizon?.days ?? external.horizonDays ?? 14;
   const pred = artifact.prediction ?? {};
   const gf = globalFactorMap(artifact);
   const missingMacro = MACRO_MODEL_KEYS.filter((key) => {

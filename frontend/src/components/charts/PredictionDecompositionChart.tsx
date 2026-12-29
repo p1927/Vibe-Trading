@@ -3,13 +3,16 @@ import { initEChart } from "@/lib/echarts";
 import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import type { IndexPredictionHistoryRow } from "@/lib/api";
+import { LoadFailed } from "@/components/prediction/LoadFailed";
 
 interface Props {
   rows: IndexPredictionHistoryRow[];
   height?: number;
+  /** The request behind this chart failed: say so, never "no data". */
+  error?: string | null;
 }
 
-export function PredictionDecompositionChart({ rows, height = 200 }: Props) {
+export function PredictionDecompositionChart({ rows, height = 200, error }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const { dark } = useDarkMode();
 
@@ -93,6 +96,8 @@ export function PredictionDecompositionChart({ rows, height = 200 }: Props) {
       chart.dispose();
     };
   }, [sorted, labels, dark]);
+
+  if (!sorted.length && error) return <LoadFailed what="Forecast decomposition" error={error} />;
 
   if (!sorted.length) {
     return (

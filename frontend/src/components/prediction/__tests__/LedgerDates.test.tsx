@@ -10,15 +10,22 @@ const row = (extra: Partial<IndexPredictionHistoryRow>): IndexPredictionHistoryR
 });
 
 describe("history dates", () => {
-  it("the ledger table shows the server's issue day, with the UTC time labelled, never the UTC date alone", () => {
+  it("the ledger table shows the server's issue day, with the IST time of that day, never the UTC date or time", () => {
     const t = render(<IndexFactorLedgerPanel daily={[row({ issue_day: "2026-09-02" })]} />).container.textContent ?? "";
-    expect(t).toContain("2026-09-02 19:00 UTC");
+    expect(t).toContain("2026-09-02 00:30 IST");
     expect(t).not.toContain("2026-09-01");
   });
 
   it("a row without the server's day says so instead of guessing one from the timestamp", () => {
     const t = render(<IndexFactorLedgerPanel daily={[row({})]} />).container.textContent ?? "";
-    expect(t).toContain("— 19:00 UTC");
+    expect(t).toContain("— 00:30 IST");
     expect(t).not.toContain("2026-09-01");
+  });
+
+  it("a run that is in both the daily and the intraday list is one row", () => {
+    const r = row({ issue_day: "2026-09-02" });
+    const { container } = render(<IndexFactorLedgerPanel daily={[r]} intraday={[r, { ...r, horizon_days: 7 }]} />);
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(container.textContent).toContain("2 entries");
   });
 });

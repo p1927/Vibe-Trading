@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
 import type { PlanPrediction } from "@/lib/api";
+import { bottomUpHasInputs } from "@/lib/bottomUp";
+import { formatSignedPercent } from "@/lib/formatters";
 
 interface Props {
   prediction?: PlanPrediction | null;
   spot?: number | null;
   horizonDays?: number;
+  signals?: Parameters<typeof bottomUpHasInputs>[0];
 }
 
 const TERM_LABELS: Record<string, string> = {
@@ -34,7 +37,7 @@ function fmtLevel(v: number | null | undefined): string {
   return v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 }
 
-export function EquationCard({ prediction, spot, horizonDays = 14 }: Props) {
+export function EquationCard({ prediction, spot, horizonDays = 14, signals }: Props) {
   const [showAll, setShowAll] = useState(false);
   const eq = prediction?.equation;
   const overlays = (
@@ -99,17 +102,13 @@ export function EquationCard({ prediction, spot, horizonDays = 14 }: Props) {
         <div className="text-[11px]">
           <span className="text-muted-foreground">Bottom-up block</span>
           <p className="font-medium tabular-nums">
-            {prediction?.bottom_up_return_pct != null
-              ? `${prediction.bottom_up_return_pct >= 0 ? "+" : ""}${prediction.bottom_up_return_pct.toFixed(2)}%`
-              : "—"}
+            {!bottomUpHasInputs(signals) ? "— (no inputs)" : formatSignedPercent(prediction?.bottom_up_return_pct)}
           </p>
         </div>
         <div className="text-[11px]">
-          <span className="text-muted-foreground">Macro polynomial</span>
+          <span className="text-muted-foreground">Macro polynomial (before caps and overlays)</span>
           <p className="font-medium tabular-nums">
-            {prediction?.macro_delta_pct != null
-              ? `${prediction.macro_delta_pct >= 0 ? "+" : ""}${prediction.macro_delta_pct.toFixed(2)}%`
-              : "—"}
+            {formatSignedPercent(prediction?.raw_macro_delta_pct)}
           </p>
         </div>
         {(

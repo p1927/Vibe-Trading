@@ -1,4 +1,4 @@
-import { bandCount, rowState } from "@/lib/forecastReplay/horizon";
+import { rowState } from "@/lib/forecastReplay/horizon";
 import type { SourceStyle } from "@/lib/forecastReplay/sourceStyle";
 import type { ReplayRecord, ReplaySource } from "@/lib/forecastReplay/types";
 import { sourceNote } from "@/lib/forecastReplay/view";
@@ -51,7 +51,6 @@ export function SourceComparisonTable({ ids, stats, styles, records, horizon, so
           {ids.flatMap((id) => statsRows(id, stats, records)).map(({ key, id, label, s, rows: records }) => {
             const info = sources.find((x) => x.source_id === id);
             const state = rowState(records, s, id, horizon, info);
-            const band = bandCount(records, id, horizon);
             return (
               <tr key={key} className="border-b last:border-0">
                 <td className="px-2 py-1">
@@ -70,7 +69,7 @@ export function SourceComparisonTable({ ids, stats, styles, records, horizon, so
                     <td className="px-2 py-1 text-right tabular-nums">{num(s?.bias_pct)}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{rate(s?.direction_hit_rate)}</td>
                     <td className="px-2 py-1 text-right tabular-nums" title="matured points inside the recorded p10-p90 band / matured points with a band">
-                      {band.total ? `${rate(s?.in_band_rate)} (${band.inside}/${band.total})` : "—"}
+                      {finite(s?.in_band_rate) ? `${rate(s.in_band_rate)}${finite(s.in_band_total) ? ` (${s.in_band_count}/${s.in_band_total})` : ""}` : "—"}
                     </td>
                   </>
                 )}

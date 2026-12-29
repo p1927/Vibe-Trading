@@ -8,7 +8,7 @@ import { TrackScoreboardEvalPanel } from "@/components/prediction/TrackScoreboar
 import { TrackScoreboardReplaySection } from "@/components/prediction/TrackScoreboardReplaySection";
 import { cn } from "@/lib/utils";
 import { formatIst } from "@/lib/istTime";
-import { formatSignedPercent } from "@/lib/formatters";
+import { formatPercent, formatSignedPercent } from "@/lib/formatters";
 
 interface Props {
   report: IndexTrackScoreboardReport | null;
@@ -444,7 +444,7 @@ export function TrackScoreboardPanel({
                         <span className="ml-1 text-[9px] text-muted-foreground">(no backtest)</span>
                       ) : null}
                     </td>
-                    <td className="py-1.5 pr-2 tabular-nums">{formatSignedPercent(row.mae_pct)}</td>
+                    <td className="py-1.5 pr-2 tabular-nums">{formatPercent(row.mae_pct)}</td>
                     <td className="py-1.5 pr-2 tabular-nums">{fmtHitRate(row.direction_hit_rate)}</td>
                     <td className="py-1.5 pr-2 tabular-nums text-emerald-600 dark:text-emerald-400">
                       {row.direction_hit_count ?? "—"}
@@ -466,7 +466,7 @@ export function TrackScoreboardPanel({
           </p>
           <p className="mb-2 text-[11px] text-muted-foreground">
             Quant baseline direction: {fmtHitRate(promo?.quant_direction_hit_rate)}
-            {promo?.quant_mae_pct != null ? ` · MAE ${formatSignedPercent(promo.quant_mae_pct)}` : ""}
+            {promo?.quant_mae_pct != null ? ` · MAE ${formatPercent(promo.quant_mae_pct)}` : ""}
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[11px]">
@@ -536,7 +536,7 @@ export function TrackScoreboardPanel({
                     <td className="py-1.5 pr-2 font-medium">
                       {trackDisplayLabel(tid, report.track_catalog)}
                     </td>
-                    <td className="py-1.5 pr-2 tabular-nums">{formatSignedPercent(row.mae_pct)}</td>
+                    <td className="py-1.5 pr-2 tabular-nums">{formatPercent(row.mae_pct)}</td>
                     <td className="py-1.5 pr-2 tabular-nums">{fmtHitRate(row.direction_hit_rate)}</td>
                     <td className="py-1.5 tabular-nums">{row.eval_count ?? "—"}</td>
                   </tr>

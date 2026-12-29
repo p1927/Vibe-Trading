@@ -1,5 +1,7 @@
 import type { IndexPredictionHistoryRow } from "@/lib/api";
 import { formatSignedPercent } from "@/lib/formatters";
+import { formatIstTime } from "@/lib/istTime";
+import { LoadFailed } from "@/components/prediction/LoadFailed";
 
 function fmtLevel(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
@@ -11,11 +13,15 @@ interface Props {
   daily: IndexPredictionHistoryRow[];
   intraday?: IndexPredictionHistoryRow[];
   horizonDays?: number;
+  error?: string | null;
 }
 
-export function IndexFactorLedgerPanel({ daily, intraday = [], horizonDays = 14 }: Props) {
-  const allRows = [...daily, ...intraday].sort((a, b) => b.predicted_at.localeCompare(a.predicted_at));
+export function IndexFactorLedgerPanel({ daily, intraday = [], horizonDays = 14, error }: Props) {
+  // today's last run is in both lists: one forecast (time + horizon) is one row
+  const byKey = new Map([...daily, ...intraday].map((r) => [`${r.predicted_at}:${r.horizon_days}`, r]));
+  const allRows = [...byKey.values()].sort((a, b) => b.predicted_at.localeCompare(a.predicted_at));
 
+  if (!allRows.length && error) return <LoadFailed what="Index prediction ledger" error={error} />;
   if (!allRows.length) {
     return (
       <div className="rounded-xl border bg-card p-4 text-[12px] text-muted-foreground">
@@ -52,13 +58,13 @@ export function IndexFactorLedgerPanel({ daily, intraday = [], horizonDays = 14 
             </tr>
           </thead>
           <tbody>
-            {allRows.slice(0, 50).map((row, idx) => (
+            {allRows.slice(0, 50).map((row) => (
               <tr
-                key={`${row.predicted_at}:${row.horizon_days}:${idx}`}
+                key={`${row.predicted_at}:${row.horizon_days}`}
                 className="border-b border-border/40"
               >
                 <td className="py-1.5 pr-2 tabular-nums whitespace-nowrap">
-                  {row.issue_day ?? "—"} {row.predicted_at.slice(11, 16)} UTC
+                  {row.issue_day ?? "—"} {formatIstTime(row.predicted_at, false)}
                 </td>
                 <td className="py-1.5 pr-2 tabular-nums">{fmtLevel(row.spot_at_prediction)}</td>
                 <td className="py-1.5 pr-2 tabular-nums">{fmtLevel(row.implied_level)}</td>

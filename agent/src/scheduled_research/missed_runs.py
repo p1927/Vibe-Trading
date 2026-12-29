@@ -8,6 +8,7 @@ refetch those days, so the gap is left on the record (``config["_missed_runs"]``
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from src.scheduled_research.job_tier_policy import is_collection_job
 from src.scheduled_research.models import ScheduledResearchJob
@@ -18,11 +19,28 @@ MISSED_RUNS_CONFIG_KEY = "_missed_runs"
 MISSED_AFTER_MS = 60 * 60 * 1000
 # ponytail: the count stops here (a 5-minute job over 3.5 days); the from/until span stays exact.
 MAX_COUNTED = 1000
+#: The row's note goes at the first dispatch this long after the gap ended; the issue ledger keeps the gap.
+NOTE_KEPT_MS = 7 * 24 * 60 * 60 * 1000
+
+
+def _nse_holiday_slot(job: ScheduledResearchJob, slot_ms: int) -> bool:
+    """A weekday-only IST cron is a market-session job: its slot on an NSE holiday had no session to collect."""
+    # ponytail: weekday-only means the literal "1-5" every code default uses; another spelling counts holidays.
+    if job.timezone != "Asia/Kolkata" or job.schedule.split()[4:] != ["1-5"]:
+        return False
+    try:
+        from nautilus_openalgo_bridge.config import is_nse_trading_holiday
+    except ImportError:  # standalone vibetrading install: no calendar, count every slot
+        return False
+    return is_nse_trading_holiday(datetime.fromtimestamp(slot_ms / 1000, ZoneInfo(job.timezone)).date())
 
 
 def record_missed_runs(job: ScheduledResearchJob, now_ms: int) -> int:
     """Record and report the slots of *job* that passed before this dispatch; return how many."""
     due = job.next_run_at
+    note = job.config.get(MISSED_RUNS_CONFIG_KEY)
+    if note and now_ms - note["until"] >= NOTE_KEPT_MS:
+        del job.config[MISSED_RUNS_CONFIG_KEY]
     job_type = str(job.config.get("job_type") or "")
     # A job that never ran has no collection to have a gap in (fresh install: the executor is paused until resumed).
     if not is_collection_job(job_type) or job.last_run_at is None or now_ms - due < MISSED_AFTER_MS:
@@ -33,7 +51,7 @@ def record_missed_runs(job: ScheduledResearchJob, now_ms: int) -> int:
             slot = next_due(job.schedule, slot, job.timezone)
             if slot > now_ms:
                 break
-            missed += 1
+            missed += not _nse_holiday_slot(job, slot)
     except ValueError:
         return 0  # an unreadable schedule is failed by the executor's own validation
     if not missed:

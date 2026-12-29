@@ -401,6 +401,7 @@ export function FactorImpactWorkbench({
               max={10}
               step={1}
               value={shockPct}
+              disabled={baseVal == null}
               onChange={(e) => {
                 setShockPct(Number(e.target.value));
                 setEventPresetId(undefined);
@@ -414,6 +415,12 @@ export function FactorImpactWorkbench({
               {shockPct}%
             </span>
           </div>
+
+          {baseVal == null ? (
+            <p className="text-[10px] text-muted-foreground">
+              No current value for {activeMeta?.label || activeFactor}: a % shock has nothing to apply to.
+            </p>
+          ) : null}
 
           {baseVal != null ? (
             <p className="text-[10px] text-muted-foreground">

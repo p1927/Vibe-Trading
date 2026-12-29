@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from src.scheduled_research.executor import ScheduledResearchExecutor
+from src.scheduled_research.missed_runs import record_missed_runs
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY
 from src.scheduled_research.store import ScheduledResearchJobStore
@@ -57,6 +60,41 @@ def test_a_job_that_never_ran_has_no_missed_runs(tmp_path, monkeypatch) -> None:
 
     assert job.status == JobStatus.COMPLETED
     assert "_missed_runs" not in job.config and not issues
+
+
+def _ist_ms(*parts) -> int:
+    return int(datetime(*parts, tzinfo=ZoneInfo("Asia/Kolkata")).timestamp() * 1000)
+
+
+def _weekday_job(due: int) -> ScheduledResearchJob:
+    return ScheduledResearchJob(
+        id="snap", prompt="snapshot", schedule="45 15 * * 1-5", timezone="Asia/Kolkata", next_run_at=due,
+        status=JobStatus.PENDING, created_at=0, config={"job_type": "oi_snapshot"}, last_run_at=due - _DAY,
+    )
+
+
+def test_weekday_schedules_do_not_count_nse_holidays(monkeypatch) -> None:
+    """2026-12-25 (Friday, Christmas) is an NSE holiday: no session, so no run was lost there."""
+    monkeypatch.setattr("nautilus_openalgo_bridge.config._live_holiday_dates", lambda _year: frozenset())
+    job = _weekday_job(_ist_ms(2026, 12, 23, 15, 45))
+
+    assert record_missed_runs(job, _ist_ms(2026, 12, 28, 16, 0)) == 2  # the 24th and 28th, not the 25th
+
+    only_holiday = _weekday_job(_ist_ms(2026, 12, 24, 15, 45))
+    assert record_missed_runs(only_holiday, _ist_ms(2026, 12, 25, 18, 0)) == 0
+    assert "_missed_runs" not in only_holiday.config
+
+
+def test_an_old_gap_note_is_dropped_at_a_later_run() -> None:
+    now = 1_800_000_000_000
+    job = _weekday_job(now)
+    job.config["_missed_runs"] = {"count": 3, "from": now - 9 * _DAY, "until": now - 6 * _DAY}
+    record_missed_runs(job, now)
+    assert "_missed_runs" in job.config  # still recent
+
+    job.next_run_at = now + 2 * _DAY
+    record_missed_runs(job, now + 2 * _DAY)
+    assert "_missed_runs" not in job.config
 
 
 def test_non_collection_jobs_are_not_reported(tmp_path, monkeypatch) -> None:

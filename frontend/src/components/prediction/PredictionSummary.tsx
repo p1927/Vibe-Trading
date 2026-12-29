@@ -3,6 +3,7 @@ import type { IndexPredictionArtifact } from "@/lib/api";
 import { tradeUiDeepLink } from "@/lib/trade-ui";
 import { readDirectionConfidence } from "@/lib/directionConfidence";
 import { ledgerAccuracy } from "@/lib/ledgerAccuracy";
+import { bottomUpHasInputs } from "@/lib/bottomUp";
 import { formatIst } from "@/lib/istTime";
 import { formatNumber, formatSignedPercent } from "@/lib/formatters";
 
@@ -87,7 +88,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
   // says its own span: it can differ from the matured count's (all time) beside it.
   const ledgerLine =
     sampleCount > 0
-      ? `Live ledger · ${sampleCount} matured forecasts · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan})` : ""}`
+      ? `Live ledger · ${sampleCount} matured forecasts · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan}${ledger.hitCalls != null ? `, on ${ledger.hitCalls} directional calls` : ""})` : ""}`
       : null;
   const walkForwardLine =
     walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS · ${evalCount} eval rows` : null;
@@ -121,6 +122,10 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
     momentumCov.total > 0 &&
     momentumCov.coverage_pct != null && // an unreported coverage is unknown, not 0%
     momentumCov.coverage_pct < 50;
+
+  const signals = artifact.constituent_signals;
+  const hasBottomUp = bottomUpHasInputs(signals);
+  const withSentiment = signals?.length ? signals.filter((s) => s.sentiment_score != null).length : null;
 
   const constituentsAgeDays = artifact.constituents_as_of
     ? (Date.now() - new Date(artifact.constituents_as_of).getTime()) / (24 * 60 * 60 * 1000)
@@ -233,7 +238,11 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       {lowMomentum ? (
         <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300">
           Bottom-up momentum missing for {(momentumCov?.total ?? 0) - (momentumCov?.with_momentum ?? 0)}/{momentumCov?.total ?? 0}{" "}
-          constituents — forecast leans on sentiment only. Run full analysis to refresh price momentum.
+          constituents
+          {withSentiment === 0
+            ? " and none has sentiment: the bottom-up block has no inputs."
+            : ` — forecast leans on sentiment only${withSentiment != null ? ` (${withSentiment} of ${signals!.length} have it)` : ""}.`}{" "}
+          Run full analysis to refresh price momentum.
         </div>
       ) : null}
       {pred.sign_conflict ? (
@@ -328,7 +337,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
         value={halfWidth != null && Number.isFinite(Number(halfWidth)) ? `±${Number(halfWidth).toFixed(2)}%` : "—"}
         sub={
           pred.bottom_up_return_pct != null || pred.macro_delta_pct != null
-            ? `Bottom-up ${formatSignedPercent(pred.bottom_up_return_pct)} · Macro ${formatSignedPercent(pred.macro_delta_pct)}`
+            ? `Bottom-up ${hasBottomUp ? formatSignedPercent(pred.bottom_up_return_pct) : "no inputs"} · Macro ${formatSignedPercent(pred.macro_delta_pct)}`
             : undefined
         }
       />
