@@ -205,6 +205,10 @@ test.describe('Knowledge Engine — interaction (live API)', () => {
       }
     })
 
+    const response1 = page.waitForResponse(
+      (r) => r.url().includes('/knowledge/wiki') && !r.url().includes('/strategies'),
+      { timeout: 15_000 },
+    )
     await page.goto('/knowledge')
 
     // Wait for the wiki tab's initial GET /knowledge/wiki to finish,
@@ -212,10 +216,7 @@ test.describe('Knowledge Engine — interaction (live API)', () => {
     await expect(
       page.getByPlaceholder(/Search the wiki \(concepts, terms, playbooks\)/i),
     ).toBeVisible({ timeout: 15_000 })
-    await page.waitForResponse(
-      (r) => r.url().includes('/knowledge/wiki') && !r.url().includes('/strategies'),
-      { timeout: 15_000 },
-    )
+    await response1
 
     // Click the Strategy Catalog tab.
     await page.getByRole('button', { name: /Strategy Catalog/ }).click()
@@ -272,16 +273,17 @@ test.describe('Knowledge Engine — interaction (live API)', () => {
     })
 
     await page.goto('/knowledge')
+    const response2 = page.waitForResponse(
+      (r) => r.url().includes('/knowledge/strategies'),
+      { timeout: 15_000 },
+    )
     await page.getByRole('button', { name: /Strategy Catalog/ }).click()
     await expect(
       page.getByPlaceholder(/Market view \(e.g. bullish\)/i),
     ).toBeVisible({ timeout: 15_000 })
 
     // Wait for the initial /knowledge/strategies (no params) to land.
-    await page.waitForResponse(
-      (r) => r.url().includes('/knowledge/strategies'),
-      { timeout: 15_000 },
-    )
+    await response2
 
     // Type into the Market view filter — the debounced reload fires
     // GET /knowledge/strategies?market_view=bullish&...
@@ -358,14 +360,15 @@ test.describe('Knowledge Engine — wiki page expand (live API)', () => {
       }
     })
 
+    const response3 = page.waitForResponse(
+      (r) => r.url().includes('/knowledge/wiki') && !u_includesStrategies(r.url()),
+      { timeout: 15_000 },
+    )
     await page.goto('/knowledge')
     await expect(
       page.getByPlaceholder(/Search the wiki \(concepts, terms, playbooks\)/i),
     ).toBeVisible({ timeout: 15_000 })
-    await page.waitForResponse(
-      (r) => r.url().includes('/knowledge/wiki') && !u_includesStrategies(r.url()),
-      { timeout: 15_000 },
-    )
+    await response3
 
     // Click the first wiki entry to expand it.
     await page.getByText(wikiList.results[0].title).click()

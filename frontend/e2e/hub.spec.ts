@@ -122,6 +122,10 @@ test.describe('Hub — render baseline (live API)', () => {
       `live staging.by_ticker is empty (queued=${queueCount}); cannot exercise the per-ticker breakdown table`,
     )
 
+    const response1 = page.waitForResponse(
+      (r) => r.url().includes('/trade/hub/status') && r.request().method() === 'GET',
+      { timeout: 15_000 },
+    )
     await page.goto('/hub')
     await expect(
       page.getByText(/Live news union \(staging refs \+ distilled hub events\)/i),
@@ -135,10 +139,7 @@ test.describe('Hub — render baseline (live API)', () => {
     // cell as empty/undefined/NaN and trip this assertion. We
     // assert the live value rendered matches the page's own
     // /trade/hub/status response (the live source-of-truth).
-    await page.waitForResponse(
-      (r) => r.url().includes('/trade/hub/status') && r.request().method() === 'GET',
-      { timeout: 15_000 },
-    )
+    await response1
     // The page also surfaces a per-ticker "records" or count —
     // assert at least one of byTicker's tickers appears in the
     // page DOM after expanding the queue breakdown.
@@ -201,11 +202,12 @@ test.describe('Hub — interactions (live API)', () => {
       }
     })
 
-    await page.goto('/hub')
-    await page.waitForResponse(
+    const response2 = page.waitForResponse(
       (r) => r.url().includes('/trade/hub/status') && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.goto('/hub')
+    await response2
     const baseline = hubGetCount
 
     // Click Pipeline view.
@@ -237,11 +239,12 @@ test.describe('Hub — interactions (live API)', () => {
       }
     })
 
-    await page.goto('/hub')
-    await page.waitForResponse(
+    const response3 = page.waitForResponse(
       (r) => r.url().includes('/trade/hub/status') && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.goto('/hub')
+    await response3
     const before = hubGets.length
     expect(
       before,
@@ -249,11 +252,12 @@ test.describe('Hub — interactions (live API)', () => {
     ).toBeGreaterThanOrEqual(1)
 
     // Click the Refresh button.
-    await page.getByRole('button', { name: /^Refresh$/ }).click()
-    await page.waitForResponse(
+    const response4 = page.waitForResponse(
       (r) => r.url().includes('/trade/hub/status') && r.request().method() === 'GET',
       { timeout: 15_000 },
     )
+    await page.getByRole('button', { name: /^Refresh$/ }).click()
+    await response4
 
     expect(
       hubGets.length - before,
