@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AlertTriangle } from "lucide-react";
+import { toast } from "sonner";
 import { PredictionControls } from "@/components/prediction/PredictionControls";
 import { PredictionSummary } from "@/components/prediction/PredictionSummary";
 import { CauseAttributionPanel } from "@/components/prediction/CauseAttributionPanel";
@@ -382,7 +383,16 @@ export function Prediction() {
   }, [predictionMode, artifact?.as_of, horizonDays, urlNewsSessionId, setSearchParams, pipelineStale]);
 
   // Every loader below is keyed on the horizon: a slow answer for the previous horizon must not
-  // overwrite the current one (a 14d backtest shown under a 30d header).
+  // overwrite the current one (a 14d backtest shown under a 30d header), nor stay up while or if the new one fails.
+  useEffect(() => {
+    setDailyHistory([]);
+    setIntradayHistory([]);
+    setHistoryMeta(undefined);
+    setBacktest(null);
+    setMissAnalysis(null);
+    setCounterfactual(null);
+    setTrackScoreboard(null);
+  }, [horizonDays]);
   const beginHistory = useLatestRequest();
   const loadHistory = useCallback(async () => {
     const isCurrent = beginHistory();
@@ -615,7 +625,10 @@ export function Prediction() {
     const jobId = usePredictionRunStore.getState().runJobId;
     cancelPredictionRunClient("NIFTY");
     if (jobId) {
-      void api.cancelIndexPredictionRun(jobId);
+      void api.cancelIndexPredictionRun(jobId).catch((e) => {
+        // The screen already says cancelled; the server run may still be going.
+        toast.error(`Cancel did not reach the server: ${e instanceof Error ? e.message : "request failed"}`);
+      });
     }
   }, []);
 
