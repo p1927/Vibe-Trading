@@ -65,9 +65,12 @@ def _is_forex(code: str) -> bool:
     # chain (mt5 → akshare) actually engages for project-style codes.
     upper = code.upper().removesuffix(".FX").replace("/", "")
     try:
-        from akshare.forex.cons import symbol_market_map
-    except Exception:
-        return False
+        from akshare.fx.cons_forex import symbol_market_map
+    except ImportError:
+        try:
+            from akshare.forex.cons import symbol_market_map  # akshare before the forex -> fx rename
+        except ImportError:
+            return False
     return upper in symbol_market_map
 
 
@@ -220,14 +223,14 @@ class DataLoader:
         return df.loc[start_date:end_date]
 
     def _fetch_forex(self, ak, code: str, start_date: str, end_date: str) -> Optional[pd.DataFrame]:
-        """Fetch forex pair via forex_hist_em.
+        """Fetch forex pair via fx_hist_em (forex_hist_em before akshare renamed it).
 
         Columns returned are 日期 / 代码 / 名称 / 今开 / 最新价 / 最高 / 最低 / 振幅
         — note ``最新价`` (latest) plays the role of close. Volume isn't reported,
         so we synthesize a zero column to satisfy the OHLCV contract.
         """
         symbol = code.upper().removesuffix(".FX").replace("/", "")
-        df = ak.forex_hist_em(symbol=symbol)
+        df = (getattr(ak, "fx_hist_em", None) or ak.forex_hist_em)(symbol=symbol)
         if df is None or df.empty:
             return None
         df = df.rename(columns={
