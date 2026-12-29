@@ -25,7 +25,7 @@ def _run(session_config: dict, status: AttemptStatus) -> list:
                               attempt_id="a1", prompt="", summary="", guard_retry=False)
     service = SimpleNamespace(store=SimpleNamespace(thread_log=lambda _s: SimpleNamespace(turn_items=lambda _a: [])),
                               event_bus=None)
-    with patch(_ISSUE, side_effect=lambda agent, event, detail=None: raised.append((agent, event, detail))), patch.object(
+    with patch(_ISSUE, side_effect=lambda agent, event, detail=None, level="warn": raised.append((agent, event, detail, level))), patch.object(
         service_hooks, "clear_agent_streaming"
     ), patch.object(service_hooks, "drain_pending_post_execution", nothing), patch.object(
         service_hooks, "maybe_widget_guard"
@@ -35,9 +35,11 @@ def _run(session_config: dict, status: AttemptStatus) -> list:
 
 
 def test_a_failed_autonomous_turn_raises_an_agent_issue() -> None:
-    [(agent, event, detail)] = _run({"autonomous_agent_id": "aa_q"}, AttemptStatus.FAILED)
+    [(agent, event, detail, level)] = _run({"autonomous_agent_id": "aa_q"}, AttemptStatus.FAILED)
     assert (agent, event) == ("aa_q", "agent_turn_failed")
     assert "quota" in detail["error"] and detail["turn_kind"] == "research"
+    # only an error-level event opens an issue on the owner's list (D365), and its summary must name the cause
+    assert level == "error" and "aa_q" in detail["message"] and "quota" in detail["message"]
 
 
 @pytest.mark.parametrize("config, status", [({}, AttemptStatus.FAILED),
