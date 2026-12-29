@@ -476,7 +476,7 @@ export function NewsImpactPanel({
               className="rounded-xl border bg-card p-4 shadow-sm"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 basis-60 space-y-1">
                   <h4 className="text-[13px] font-semibold leading-snug">{item.title}</h4>
                   {item.raw_headline && item.raw_headline !== item.title ? (
                     <p className="text-[10px] text-muted-foreground line-through opacity-70">

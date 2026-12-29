@@ -647,7 +647,7 @@ export function Prediction() {
 
   return (
     <div className="mx-auto flex w-full max-w-[90rem] flex-col gap-4 p-4 pb-10 lg:flex-row lg:items-start lg:gap-5 md:p-6">
-      <div className="flex min-w-0 flex-1 flex-col gap-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
         <PredictionRunningStrip
           running={running && predictionMode !== EXTERNAL_PREDICTIONS_MODE}
           runJobId={runJobId}
@@ -655,12 +655,12 @@ export function Prediction() {
           predictionMode={predictionMode}
           onGoToAnalysis={() => setPredictionMode("analysis")}
         />
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-card/40 p-1">
+        <div className="flex flex-wrap items-center gap-1 whitespace-nowrap rounded-xl border border-border/60 bg-card/40 p-1">
           <button
             type="button"
             onClick={() => setPredictionMode("analysis")}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+              "rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors",
               predictionMode === "analysis"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -674,7 +674,7 @@ export function Prediction() {
             title={!hasArtifact ? "Run Analysis first to freeze a pipeline snapshot" : undefined}
             onClick={() => setPredictionMode(NEWS_SCENARIO_MODE)}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+              "rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
               predictionMode === NEWS_SCENARIO_MODE
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -686,7 +686,7 @@ export function Prediction() {
             type="button"
             onClick={() => setPredictionMode(SCOREBOARD_MODE)}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+              "rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors",
               predictionMode === SCOREBOARD_MODE
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -698,7 +698,7 @@ export function Prediction() {
             type="button"
             onClick={() => setPredictionMode(EXTERNAL_PREDICTIONS_MODE)}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+              "rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors",
               predictionMode === EXTERNAL_PREDICTIONS_MODE
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -710,7 +710,7 @@ export function Prediction() {
             type="button"
             onClick={() => setPredictionMode(FORECAST_ENGINE_MODE)}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+              "rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors",
               predictionMode === FORECAST_ENGINE_MODE
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",

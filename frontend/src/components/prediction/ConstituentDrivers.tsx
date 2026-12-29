@@ -43,7 +43,7 @@ export function ConstituentDrivers({ signals = [], limit = null }: Props) {
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border shadow-sm">
+    <div className="overflow-x-auto rounded-xl border shadow-sm">
       <div className="flex items-center justify-between border-b bg-muted/20 px-3 py-2">
         <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
           {rows.length >= 40

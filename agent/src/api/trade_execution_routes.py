@@ -88,7 +88,8 @@ def _paper_mode_env_enabled() -> bool:
     return paper_mode_value_enabled(get_env_config().trade.openalgo_paper_mode)
 
 
-def _openalgo_analyzer_status(host: str, api_key: str) -> bool:
+def _openalgo_analyzer_status(host: str, api_key: str) -> bool | None:
+    """True = analyze, False = live, None = OpenAlgo did not answer (falsy, so order paths treat it as live)."""
     try:
         from trade_integrations.openalgo.rest_client import get_rest_client
 
@@ -99,7 +100,7 @@ def _openalgo_analyzer_status(host: str, api_key: str) -> bool:
         )
     except RuntimeError as exc:
         logger.warning("OpenAlgo analyzer status failed: %s", exc)
-        return False
+        return None
     data = body.get("data") if isinstance(body.get("data"), dict) else body
     return bool(data.get("analyze_mode"))
 
@@ -123,11 +124,10 @@ def execution_mode(
 ) -> ExecutionModeResponse:
     """Return OpenAlgo paper/live mode (toggle lives in OpenAlgo UI only)."""
     paper_env = _paper_mode_env_enabled()
-    try:
-        host, api_key = _openalgo_config()
-        analyze = _openalgo_analyzer_status(host, api_key)
-    except HTTPException:
-        analyze = paper_env
+    host, api_key = _openalgo_config()
+    analyze = _openalgo_analyzer_status(host, api_key)
+    if analyze is None:
+        raise HTTPException(status_code=503, detail="OpenAlgo did not report its mode")
     return _resolve_execution_mode(analyze, paper_env)
 
 

@@ -14,6 +14,7 @@ import {
 import { PnlForecastBandChart } from "@/components/board/PnlForecastBandChart";
 import { IndexEventsForecastChart } from "@/components/charts/IndexEventsForecastChart";
 import { PriorDayPriceStrip } from "@/components/charts/PriorDayPriceStrip";
+import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { LedgerMissesSummary } from "@/components/prediction/LedgerMissesPanel";
 import { NewsImpactPanel } from "@/components/prediction/NewsImpactPanel";
 import { EventsCalendar } from "@/components/news/EventsCalendar";
@@ -654,6 +655,9 @@ export function CommandCenter() {
 
   return (
     <div className="mx-auto min-h-screen max-w-none space-y-2 bg-background p-3 text-foreground">
+      <div className="flex justify-end">
+        <ExecutionModeBadge />
+      </div>
       {errors.map((message) => (
         <div
           key={message}
