@@ -4957,6 +4957,8 @@ export interface EconomyFactorRow {
   year?: string | number;
   date?: string;
   value: number | string | null;
+  /** Set on a row that is not a realised value ("projected"/"partial"). */
+  period_status?: string;
   [key: string]: unknown;
 }
 

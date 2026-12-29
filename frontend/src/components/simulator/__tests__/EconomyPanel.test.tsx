@@ -60,6 +60,30 @@ describe("EconomyPanel", () => {
     expect(screen.getAllByText("Not sourced for this market").length).toBe(MARKETS.length - 2);
   });
 
+  it("headlines the newest realised value, and names a forecast when that is all there is", async () => {
+    apiMock.getMarketEconomyFactor.mockImplementation((country: string) => {
+      if (country === "IN") {
+        return Promise.resolve({
+          status: "ok",
+          data: [
+            { year: "2024", value: 6.8 },
+            { year: "2031", value: 6.1, period_status: "projected" },
+          ],
+        });
+      }
+      if (country === "US") {
+        return Promise.resolve({ status: "ok", data: [{ year: "2027", value: 2.2, period_status: "projected" }] });
+      }
+      return Promise.reject(new MockApiError("No catalog entry", 404));
+    });
+
+    render(<EconomyPanel />);
+
+    await waitFor(() => expect(screen.getByText("6.8")).toBeInTheDocument());
+    expect(screen.queryByText("6.1")).not.toBeInTheDocument();
+    expect(screen.getByText(/@ 2027 \(forecast\)/)).toBeInTheDocument();
+  });
+
   it("renders a not-sourced state gracefully instead of crashing", async () => {
     apiMock.getMarketEconomyFactor.mockRejectedValue(new MockApiError("No catalog entry", 404));
 
