@@ -803,9 +803,6 @@ class TradeConfig(_EnvBase):
     scheduled_research_watchdog_interval_ms: str = Field(
         alias="SCHEDULED_RESEARCH_WATCHDOG_INTERVAL_MS", default="60000",
     )
-    scheduled_research_failure_threshold: str = Field(
-        alias="SCHEDULED_RESEARCH_FAILURE_THRESHOLD", default="3",
-    )
 
     # --- scheduled_research/trade_data_jobs.py ------------------------------
     trade_data_enable_scheduler: str = Field(alias="TRADE_DATA_ENABLE_SCHEDULER", default="")
