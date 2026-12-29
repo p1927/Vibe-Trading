@@ -490,7 +490,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
         setExecuted(true); // it may be live: Execute stays off
         toast.error(unknown, { duration: Infinity, closeButton: true });
       } else {
-        // A refusal names what to do (D720): it stays until closed.
+        // A refusal names what to do (D721): it stays until closed.
         toast.error(err instanceof Error ? err.message : "Execution failed", { duration: Infinity, closeButton: true });
       }
     } finally {
