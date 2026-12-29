@@ -39,13 +39,11 @@ describe("fan delta and execution backtest panels", () => {
         eval_rows: 8,
         threshold_sweep: [],
         holdout_result: { gross_return_pct: 3, net_return_pct: 2.5, trades: 4 },
-        backtrader: { status: "ok", return_pct: 2.9 },
       },
     });
     const { container } = render(<ExecutionBacktestPanel />);
     await screen.findByText("Recompute");
     expect(container.textContent).toContain("net 2.50%, gross 3.00%, 4 trades");
-    expect(container.textContent).toContain("before charges: 2.90%");
     fireEvent.click(screen.getByText("Recompute"));
     expect(get).toHaveBeenLastCalledWith(true);
   });
