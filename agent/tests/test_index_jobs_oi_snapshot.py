@@ -7,6 +7,22 @@ import pytest
 from src.scheduled_research import index_jobs
 
 
+@pytest.fixture(autouse=True)
+def constituent_runs(monkeypatch):
+    """Stand-in for the per-constituent capture (broker I/O); records each call's top_n."""
+    runs: list[int] = []
+
+    def _fake(*, top_n):
+        runs.append(top_n)
+        return {"requested": top_n, "captured": [], "skipped": {}}
+
+    index_jobs._ensure_trade_integrations_on_path()
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.index_research.oi_snapshot_store.capture_constituent_pcr_snapshots", _fake
+    )
+    return runs
+
+
 @pytest.mark.unit
 def test_run_oi_snapshot_job_delegates_to_capture_and_append(monkeypatch):
     calls = {}
@@ -49,6 +65,19 @@ def test_run_oi_snapshot_job_defaults_config(monkeypatch):
 
     assert calls["underlying"] == "NIFTY"
     assert calls["exchange"] == "NSE_INDEX"
+
+
+@pytest.mark.unit
+def test_nifty_run_also_captures_constituent_pcr(monkeypatch, constituent_runs):
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.index_research.oi_snapshot_store.capture_and_append_oi_snapshot",
+        lambda **kwargs: {"status": "ok", "rows_added": 1},
+    )
+
+    assert index_jobs.run_oi_snapshot_job({"underlying": "NIFTY"})["constituent_pcr"]["requested"] == 15
+    index_jobs.run_oi_snapshot_job({"underlying": "BANKNIFTY"})
+    index_jobs.run_oi_snapshot_job({"constituent_top_n": 0})
+    assert constituent_runs == [15]
 
 
 @pytest.mark.unit
