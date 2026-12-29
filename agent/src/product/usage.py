@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from datetime import datetime, timezone
@@ -10,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from src.kernel import events as vocabulary
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import atomic_write_text, strict_dumps
 
 logger = logging.getLogger(__name__)
 
@@ -133,12 +132,7 @@ def _write_llm_usage(run_dir: Path, summary: dict[str, Any]) -> None:
     summary["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     try:
         path = run_dir / LLM_USAGE_ARTIFACT
-        tmp_path = path.with_suffix(path.suffix + ".tmp")
-        tmp_path.write_text(
-            strict_dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        tmp_path.replace(path)
+        atomic_write_text(path, strict_dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     except OSError as exc:
         logger.debug("LLM usage artifact write skipped: %s", exc)
 

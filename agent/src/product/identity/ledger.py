@@ -29,7 +29,7 @@ from src.product.identity.normalize import (
     _query_key,
     _scan_symbols,
 )
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import atomic_write_text, strict_dumps
 
 _RESOLVER_TOOL = "search_symbol"
 # search_india_symbol resolves NSE/BSE instruments and returns the same resolver envelope.
@@ -535,9 +535,8 @@ class IdentityLedger:
         """Atomically save identity state without an answer-validation ledger."""
         try:
             path = self.run_dir / "artifacts" / IDENTITY_ARTIFACT
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_suffix(".json.tmp")
-            temporary.write_text(
+            atomic_write_text(
+                path,
                 strict_dumps(
                     {
                         "schema_version": 1,
@@ -547,9 +546,7 @@ class IdentityLedger:
                     indent=2,
                 )
                 + "\n",
-                encoding="utf-8",
             )
-            temporary.replace(path)
         except OSError:
             # A failed diagnostic write must not interrupt research.
             return

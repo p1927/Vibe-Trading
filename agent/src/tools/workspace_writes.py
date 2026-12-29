@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -11,7 +10,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from src.tools.bash_tool import _workspace_files
-from src.core.atomic_write import strict_dumps
+from src.core.atomic_write import atomic_write_text, strict_dumps
 
 workspace_call_id: ContextVar[str] = ContextVar("workspace_call_id", default="")
 
@@ -150,12 +149,4 @@ class WorkspaceWrites:
                  for path in snapshot.keys() | self._writers.keys()}
         data = {"sealed": sealed, "calls": self._calls, "files": files, "legacy": self._legacy}
         self._receipt.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self._receipt.parent,
-                                         prefix=f".{self._receipt.name}.", delete=False) as output:
-            pending = Path(output.name)
-            try:
-                output.write(strict_dumps(data, ensure_ascii=False))
-                output.close()
-                pending.replace(self._receipt)
-            finally:
-                pending.unlink(missing_ok=True)
+        atomic_write_text(self._receipt, strict_dumps(data, ensure_ascii=False), mode=0o600)

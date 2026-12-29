@@ -10,7 +10,6 @@ import re
 import stat
 import threading
 import time
-import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
@@ -19,6 +18,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from src.core.atomic_write import _REPLACE_ATTEMPTS, _REPLACE_BACKOFF, atomic_write_text
 from src.config.accessor import get_env_config
 from src.run_store.models import RunStatus, SwarmEvent, SwarmRun, SwarmTask
 from src.tools.redaction import redact_internal_paths
@@ -70,10 +70,6 @@ def swarm_runs_root() -> Path:
 
     return get_swarm_runs_dir()
 
-
-_TRANSIENT_WINERRORS = (5, 32)  # ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION
-_REPLACE_ATTEMPTS = 6
-_REPLACE_BACKOFF = (0.025, 0.05, 0.1, 0.2, 0.4)  # seconds; len == attempts - 1
 
 # Marker a foreign process leaves in a run directory to ask the owning
 # process to stop the run. The active-run index (src/run_store/runtime.py) is
@@ -270,25 +266,6 @@ def _read_matching_report_node(payload: str, node_id: str, markdown: str) -> dic
     except (KeyError, TypeError, ValueError):
         pass
     return None
-
-
-def _is_transient_windows_error(exc: OSError) -> bool:
-    """True for the Windows access/sharing race on os.replace."""
-    return getattr(exc, "winerror", None) in _TRANSIENT_WINERRORS
-
-
-def _replace_with_retry(tmp: Path, target: Path) -> None:
-    """``os.replace`` retried on the Windows concurrent-access race."""
-    for attempt in range(_REPLACE_ATTEMPTS):
-        try:
-            os.replace(tmp, target)
-            return
-        except OSError as exc:
-            if not _is_transient_windows_error(exc):
-                raise
-            if attempt == _REPLACE_ATTEMPTS - 1:
-                raise
-            time.sleep(_REPLACE_BACKOFF[attempt])
 
 
 class SwarmStore:
@@ -1105,9 +1082,7 @@ class SwarmStore:
         return reaped
 
     def _atomic_write(self, path: Path, content: str) -> None:
-        """Atomically write a file: write to .tmp then rename."""
+        """Atomically write a file through the shared durable writer."""
         # Use unique temp files because concurrent store instances have separate locks.
-        tmp_path = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
         with self._write_lock:
-            tmp_path.write_text(content, encoding="utf-8")
-            _replace_with_retry(tmp_path, path)
+            atomic_write_text(path, content)

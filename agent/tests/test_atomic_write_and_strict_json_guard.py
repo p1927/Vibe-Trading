@@ -18,10 +18,23 @@ _SKIP = ("/tests/", "/node_modules", "/.venv", "/frontend/", "/skills/")
 #: file -> (count, reason)
 WRITER_ALLOWED = {
     "channels/qq.py": (1, "streams a size-capped download to a temp file chunk by chunk, then renames: not an in-memory write"),
-    "memory/compression.py": (2, "shutil.copy2 archive copy (keeps mtime / mode of the original), not a text write"),
     "memory/versioning.py": (1, "the text of a .gitignore line ('*.tmp'), not a temp file"),
-    "scheduled_research/store.py": (1, "os.replace to quarantine a corrupt store aside (a rename, not a write)"),
     "live/runtime/jobstore.py": (1, "os.replace to quarantine a corrupt store aside (a rename, not a write)"),
+    "channels/dingtalk.py": (1, "NamedTemporaryFile only reserves a unique name for a downloaded attachment: nothing is replaced"),
+    "channels/weixin.py": (1, "NamedTemporaryFile only reserves a unique name for a downloaded attachment: nothing is replaced"),
+    "core/runner.py": (1, "the name of the sandbox's private '.tmp' directory, not a temp file"),
+    "data_gateway/bar_artifact.py": (1, "streams CSV rows to a temp file and publishes it with os.link (never overwrites)"),
+    "data_gateway/cache.py": (1, "the glob that prunes temp files left by a kill"),
+    "data_gateway/history_store.py": (3, "streams a size-limited gzip chunk to a temp file, hashes it, then renames inside the DB transaction"),
+    "desk/definitions.py": (2, "dir_fd + O_NOFOLLOW write inside an already-opened directory, which the shared writer cannot do"),
+    "desk/ledger.py": (2, "unique temp + fsync + replace; the upstream crash test injects at json.dump inside this writer"),
+    "desk/script_execution.py": (1, "the name of the sandbox's private '.tmp' directory, not a temp file"),
+    "providers/claude_cli.py": (1, "a throwaway prompt file handed to a child process: nothing is replaced"),
+    "research_lab/service.py": (1, "os.replace renames the job's lock marker to 'interrupted' (a rename, not a write)"),
+    "session/migration.py": (1, "os.replace publishes a transcript staged line by line, not an in-memory write"),
+    "tools/pdf_report.py": (2, "ReportLab writes to a path itself: it renders to a temp PDF that is then renamed"),
+    "tools/sandbox.py": (3, "throwaway sandbox spec / profile files handed to a child process: nothing is replaced"),
+    "trading/verification.py": (1, "skips temp files while listing the OAuth cache"),
 }
 SINK_ALLOWED = {
     "desk/ledger.py": (1, "json.dump(allow_nan=False) already refuses a NaN; the upstream crash test injects at json.dump"),
