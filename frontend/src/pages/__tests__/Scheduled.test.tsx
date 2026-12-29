@@ -429,7 +429,7 @@ describe("Scheduled page", () => {
     render(<Scheduled />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole("button", { name: /Delete scheduled run/ }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirm delete" }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm deleting/ }));
     expect(await screen.findByText("delete refused")).toBeInTheDocument();
 
     const polls = mocked.listScheduledRuns.mock.calls.length;

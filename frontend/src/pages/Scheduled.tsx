@@ -110,6 +110,7 @@ export function Scheduled() {
   }, [job, created, found]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ScheduledRun | null>(null);
   const [editing, setEditing] = useState<ScheduledRun | null>(null);
   const editingId = editing?.id;
@@ -902,6 +903,11 @@ export function Scheduled() {
           {listError && (
             <p role="alert" className="border-b px-4 py-2 text-xs text-danger">
               {listError}
+            </p>
+          )}
+          {actionError && (
+            <p role="alert" className="border-b px-4 py-2 text-xs text-danger">
+              {actionError}
             </p>
           )}
           <ul className="divide-y">
