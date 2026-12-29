@@ -1,4 +1,5 @@
 import type { NiftyPositioningResponse } from "@/lib/niftyPositioning";
+import type { NiftyIntradayResponse } from "@/lib/niftyIntraday";
 import { authHeaders, withAuthTicket } from "@/lib/apiAuth";
 import { apiLabel, resolveApiBase } from "@/lib/apiBase";
 import i18n from "@/i18n";
@@ -1855,6 +1856,10 @@ export const api = {
         day: params.day,
         sessions: params.sessions,
       })}`,
+    ),
+  getHubNiftyPositioningIntraday: (params: { day?: string } = {}) =>
+    request<NiftyIntradayResponse>(
+      `/trade/hub/market-data/nifty-positioning/intraday${api._hubStockHistoryQS({ day: params.day })}`,
     ),
   getHubMarketDataOptionExpiries: (params: { symbol?: string; exchange?: string; replay?: boolean }) =>
     request<HubMarketDataOptionExpiriesResponse>(

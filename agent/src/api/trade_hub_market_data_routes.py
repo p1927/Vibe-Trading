@@ -392,6 +392,22 @@ def hub_nifty_positioning(
     return HubNiftyPositioningResponse(status="ok", data=payload.get("data"))
 
 
+@trade_router.get("/hub/market-data/nifty-positioning/intraday", response_model=HubNiftyPositioningResponse)
+def hub_nifty_positioning_intraday(
+    day: str | None = None,
+    _auth: None = Depends(require_local_or_auth),
+) -> HubNiftyPositioningResponse:
+    """One session's recorded NIFTY chain as levels over time; polled while the market is open."""
+    from trade_integrations.stock_simulator.client import StockSimulatorClient, StockSimulatorClientError
+
+    try:
+        payload = StockSimulatorClient().get_nifty_positioning_intraday(day=day)
+    except StockSimulatorClientError as exc:
+        logger.warning("nifty intraday positioning unavailable: %s", exc)
+        return HubNiftyPositioningResponse(status="error", error=redacted_error_detail(exc))
+    return HubNiftyPositioningResponse(status="ok", data=payload.get("data"))
+
+
 @trade_router.get("/hub/market-data/option-expiries", response_model=HubMarketDataOptionExpiriesResponse)
 def hub_market_data_option_expiries(
     symbol: str = "NIFTY",
