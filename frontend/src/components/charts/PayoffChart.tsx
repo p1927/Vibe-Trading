@@ -417,7 +417,7 @@ export function PayoffChart({
                 />
                 <span className="w-16 shrink-0 text-right font-semibold tabular-nums">{strike}</span>
                 <span className="hidden w-24 shrink-0 truncate text-[10px] text-muted-foreground sm:inline">
-                  ₹{leg.price.toFixed(1)}
+                  {leg.price > 0 ? `₹${leg.price.toFixed(1)}` : "₹—"}
                 </span>
               </label>
             );
