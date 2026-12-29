@@ -329,7 +329,7 @@ def execute_basket(
             record_manual_execution,
             sent_plan,
         )
-        from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval, reply_placed_nothing
+        from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, reply_placed_nothing
 
         try:
             from trade_integrations.openalgo.rest_client import get_rest_client
@@ -351,6 +351,21 @@ def execute_basket(
                 margin_inr=margin_inr,
             )
             return ExecuteBasketResponse(status="queued", message=str(exc), execution_mode=execution_mode)
+        except AmbiguousOrderOutcome as exc:
+            # The order may be live: unless the order book proves nothing was placed, book it so the limits count
+            # it (an entry with no position on the book is closed by the next reconcile).
+            if (getattr(exc, "reconcile", None) or {}).get("verdict") != "not_found":
+                try:
+                    record_manual_execution(
+                        widget, [], execution_mode=execution_mode, principal_id=manual_principal_id,
+                        orders=orders, margin_inr=margin_inr,
+                    )
+                except Exception:
+                    logger.error("possibly placed basket of widget %s not booked", body.widget_id, exc_info=True)
+            raise HTTPException(
+                status_code=502,
+                detail=f"Order outcome unknown, check the order book: {redacted_error_detail(exc)}",
+            ) from exc
         except RuntimeError as exc:
             logger.warning("OpenAlgo basket order failed: %s", exc)
             raise HTTPException(status_code=502, detail=f"OpenAlgo request failed: {redacted_error_detail(exc)}") from exc

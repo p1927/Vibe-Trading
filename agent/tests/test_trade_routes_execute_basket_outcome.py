@@ -224,3 +224,21 @@ def test_a_failing_shadow_alignment_never_undoes_the_placed_order():
 
     assert response.status == "success"
     mock_append.assert_called_once()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("verdict, booked", [("unresolved", 1), ("partial", 1), ("not_found", 0)])
+def test_a_lost_reply_is_booked_unless_the_order_book_proves_nothing_was_placed(verdict, booked):
+    """A basket that may be live and is not booked is one the budget and position limits never count."""
+    from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome
+
+    def _lost(endpoint, payload, timeout=45):
+        exc = AmbiguousOrderOutcome("read timed out")
+        exc.reconcile = {"verdict": verdict}
+        raise exc
+
+    with patch("trade_integrations.monitor.manual_basket.record_manual_execution", return_value="ex_1") as record:
+        with pytest.raises(HTTPException) as failed:
+            _run_execute_basket(_widget(), post=_lost)
+
+    assert failed.value.status_code == 502 and record.call_count == booked
