@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api, type IndexReportResponse, type FanDeltaReport } from "@/lib/api";
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(2)}%`);
+// The band is in index points (`range_low`/`range_high` are levels), unlike the expected move.
+const pts = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(0)} pts`);
 
 /** The newest forecast fan's horizon-to-horizon deltas and, once points mature, its error per granularity bucket. */
 export function FanDeltaPanel() {
@@ -41,7 +43,7 @@ export function FanDeltaPanel() {
             <tr key={`${d.horizon_from}-${d.horizon_to}`}>
               <td>{d.horizon_from}d to {d.horizon_to}d</td>
               <td>{pct(d.expected_return_pct_from)} to {pct(d.expected_return_pct_to)}</td>
-              <td>{pct(d.band_half_width_delta)}</td>
+              <td>{pts(d.band_half_width_delta)}</td>
               <td>{d.direction_flip ? "flips" : "same"}</td>
             </tr>
           ))}
