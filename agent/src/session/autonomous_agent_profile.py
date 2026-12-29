@@ -47,7 +47,7 @@ _RAW_ORDER_FALLBACK = re.compile(
     r"(place|modify|cancel)_\w*order|close_all_positions|analyzer_toggle|etoro_(close|cancel|edit|copy)"
 )
 # Same fallback for the live-web tools: without the resolver the simulation stamp is unread, so strip them.
-_LIVE_WEB_FALLBACK = re.compile(r"web_search|read_url|run_swarm|run_browser_task|run_nse_browser_mission")
+_LIVE_WEB_FALLBACK = re.compile(r"web_search|read_url|run_desk|run_browser_task|run_nse_browser_mission")
 
 TURN_KINDS = ("bootstrap", "research", "strategy_revision", "post_execution", "watch_report")
 

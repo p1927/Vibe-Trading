@@ -108,10 +108,10 @@ def test_scheduler_turn_system_prompt_is_the_agent_prompt(monkeypatch) -> None:
 
 @pytest.mark.parametrize("simulated", [True, False])
 def test_simulation_agent_chat_turn_has_no_live_web_tool(monkeypatch, simulated) -> None:
-    """A simulation agent decides on replay data; the live web (or a swarm worker that browses it) is after its time."""
+    """A simulation agent decides on replay data; the live web (or a desk worker that browses it) is after its time."""
     store = pytest.importorskip("trade_integrations.autonomous_agents.store")
     monkeypatch.setattr(store, "get_agent", lambda _id: {"id": _id, "simulation_agent": simulated})
-    web = ["web_search", "read_url", "run_swarm", "mcp_openalgo_run_browser_task",
+    web = ["web_search", "read_url", "run_desk", "mcp_openalgo_run_browser_task",
            "mcp_openalgo_run_nse_browser_mission"]
     kept = ["load_skill", "mcp_openalgo_get_nse_browser_data", "mcp_openalgo_get_hub_news"]
     chat = profile.filter_registry_for_autonomous_agent(_registry(*web, *kept), _AGENT)
