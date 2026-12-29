@@ -115,6 +115,30 @@ test.describe('Predictions panel — analysis mode', () => {
     await expectCleanMount(page)
   })
 
+  test('headline cards hold their text at 1280px with the activity panel open', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await open(page, '/prediction')
+    await expect(page.getByText('Model direction score')).toBeVisible({ timeout: 15_000 })
+    const panel = page.getByRole('complementary', { name: 'Pipeline activity' })
+    if (!(await panel.isVisible())) await page.getByRole('button', { name: 'Activity' }).click()
+    await expect(panel).toBeVisible()
+    const spilled = await page.getByText('Model direction score').evaluate((label) =>
+      Array.from(label.parentElement!.parentElement!.children).flatMap((card) => {
+        const right = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight)
+        return Array.from(card.querySelectorAll('p'))
+          .filter((p) => {
+            const text = document.createRange()
+            text.selectNodeContents(p)
+            return text.getBoundingClientRect().right > right + 1
+          })
+          .map((p) => p.textContent)
+      }),
+    )
+    expect(spilled, 'text running past its card').toEqual([])
+    await page.getByText('Model direction score').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: '.e2e-cache/summary-cards-1280.png' })
+  })
+
   test('a null artifact (no run yet) renders the idle page without crash', async ({ page }) => {
     await open(page, '/prediction', { '/trade/index-prediction': { status: 'ok', ticker: 'NIFTY', artifact: null } })
     await expect(page.getByRole('button', { name: 'Run analysis' })).toBeVisible({ timeout: 15_000 })

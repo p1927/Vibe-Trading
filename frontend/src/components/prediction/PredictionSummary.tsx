@@ -280,7 +280,8 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           walk-forward OOS hit rate ({hitRate != null ? `${Math.round(Number(hitRate) * 100)}%` : "—"}).
         </div>
       ) : null}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+      {/* Columns follow this column's width, not the viewport: the activity panel narrows it. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(11rem,100%),1fr))] gap-3">
         <StatCard
         label={`${targetDays}d target (Nifty)`}
         value={formatNumber(targetLevel, { maximumFractionDigits: 0 })}
