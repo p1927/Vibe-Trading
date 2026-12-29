@@ -140,12 +140,16 @@ def test_basket_queued_for_approval_is_not_booked_as_placed():
     """Semi-auto OpenAlgo only queues the basket: no execution record, no ENTER outcome."""
     from trade_integrations.openalgo.order_dedupe import OrderQueuedForApproval
 
+    sent = []
+
     def _queued(endpoint, payload, timeout=45):
+        sent.append(payload)
         raise OrderQueuedForApproval("Order queued for approval", pending_order_id=7)
 
     response, mock_append, mock_reconcile = _run_execute_basket(_widget(), post=_queued)
 
     assert response.status == "queued"
+    assert sent[0]["expires_at"]  # semi-auto withdraws an entry nobody approved in time
     assert response.results == []
     mock_append.assert_not_called()
     mock_reconcile.assert_not_called()
