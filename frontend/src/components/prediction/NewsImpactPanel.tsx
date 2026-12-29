@@ -641,7 +641,7 @@ export function NewsImpactPanel({
                   <div className="rounded-lg bg-muted/40 px-3 py-2">
                     <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Actual (at maturity)</p>
                     <p className="text-[14px] font-semibold tabular-nums text-muted-foreground">
-                      {actual ? formatPts(actual.nifty_points) : "Pending"}
+                      {actual?.nifty_points != null ? formatPts(actual.nifty_points) : "Pending"}
                     </p>
                   </div>
                 </div>

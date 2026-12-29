@@ -354,6 +354,10 @@ def execute_basket(
         margin_inr = sized.get("margin_inr")
 
         payload = {"apikey": api_key, "strategy": body.strategy, "orders": orders}
+        if all(order.get("reduce_only") is True for order in orders):
+            # Let past the limits as a close (D717): OpenAlgo must prove it still closes, or a repeat sent before the
+            # position book moved would open the other side.
+            payload["require_reduce_only"] = True
         if execution_mode == "paper":
             payload["require_analyze"] = True  # closes the window between the check above and the send
         from trade_integrations.monitor.manual_basket import (
