@@ -138,3 +138,14 @@ def test_list_active_recordings() -> None:
 
     assert res.status_code == 200
     assert res.json()["jobs"][0]["job_id"] == "abc123"
+
+
+def test_recording_request_refuses_an_undeclared_name_and_defaults_from_the_registry() -> None:
+    from fastapi import HTTPException
+
+    from src.api.trade_routes import StartRecordingRequest, _normalize_recording_request
+
+    assert _normalize_recording_request(StartRecordingRequest()) == (["NIFTY", "BANKNIFTY", "SENSEX"], [])
+    with pytest.raises(HTTPException) as refused:
+        _normalize_recording_request(StartRecordingRequest(underlyings=["FINNIFTY"]))
+    assert refused.value.status_code == 400 and "FINNIFTY" in refused.value.detail

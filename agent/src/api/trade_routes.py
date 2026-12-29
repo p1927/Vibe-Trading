@@ -269,7 +269,7 @@ class IndexPredictionRunJobResponse(BaseModel):
 
 
 class StartRecordingRequest(BaseModel):
-    underlyings: List[str] = Field(default_factory=lambda: ["NIFTY", "BANKNIFTY", "SENSEX"])
+    underlyings: List[str] = Field(default_factory=list)  # empty: the registry's recorded indices
     equities: List[str] = Field(default_factory=list)
     # Opt-in convenience: merges the live NIFTY50 constituent list (via
     # constituents.load_nifty50_constituents()) into `equities` at job
@@ -297,7 +297,7 @@ class AutoRecordRequest(BaseModel):
     daily template when ``enabled=True`` and ignored when ``enabled=False``."""
 
     enabled: bool
-    underlyings: List[str] = Field(default_factory=lambda: ["NIFTY", "BANKNIFTY", "SENSEX"])
+    underlyings: List[str] = Field(default_factory=list)  # empty: the registry's recorded indices
     equities: List[str] = Field(default_factory=list)
     include_nifty50_constituents: bool = False
     poll_interval_s: int = 10                       # legacy; used only when category_intervals is None

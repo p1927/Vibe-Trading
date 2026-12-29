@@ -145,14 +145,22 @@ def _normalize_recording_request(
 ) -> tuple[list[str], list[str]]:
     """Validate + normalise underlyings/equities shared by start + auto-record."""
     _validate_recording_payload(body)
-    underlyings = [u.strip().upper() for u in body.underlyings if u.strip()] or [
-        "NIFTY",
-        "BANKNIFTY",
-        "SENSEX",
-    ]
+    from trade_integrations.stock_simulator.recorder.registry_poll_lists import (
+        session_streams,
+        undeclared_recording_names,
+    )
+
+    requested = [u.strip().upper() for u in body.underlyings if u.strip()]
+    underlyings = requested or list(session_streams().default_underlyings)
     equities = [e.strip().upper() for e in body.equities if e.strip()]
     for symbol in (*underlyings, *equities):
         safe_path_component(symbol, "symbol")
+    unknown = undeclared_recording_names(underlyings, equities)
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"not declared in the factor registry, so it cannot be recorded: {', '.join(unknown)}",
+        )
     if body.include_nifty50_constituents:
         from trade_integrations.dataflows.index_research.constituents import (
             load_nifty50_constituents,
