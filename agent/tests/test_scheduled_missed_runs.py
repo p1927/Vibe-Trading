@@ -12,7 +12,7 @@ from src.scheduled_research.store import ScheduledResearchJobStore
 _DAY = 24 * 60 * 60 * 1000
 
 
-def _run(tmp_path, monkeypatch, *, job_type: str, overdue_ms: int):
+def _run(tmp_path, monkeypatch, *, job_type: str, overdue_ms: int, ran_before: bool = True):
     monkeypatch.setenv("STACK_PROFILE", "release")
     events: list[dict] = []
     monkeypatch.setattr(
@@ -25,6 +25,7 @@ def _run(tmp_path, monkeypatch, *, job_type: str, overdue_ms: int):
         ScheduledResearchJob(
             id="snap", prompt="snapshot", schedule=str(_DAY), next_run_at=now - overdue_ms,
             status=JobStatus.PENDING, created_at=0, config={"job_type": job_type},
+            last_run_at=now - overdue_ms - _DAY if ran_before else None,
         )
     )
 
@@ -47,6 +48,14 @@ def test_missed_days_are_recorded_and_raised(tmp_path, monkeypatch) -> None:
 def test_a_late_run_with_no_later_slot_gone_is_not_a_gap(tmp_path, monkeypatch) -> None:
     job, issues, _ = _run(tmp_path, monkeypatch, job_type="oi_snapshot", overdue_ms=_DAY // 2)
 
+    assert "_missed_runs" not in job.config and not issues
+
+
+def test_a_job_that_never_ran_has_no_missed_runs(tmp_path, monkeypatch) -> None:
+    """Fresh install: the executor stays paused after boot until a human resumes it; nothing was "missed" yet."""
+    job, issues, _ = _run(tmp_path, monkeypatch, job_type="oi_snapshot", overdue_ms=3 * _DAY, ran_before=False)
+
+    assert job.status == JobStatus.COMPLETED
     assert "_missed_runs" not in job.config and not issues
 
 
