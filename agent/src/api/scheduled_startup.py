@@ -24,7 +24,7 @@ def register_persisted_autonomous_agent_jobs() -> None:
     """Re-register scheduler jobs for autonomous agents after API restart.
 
     `register_agent_jobs` decides what each gets: every job for a running agent; for a paused or stopped one only the
-    watch tick, and only while it holds a position (Trade D598). The full set of a restart-paused agent comes back on
+    watch tick, and only while it holds a position (Trade D599). The full set of a restart-paused agent comes back on
     resume. Infra-paused agents keep their persisted heal job.
     """
     try:
