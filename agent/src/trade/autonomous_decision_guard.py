@@ -78,6 +78,7 @@ async def maybe_retry_autonomous_decision(
                 turn_kind=turn_kind or "scheduler",
             ),
             turn_kind=turn_kind,  # the retry keeps the original turn's tool list (D220)
+            guard_retry=True,
         )
         logger.info("Autonomous decision guard enqueued retry for agent %s session=%s", agent_id, session_id)
         return True
