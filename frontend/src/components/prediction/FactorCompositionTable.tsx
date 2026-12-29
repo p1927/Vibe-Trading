@@ -117,7 +117,7 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
       <p className="text-[11px] text-muted-foreground">
         {modelCount} factors feed the live Ridge model · {contributors.length} with macro attribution today
       </p>
-      <div className="overflow-hidden rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-left text-[12px]">
           <thead>
             <tr className="border-b bg-muted/30 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">

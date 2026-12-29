@@ -1,4 +1,5 @@
 import { Loader2, PanelRight, Play } from "lucide-react";
+import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { cn } from "@/lib/utils";
 import { tradeUiDeepLink } from "@/lib/trade-ui";
 import { formatIst } from "@/lib/istTime";
@@ -64,10 +65,11 @@ export function PredictionControls({
   })();
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border bg-card p-4 shadow-sm">
+      <div className="min-w-0 shrink-0">
         <div className="flex flex-wrap items-baseline gap-2">
-          <h1 className="text-lg font-semibold tracking-tight">NIFTY 50 Prediction</h1>
+          <h1 className="whitespace-nowrap text-xl font-semibold tracking-tight">NIFTY 50 Prediction</h1>
+          <ExecutionModeBadge />
           {spot != null && Number.isFinite(spot) ? (
             <span className="text-sm font-medium tabular-nums">{spot.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
           ) : null}

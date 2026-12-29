@@ -13,13 +13,14 @@ describe("fan delta and execution backtest panels", () => {
         matured_count: 1,
         pending_count: 5,
         consecutive_deltas: [
-          { horizon_from: 1, horizon_to: 3, expected_return_pct_from: 0.2, expected_return_pct_to: -0.4, band_half_width_delta: 0.3, direction_flip: true },
+          { horizon_from: 1, horizon_to: 3, expected_return_pct_from: 0.2, expected_return_pct_to: -0.4, band_half_width_delta: 180.4, direction_flip: true },
         ],
         correction_factor: { daily: { sample_count: 1, mae_pct: 0.75, bias_pct: -0.1 } },
       },
     });
     const { container } = render(<FanDeltaPanel />);
     await screen.findByText("flips");
+    expect(container.textContent).toContain("180 pts"); // index points, not a percent
     expect(container.textContent).toContain("daily: 1 matured, mean error 0.75%");
   });
 
