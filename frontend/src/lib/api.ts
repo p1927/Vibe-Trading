@@ -8078,7 +8078,6 @@ export interface ExecutionBacktestReport {
   best_threshold?: number;
   threshold_sweep?: unknown[];
   holdout_result?: { gross_return_pct: number; net_return_pct: number; trades: number } | null;
-  backtrader?: { status: string; return_pct?: number };
 }
 
 export interface IndexCounterfactualResponse {
