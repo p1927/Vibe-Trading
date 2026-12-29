@@ -335,7 +335,7 @@ def _lot_size_for(underlying: str, expiry: str | None = None, as_of: datetime | 
     if any(r.underlying == underlying.upper() for r in LOT_TABLE):
         return lot_size(underlying, as_of.date() if as_of else None, expiry=expiry[:10] if expiry else None)
     try:
-        return _stock_option_lotsize(underlying)
+        return _stock_option_lotsize(underlying, datetime.fromisoformat(expiry[:10]).date() if expiry else None)
     except StockLotSizeUnavailable as exc:
         logger.warning("lot size unknown for %s: %s", underlying, exc)
         return None

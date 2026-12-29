@@ -69,12 +69,12 @@ def test_lot_size_unknown_stock_is_none_not_one(monkeypatch) -> None:
     envelope = json.loads(t._success("NIFTY", "stock_simulator", {"expiry_date": "2020-01-30", "chain": []}, underlying="NIFTY"))
     assert envelope["ok"] is False and "lot size" in envelope["error"]
 
-    def boom(sym):
+    def boom(sym, expiry=None):
         raise mc.StockLotSizeUnavailable("none")
 
     monkeypatch.setattr(mc, "_stock_option_lotsize", boom)
     assert t._lot_size_for("RELIANCE") is None
-    monkeypatch.setattr(mc, "_stock_option_lotsize", lambda s: 250)
+    monkeypatch.setattr(mc, "_stock_option_lotsize", lambda s, expiry=None: 250)
     assert t._lot_size_for("RELIANCE") == 250
 
 
