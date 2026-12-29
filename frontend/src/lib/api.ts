@@ -5232,6 +5232,8 @@ export interface PlanPrediction {
   range?: { low?: number; high?: number; confidence?: number; half_width_pct?: number; band_source?: "walk_forward_oos" | "prior" | string } | null;
   /** Model features the live snapshot lacked, read at their training mean (D410); absent on an older artifact. */
   model_missing_features?: string[];
+  /** Live inputs more than 8 training standard deviations off (a wrong unit or a broken feed), largest first. */
+  model_out_of_distribution?: Array<{ feature: string; z: number }>;
   /** `direction` is "debate" only when the debate stated a return or a confidence (it moved the headline), else "quant". */
   provenance?: { direction?: "debate" | "quant" | string; debate_as_of?: string | null } & Record<string, unknown>;
   /** The agent debate's own parsed figures: null = the debate did not state one (the merge then uses the quant value). */

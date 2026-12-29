@@ -84,6 +84,8 @@ describe("variants the first fix did not think of", () => {
 
 describe("PredictionSummary model inputs and debate", () => {
   it("lists the inputs the snapshot lacked (D410)", () => {
+    const off = text(withPred({ model_out_of_distribution: [{ feature: "nifty_supertrend", z: -785 }] }));
+    expect(off).toContain("nifty_supertrend (-785 standard deviations)");
     const t = text(withPred({ model_missing_features: ["nifty_dividend_yield", "hyg"] }));
     expect(t).toContain("2 model inputs were missing");
     expect(t).toContain("nifty_dividend_yield, hyg");

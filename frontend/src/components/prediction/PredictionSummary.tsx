@@ -223,6 +223,13 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           {pred.model_missing_features.join(", ")}.
         </div>
       ) : null}
+      {pred.model_out_of_distribution?.length ? (
+        <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300" data-testid="out-of-range-features">
+          {pred.model_out_of_distribution.length} model input{pred.model_out_of_distribution.length === 1 ? " is" : "s are"} far outside
+          anything the model was trained on (a wrong unit or a broken feed): the macro figure is an extrapolation.{" "}
+          {pred.model_out_of_distribution.map((o) => `${o.feature} (${o.z} standard deviations)`).join(", ")}.
+        </div>
+      ) : null}
       {lowMomentum ? (
         <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300">
           Bottom-up momentum missing for {(momentumCov?.total ?? 0) - (momentumCov?.with_momentum ?? 0)}/{momentumCov?.total ?? 0}{" "}
