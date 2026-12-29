@@ -136,7 +136,7 @@ describe("SimulatorLiveIndexPanel", () => {
     });
     // Picks the latest of the two recorded days, not just the first one.
     expect(apiMock.getHubIndexHistoryBars).toHaveBeenCalledWith(
-      expect.objectContaining({ since_ist: "2026-08-25T09:15:00+05:30", until_ist: "2026-08-25T15:30:00+05:30" }),
+      expect.objectContaining({ since_ist: "2026-08-25T09:15:00+05:30", until_ist: "2026-08-25T15:31:00+05:30" }),
     );
     expect(screen.getByText(/LAST SESSION · 2026-08-25/i)).toBeInTheDocument();
   });

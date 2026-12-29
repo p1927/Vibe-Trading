@@ -440,7 +440,7 @@ function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys
             symbol: "NIFTY",
             exchange: "NSE_INDEX",
             since_ist: `${day}T09:15:00+05:30`,
-            until_ist: `${day}T15:30:00+05:30`,
+            until_ist: `${day}T15:31:00+05:30`, // past the 15:30 closing bar
           })
           .then((barsRes) => {
             if (cancelled || barsRes.status !== "ok" || !barsRes.bars.length) return;

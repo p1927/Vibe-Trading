@@ -221,7 +221,7 @@ export function SimulatorReplayDetailPanel({
         symbol: underlying,
         exchange: EXCHANGE_FOR[underlying],
         since_ist: `${day.date}T09:15:00`,
-        until_ist: `${day.date}T15:30:00`,
+        until_ist: `${day.date}T15:31:00`, // past the 15:30 closing bar
       })
       .then((res) => {
         if (cancelled) return;

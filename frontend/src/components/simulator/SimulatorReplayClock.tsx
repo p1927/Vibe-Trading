@@ -231,7 +231,7 @@ export function SimulatorReplayClock({
     (async () => {
       try {
         const since = `${replayDate}T09:15:00+05:30`;
-        const until = `${replayDate}T15:30:00+05:30`;
+        const until = `${replayDate}T15:31:00+05:30`; // past the 15:30 bar: a bar still forming at `until` is clipped to its open
         const res = await api.getHubIndexHistoryBars({
           symbol: "NIFTY",
           exchange: "NSE_INDEX",

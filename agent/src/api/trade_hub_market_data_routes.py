@@ -574,7 +574,7 @@ def hub_index_history_bars(
     symbol: str = "NIFTY",
     exchange: str = "NSE_INDEX",
     since_ist: str = "2015-01-09T09:15:00",
-    until_ist: str = "2026-12-31T15:30:00",
+    until_ist: str = "2100-01-01T15:31:00",
     _auth: None = Depends(require_local_or_auth),
 ) -> HubIndexHistoryBarsResponse:
     from datetime import datetime
