@@ -83,7 +83,7 @@ def get_index_prediction_miss_analysis(
                 lambda: run_and_save_miss_analysis(**miss_kwargs),
             )
         else:
-            report = load_miss_analysis_report(key)
+            report = load_miss_analysis_report(key, horizon_days)
             if report is None:
                 flight_key = f"miss-analysis:{key}:{days}:{horizon_days}:cold"
                 report = run_single_flight(
@@ -247,7 +247,7 @@ def get_index_prediction_counterfactual(
                 lambda: run_and_save_counterfactual(**cf_kwargs),
             )
         else:
-            report = load_counterfactual_report(key)
+            report = load_counterfactual_report(key, horizon_days)
             if report is None:
                 flight_key = f"counterfactual:{key}:{days}:{horizon_days}:cold"
                 report = run_single_flight(
