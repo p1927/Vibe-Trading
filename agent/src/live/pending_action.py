@@ -366,8 +366,11 @@ def _transition(
 
 
 def _write_action(path: Path, action: PendingAction) -> None:
+    record = action.model_dump(mode="json")
+    if record.get("account_digest") is None:
+        record.pop("account_digest", None)  # an older release rejects unknown keys on a schema 1 marker
     payload = json.dumps(
-        action.model_dump(mode="json"),
+        record,
         allow_nan=False,
         separators=(",", ":"),
         sort_keys=True,

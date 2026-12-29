@@ -215,6 +215,12 @@ class SessionSearchIndex:
                 conn.execute(
                     "INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')"
                 )
+            # An older release (after a rollback) inserts without search_content: fill those rows in.
+            elif conn.execute(
+                "UPDATE messages SET search_content = prepare_session_text(content) "
+                "WHERE search_content = '' AND content <> ''"
+            ).rowcount:
+                conn.execute("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
 
     @_serialized_operation
     def index_session(
