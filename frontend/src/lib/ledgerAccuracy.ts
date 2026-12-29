@@ -7,13 +7,16 @@ export function ledgerAccuracy(a: {
   mae_14d_pct?: number | null;
   direction_hit_rate?: number | null;
   direction_hit_rate_14d?: number | null;
+  direction_sample_count?: number | null;
+  direction_sample_count_14d?: number | null;
   window_days?: number | null;
-}): { mae: number | null; maeSpan: string; hitRate: number | null; hitSpan: string } {
+}): { mae: number | null; maeSpan: string; hitRate: number | null; hitSpan: string; hitCalls: number | null } {
   const recent = `last ${a.window_days ?? 14} days`;
   return {
     mae: a.mae_14d_pct ?? a.mae_pct ?? null,
     maeSpan: a.mae_14d_pct != null ? recent : "all settled",
     hitRate: a.direction_hit_rate_14d ?? a.direction_hit_rate ?? null,
     hitSpan: a.direction_hit_rate_14d != null ? recent : "all settled",
+    hitCalls: (a.direction_hit_rate_14d != null ? a.direction_sample_count_14d : a.direction_sample_count) ?? null,
   };
 }

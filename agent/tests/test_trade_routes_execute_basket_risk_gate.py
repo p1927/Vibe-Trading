@@ -358,3 +358,21 @@ def test_the_principals_lock_is_held_while_the_order_is_sent_and_booked(env, mon
     env.posts = _Posts()
     assert _run(env, widget=_widget(), orders=[ORDER]).status == "success"
     assert free == [False]
+
+
+@pytest.mark.parametrize("closes", [True, False])
+def test_a_basket_let_through_as_a_close_is_sent_as_one_openalgo_must_prove(env, closes) -> None:
+    """It passed no limit because it only closes (D717), so a repeat sent before the position book moved must not
+    go out as a new short."""
+
+    def _permit(orders, **kwargs):
+        if closes:
+            for order in orders:
+                order["reduce_only"] = True
+        return "manual_operator"
+
+    with patch("trade_integrations.risk.manual_operator.assert_manual_order_permitted", side_effect=_permit):
+        _run(env, widget=_widget(), orders=[{**ORDER, "action": "SELL"}], confirmed="paper")
+
+    [(_endpoint, payload)] = env.posts
+    assert payload.get("require_reduce_only", False) is closes

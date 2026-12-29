@@ -4,18 +4,21 @@ import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import type { IndexFactorHistoryPoint } from "@/lib/api";
 import { pivotFactorHistoryWide } from "@/lib/factorHistoryUtils";
+import { LoadFailed } from "@/components/prediction/LoadFailed";
 
 interface Props {
   series: IndexFactorHistoryPoint[];
   forecastTarget?: number | null;
   height?: number;
+  /** The request behind this chart failed: say so, never "no data". */
+  error?: string | null;
 }
 
 function fmtLevel(v: number): string {
   return v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 }
 
-export function NiftyMarketContextChart({ series = [], forecastTarget, height = 220 }: Props) {
+export function NiftyMarketContextChart({ series = [], forecastTarget, height = 220, error }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const { dark } = useDarkMode();
 
@@ -97,6 +100,8 @@ export function NiftyMarketContextChart({ series = [], forecastTarget, height = 
       chart.dispose();
     };
   }, [closes, forecastTarget, dark]);
+
+  if (!closes.length && error) return <LoadFailed what="Market history" error={error} />;
 
   if (!closes.length) {
     return (

@@ -57,7 +57,8 @@ export function newsSymbol(language: string) {
 export async function readNews(symbol: string, signal: AbortSignal) {
   const path = "/api/market/news?symbol=" + encodeURIComponent(symbol);
   const data = await marketData<{ articles: Article[] }>(path, signal);
-  return data.articles.filter(a => a.title && /^https?:\/\//i.test(a.url));
+  // one story per link: the feed can repeat one, and every list here is keyed on the url
+  return [...new Map(data.articles.filter(a => a.title && /^https?:\/\//i.test(a.url)).map(a => [a.url, a])).values()];
 }
 
 export function useMarketRefresh(enabled: boolean, update: () => void) {

@@ -4,9 +4,11 @@ import { ledgerAccuracy } from "@/lib/ledgerAccuracy";
 interface Props {
   artifact: IndexPredictionArtifact;
   history: IndexPredictionHistoryRow[];
+  /** The history request failed: the ledger counts are unknown, not zero. */
+  historyError?: string | null;
 }
 
-export function PredictionLearningPanel({ artifact, history }: Props) {
+export function PredictionLearningPanel({ artifact, history, historyError }: Props) {
   const accuracy = (artifact.accuracy || {}) as IndexAccuracy;
   const eq = artifact.prediction?.equation;
   const newsCal = artifact.news_shock_calibration;
@@ -15,7 +17,7 @@ export function PredictionLearningPanel({ artifact, history }: Props) {
   const sampleCount = accuracy.sample_count ?? null;
   // Live settled headline forecasts, one per issue day and horizon (the forecast-replay table's rows), for the direction
   // rate and the MAE alike; never the walk-forward backtest.
-  const { hitRate, hitSpan, mae, maeSpan } = ledgerAccuracy(accuracy);
+  const { hitRate, hitSpan, hitCalls, mae, maeSpan } = ledgerAccuracy(accuracy);
 
   const totalForecasts = history.length;
   const matured = history.filter((r) => r.actual_return_pct != null).length;
@@ -34,7 +36,7 @@ export function PredictionLearningPanel({ artifact, history }: Props) {
           <span className="text-muted-foreground">Settled headline forecasts</span>
           <p className="text-lg font-semibold tabular-nums">{sampleCount ?? "—"}</p>
           <p className="text-[10px] text-muted-foreground">
-            {matured} of {totalForecasts} in ledger matured
+            {historyError && !totalForecasts ? `Ledger history failed to load: ${historyError}` : `${matured} of ${totalForecasts} in ledger matured`}
           </p>
         </div>
         <div className="text-[11px]">
@@ -42,6 +44,9 @@ export function PredictionLearningPanel({ artifact, history }: Props) {
           <p className="text-lg font-semibold tabular-nums">
             {hitRate != null ? `${Math.round(hitRate * 100)}%` : "—"}
           </p>
+          {hitRate != null && hitCalls != null ? (
+            <p className="text-[10px] text-muted-foreground">on {hitCalls} directional calls</p>
+          ) : null}
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Live MAE ({maeSpan})</span>

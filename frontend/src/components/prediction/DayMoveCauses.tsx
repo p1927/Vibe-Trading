@@ -107,7 +107,7 @@ export function DayMoveCauses({ attribution, causalHypotheses, compact }: Props)
           <ul className="mt-1 space-y-0.5 pl-2">
             {attribution.factor_drivers.map((d) => (
               <li key={d.factor}>
-                {d.label ?? d.factor}: {d.prev} → {d.current} ({formatSignedPercent(d.change_pct)} d/d)
+                {d.label ?? d.factor}: {d.prev} → {d.current} ({d.change_label ?? formatSignedPercent(d.change_pct)} d/d)
               </li>
             ))}
           </ul>

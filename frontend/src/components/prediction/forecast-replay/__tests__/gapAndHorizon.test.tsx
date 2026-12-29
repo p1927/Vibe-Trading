@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { gapPolygons, maturedUntil, shadedRecords } from "@/lib/forecastReplay/gap";
-import { bandCount, defaultHorizon, hasPointAt, horizonOptions, spotSuspectSummary } from "@/lib/forecastReplay/horizon";
+import { defaultHorizon, hasPointAt, horizonOptions, spotSuspectSummary } from "@/lib/forecastReplay/horizon";
 import { sourceStyle } from "@/lib/forecastReplay/sourceStyle";
 import type { ReplayPoint, ReplayRecord } from "@/lib/forecastReplay/types";
 import { SourceComparisonTable } from "../SourceComparisonTable";
@@ -104,18 +104,7 @@ describe("horizon options", () => {
   });
 });
 
-describe("bandCount / spotSuspectSummary", () => {
-  it("counts matured banded points at the horizon only", () => {
-    const r = [
-      record("h", [pt(14, "2026-10-20", 1, { matured: true, in_band: true })]),
-      record("h", [pt(14, "2026-10-21", 1, { matured: true, in_band: false })]),
-      record("h", [pt(14, "2026-10-22", 1, { matured: true, in_band: null })]),
-      record("h", [pt(14, "2026-10-23", 1, { in_band: true })]),
-      record("h", [pt(5, "2026-10-23", 1, { matured: true, in_band: true })]),
-    ];
-    expect(bandCount(r, "h", 14)).toEqual({ inside: 1, total: 2 });
-    expect(bandCount(r, "h", 3)).toEqual({ inside: 0, total: 0 });
-  });
+describe("spotSuspectSummary", () => {
   it("summarises flagged records with the largest gap", () => {
     expect(spotSuspectSummary([record("a", [])])).toBeNull();
     const flagged = [
@@ -132,12 +121,13 @@ describe("table states", () => {
   const styles = Object.fromEntries(["fan", "headline", "none"].map((i) => [i, sourceStyle(i, "live")]));
   const fan = record("fan", [1, 5, 21].map((h) => pt(h, "2026-10-20", 100)));
   const head = record("headline", [pt(14, "2026-10-20", 100, { matured: true, in_band: false })], { spot_suspect: true, spot_close_gap_pct: 2.34 });
-  const stats = { headline: { eval_count: 3, mae_pct: 1, bias_pct: 0, direction_hit_rate: 0.5, in_band_rate: 0 } };
+  const stats = { headline: { eval_count: 3, mae_pct: 1, bias_pct: 0, direction_hit_rate: 0.5, in_band_rate: 0, in_band_count: 0, in_band_total: 4 } };
 
   it("shows 'no 14d point' instead of zero-looking cells, the band count, and the spot badge", () => {
     render(<SourceComparisonTable ids={["fan", "headline"]} stats={stats} styles={styles} records={[fan, head]} horizon={14} />);
     expect(screen.getByTestId("row-state-no-point").textContent).toBe("no 14d point");
-    expect(screen.getByText("0% (0/1)")).toBeTruthy();
+    // the server's own counts, not a recount of the loaded records (which hold one banded point)
+    expect(screen.getByText("0% (0/4)")).toBeTruthy();
     expect(screen.getByTestId("spot-suspect-badge").textContent).toBe("spot differs from close by 2.3%");
     expect(screen.getByTestId("spot-suspect-badge").getAttribute("title")).toContain("1 record");
   });
@@ -175,9 +165,9 @@ describe("a source with live and replay records", () => {
     const at = (inBand: boolean) => [pt(14, "2026-10-20", 100, { matured: true, in_band: inBand })];
     const live = record("headline", at(true));
     const replay: ReplayRecord = { ...record("headline", at(false)), provenance: "replay" };
-    const row = { eval_count: 1, mae_pct: 1, bias_pct: 0, direction_hit_rate: 1, in_band_rate: 1 };
+    const row = { eval_count: 1, mae_pct: 1, bias_pct: 0, direction_hit_rate: 1, in_band_rate: 1, in_band_count: 1, in_band_total: 1 };
     render(<SourceComparisonTable ids={["headline"]} records={[live, replay]} horizon={14} styles={styles}
-      stats={{ "headline:live": row, "headline:replay": { ...row, in_band_rate: 0 } }} />);
+      stats={{ "headline:live": row, "headline:replay": { ...row, in_band_rate: 0, in_band_count: 0 } }} />);
     expect(screen.queryByTestId("row-state-no-eval")).toBeNull();
     expect(screen.getByText("100% (1/1)")).toBeTruthy();
     expect(screen.getByText("0% (0/1)")).toBeTruthy();

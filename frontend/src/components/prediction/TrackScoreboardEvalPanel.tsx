@@ -7,7 +7,7 @@ import {
 } from "@/lib/trackScoreboardUtils";
 import { trackDisplayLabel } from "@/lib/forecastReplay/sourceStyle";
 import { cn } from "@/lib/utils";
-import { formatNumber, formatSignedPercent } from "@/lib/formatters";
+import { formatNumber, formatPercent, formatSignedPercent } from "@/lib/formatters";
 
 interface Props {
   report: IndexTrackScoreboardReport;
@@ -97,7 +97,7 @@ export function TrackScoreboardEvalPanel({ report, horizonDays }: Props) {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="text-[11px]">
           <span className="text-muted-foreground">Out-of-sample MAE</span>
-          <p className="text-lg font-semibold tabular-nums">{formatSignedPercent(stats.maePct)}</p>
+          <p className="text-lg font-semibold tabular-nums">{formatPercent(stats.maePct)}</p>
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Direction hit rate</span>

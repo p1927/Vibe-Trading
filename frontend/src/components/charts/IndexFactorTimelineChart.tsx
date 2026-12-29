@@ -6,11 +6,14 @@ import type { IndexFactorHistoryPoint } from "@/lib/api";
 import { pivotFactorHistoryWide, niftyPctChangeSeries, niftyCloseAt, fmtNiftyLevel } from "@/lib/factorHistoryUtils";
 
 const NIFTY_COLOR = "#1e293b";
+import { LoadFailed } from "@/components/prediction/LoadFailed";
 
 interface Props {
   series: IndexFactorHistoryPoint[];
   factors?: string[];
   height?: number;
+  /** The request behind this chart failed: say so, never "no data". */
+  error?: string | null;
   coverageNotes?: string[];
   showNiftyOverlay?: boolean;
 }
@@ -38,6 +41,7 @@ export function IndexFactorTimelineChart({
   height = 220,
   coverageNotes,
   showNiftyOverlay = true,
+  error,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const { dark } = useDarkMode();
@@ -177,6 +181,8 @@ export function IndexFactorTimelineChart({
       chart.dispose();
     };
   }, [wide, keys, dates, normalized, dark, hasNifty, niftyOverlay]);
+
+  if (!wide.length && error) return <LoadFailed what="Macro factor history" error={error} />;
 
   if (!wide.length) {
     return (

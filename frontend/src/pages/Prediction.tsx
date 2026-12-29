@@ -891,9 +891,6 @@ export function Prediction() {
           pausedForAnalysis={pausedForAnalysis}
         />
 
-        {!running ? <PredictionScheduledJobsPanel /> : null}
-        <DataCapturePanel />
-
         {error ? (
           <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-300">
             <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -924,6 +921,9 @@ export function Prediction() {
             ))}
           </ul>
         ) : null}
+
+        {!running ? <PredictionScheduledJobsPanel /> : null}
+        <DataCapturePanel />
 
         {loading && !artifact ? (
           <div className="flex h-40 items-center justify-center text-muted-foreground">Loading prediction…</div>
@@ -1067,8 +1067,9 @@ export function Prediction() {
                 factors={[...MACRO_DRIFT_FACTORS].filter((f) => f !== "nifty_close")}
                 height={260}
                 coverageNotes={factorCoverageNotes}
+                error={factorHistoryError}
               />
-              {factorHistoryError ? (
+              {factorHistoryError && factorHistory.length ? (
                 <p className="text-[11px] text-red-600 dark:text-red-400">{factorHistoryError}</p>
               ) : null}
             </section>
@@ -1084,13 +1085,19 @@ export function Prediction() {
                   series={factorHistory}
                   forecastTarget={forecastTarget}
                   height={240}
+                  error={factorHistoryError}
                 />
               </section>
             </div>
 
             <section className="space-y-3">
               <PredictionSectionHeader title="Forecast equation" subtitle="Bottom-up constituents + macro ridge overlay." modelRole="display" />
-              <EquationCard prediction={artifact.prediction} spot={artifact.spot} horizonDays={artifactHorizon} />
+              <EquationCard
+                prediction={artifact.prediction}
+                spot={artifact.spot}
+                horizonDays={artifactHorizon}
+                signals={artifact.constituent_signals}
+              />
             </section>
 
             <section id="news-impact" className="space-y-3">
@@ -1128,11 +1135,12 @@ export function Prediction() {
                 daily={dailyHistory}
                 intraday={intradayHistory}
                 horizonDays={horizonDays}
+                error={historyError}
               />
-              {historyError ? (
+              {historyError && (dailyHistory.length || intradayHistory.length) ? (
                 <p className="text-[11px] text-red-600 dark:text-red-400">{historyError}</p>
               ) : null}
-              <PredictionDecompositionChart rows={dailyHistory} />
+              <PredictionDecompositionChart rows={dailyHistory} error={historyError} />
             </section>
 
             <section className="space-y-3">
@@ -1211,7 +1219,7 @@ export function Prediction() {
               <QuantReviewPanel ticker="NIFTY" horizonDays={horizonDays} />
             </section>
 
-            <PredictionLearningPanel artifact={artifact} history={dailyHistory} />
+            <PredictionLearningPanel artifact={artifact} history={dailyHistory} historyError={historyError} />
           </>
         ) : null}
           </>
