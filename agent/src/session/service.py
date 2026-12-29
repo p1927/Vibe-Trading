@@ -267,6 +267,7 @@ class SessionService:
         *,
         include_shell_tools: bool = False,
         turn_kind: Optional[str] = None,
+        guard_retry: bool = False,
     ) -> Dict[str, Any]:
         """Send a message to a session and trigger execution.
 
@@ -278,6 +279,8 @@ class SessionService:
             turn_kind: Autonomous scheduler turn kind, passed by the dispatcher as data
                 (never parsed from ``content``); ``None`` for a chat turn. Validated against
                 the known kinds before anything is stored.
+
+            guard_retry: the message is a resend guard's re-prompt (see ``Attempt.guard_retry``).
 
         Returns:
             Dictionary containing message_id and attempt_id.
@@ -319,6 +322,7 @@ class SessionService:
                 parent_attempt_id=session.last_attempt_id,
                 prompt=content,
                 turn_kind=turn_kind,
+                guard_retry=guard_retry,
             )
             self.store.create_attempt(attempt)
             created_attempt = attempt
@@ -634,6 +638,7 @@ class SessionService:
                 attempt.summary or "",
                 resend_guard_tools,
                 turn_kind=attempt.turn_kind,
+                guard_retry=attempt.guard_retry,
             )
 
     async def _finalize_autonomous_agent_turn(self, session: Session) -> None:
