@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Play, RefreshCw, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -78,6 +79,7 @@ function IndexQuoteHealthBanner({ quote }: { quote: IndexPredictionIndexQuoteHea
 }
 
 export function PredictionScheduledJobsPanel() {
+  const { t } = useTranslation();
   const [jobs, setJobs] = useState<IndexPredictionJob[]>([]);
   const [env, setEnv] = useState<IndexPredictionJobsResponse["env"]>({});
   const [newsPipeline, setNewsPipeline] = useState<IndexPredictionNewsPipelineHealth>();
@@ -197,7 +199,7 @@ export function PredictionScheduledJobsPanel() {
           )}
         >
           Executor:{" "}
-          {!statusLoaded ? (statusUnknown ? "unknown" : "checking…") : executorRunning ? "RUNNING" : masterEnvOn ? "NOT STARTED" : "OFF"}
+          {!statusLoaded ? (statusUnknown ? "unknown" : "checking…") : executorRunning ? "RUNNING" : masterEnvOn ? "PAUSED" : "OFF"}
         </span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
           Index jobs: {env?.index_research_enable_scheduler ? "registered" : "not registered"}
@@ -217,7 +219,11 @@ export function PredictionScheduledJobsPanel() {
         </p>
       ) : statusLoaded && masterEnvOn && !executorRunning ? (
         <p className="mb-3 text-[11px] text-amber-700 dark:text-amber-400">
-          Master scheduler is enabled but the executor is not running — restart the API or check startup logs.
+          {t("scheduled.executorPaused")}{" "}
+          <Link to="/scheduled" className="underline hover:no-underline">
+            Resume it on the Scheduler tab
+          </Link>
+          .
         </p>
       ) : null}
 
