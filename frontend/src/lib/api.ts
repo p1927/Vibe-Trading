@@ -1711,6 +1711,12 @@ export const api = {
       body: JSON.stringify(body),
       timeoutMs: 60_000,
     }),
+  getTradeMargin: (orders: Array<Record<string, unknown>>) =>
+    request<{ margin_inr: number }>("/trade/margin", {
+      method: "POST",
+      body: JSON.stringify({ orders }),
+      timeoutMs: 45_000,
+    }),
   fetchTradeCharges: (body: TradeChargesRequest) =>
     request<TradeChargesResponse>("/trade/charges", {
       method: "POST",

@@ -41,6 +41,14 @@ class TradeChargesResponse(BaseModel):
     message: str = ""
 
 
+class TradeMarginRequest(BaseModel):
+    orders: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class TradeMarginResponse(BaseModel):
+    margin_inr: float
+
+
 class ExecutionModeResponse(BaseModel):
     mode: str
     analyze_mode: bool
@@ -139,6 +147,31 @@ def execution_mode(
     if not isinstance(analyze, bool):
         raise HTTPException(status_code=503, detail="OpenAlgo did not report its mode")
     return _resolve_execution_mode(analyze, paper_env, strategy if isinstance(strategy, bool) else None)
+
+
+@trade_router.post("/margin", response_model=TradeMarginResponse)
+def trade_margin(
+    body: TradeMarginRequest,
+    _auth: None = Depends(require_local_or_auth),
+) -> TradeMarginResponse:
+    """The margin OpenAlgo asks for this basket, shown on the card before Execute (the same read the risk gate uses)."""
+    if not body.orders:
+        raise HTTPException(status_code=400, detail="orders array required")
+    host, api_key = _openalgo_config()
+    try:
+        from src.trade.hub_bridge import ensure_trade_stack_path
+
+        ensure_trade_stack_path()
+        from nautilus_openalgo_bridge.openalgo_client import BridgeOpenAlgoClient
+        from nautilus_openalgo_bridge.preflight import _margin_positions_from_orders
+
+        margin = BridgeOpenAlgoClient(host=host, api_key=api_key).calculate_margin(_margin_positions_from_orders(body.orders))
+    except Exception as exc:
+        logger.warning("margin quote failed: %s", exc)
+        raise HTTPException(status_code=503, detail=f"Margin check failed: {redacted_error_detail(exc)}") from exc
+    if margin is None:
+        raise HTTPException(status_code=503, detail="Margin unavailable")
+    return TradeMarginResponse(margin_inr=float(margin))
 
 
 @trade_router.post("/charges", response_model=TradeChargesResponse)
