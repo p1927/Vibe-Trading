@@ -32,6 +32,21 @@ def _validate_sha(sha: str) -> str:
     return sha
 
 
+def _git_commit(memory_dir: Path, message: str) -> None:
+    """Commit independently of the user's git config: signing, hooks or a missing identity
+    there must not leave the memory history silently empty."""
+    subprocess.run(
+        [
+            "git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+            "-c", "user.name=Trade memory", "-c", "user.email=memory@localhost",
+            "commit", "-m", message,
+        ],
+        cwd=memory_dir,
+        check=True,
+        capture_output=True,
+    )
+
+
 def ensure_repo(memory_dir: Path) -> None:
     """Idempotent safety net for a fresh memory dir with no git repo yet.
 
@@ -48,12 +63,7 @@ def ensure_repo(memory_dir: Path) -> None:
         if not gitignore.exists():
             gitignore.write_text(".lock\ngc.log\n*.tmp\n", encoding="utf-8")
         subprocess.run(["git", "add", "-A"], cwd=memory_dir, check=True, capture_output=True)
-        subprocess.run(
-            ["git", "commit", "-m", "chore: initial memory store snapshot (v0 checkpoint)"],
-            cwd=memory_dir,
-            check=True,
-            capture_output=True,
-        )
+        _git_commit(memory_dir, "chore: initial memory store snapshot (v0 checkpoint)")
     except Exception:
         logger.debug("memory versioning: ensure_repo failed", exc_info=True)
 
@@ -73,9 +83,7 @@ def commit(memory_dir: Path, paths: list[Path], message: str) -> None:
         )
         if result.returncode == 0:
             return  # nothing staged, avoid an empty commit
-        subprocess.run(
-            ["git", "commit", "-m", message], cwd=memory_dir, check=True, capture_output=True
-        )
+        _git_commit(memory_dir, message)
     except Exception:
         logger.debug("memory versioning: commit failed", exc_info=True)
 
