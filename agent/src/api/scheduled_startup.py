@@ -31,10 +31,10 @@ def register_persisted_autonomous_agent_jobs() -> None:
         from src.trade.hub_bridge import ensure_trade_stack_path
 
         ensure_trade_stack_path()
-        from trade_integrations.autonomous_agents.store import list_agents
+        from trade_integrations.autonomous_agents.store import list_agents_for_sweep
         from src.scheduled_research.autonomous_agent_jobs import register_agent_jobs
 
-        for agent in list_agents():
+        for agent in list_agents_for_sweep():
             # paused and stopped too: register_agent_jobs keeps only the watch tick of one holding a position
             if str(agent.get("status")) in {"running", "paused", "stopped"} and agent.get("pause_reason") != "infra":
                 register_agent_jobs(agent)
