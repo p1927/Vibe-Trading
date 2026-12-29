@@ -133,6 +133,7 @@ async def maybe_enforce_orchestrator_propose(
         await session_service.send_message(
             session_id,
             build_propose_retry_message(user_message=user_message),
+            guard_retry=True,
         )
         logger.info("Orchestrator propose guard enqueued retry for session=%s", session_id)
         return True

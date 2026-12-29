@@ -380,11 +380,11 @@ export function StockHistoryCoveragePanel({
         // the grid by leaving them out of `allDays`.
         continue;
       }
-      const resp = filterCoverageByCountry(r.value, countryFilter);
-      if (resp.status !== "ok") {
-        if (!firstError) firstError = resp.error ?? "coverage request failed";
+      if (r.value.status !== "ok") {
+        if (!firstError) firstError = r.value.error ?? "coverage request failed";
         continue;
       }
+      const resp = filterCoverageByCountry(r.value, countryFilter);
       for (const d of resp.days) {
         allDays.push(d);
         if (!d.is_complete) {
@@ -772,7 +772,13 @@ export function StockHistoryCoveragePanel({
             }}
           />
           <CellDrawer
-            selected={selected}
+            selected={
+              selected && {
+                ...selected,
+                status:
+                  report?.days.find((d) => d.day === selected.day)?.buckets[selected.bucket] ?? selected.status,
+              }
+            }
             onClose={() => setSelected(null)}
             onBackfill={(day, bucket) => void startRun(day, [bucket])}
             run={run}
@@ -902,27 +908,20 @@ function DateRangePicker({
   };
 
   const shiftMonth = (deltaMonths: number) => {
-    setViewMonth((d) => {
-      const next = new Date(d);
-      next.setMonth(next.getMonth() + deltaMonths);
-      return next;
-    });
+    // Day 1: `setMonth` on the 31st overflows past a shorter month.
+    setViewMonth((d) => new Date(d.getFullYear(), d.getMonth() + deltaMonths, 1));
   };
 
   const shiftYear = (deltaYears: number) => {
-    setViewMonth((d) => {
-      const next = new Date(d);
-      next.setFullYear(d.getFullYear() + deltaYears);
-      return next;
-    });
+    setViewMonth((d) => new Date(d.getFullYear() + deltaYears, d.getMonth(), 1));
   };
 
   const today = istToday();
   const todayIso = isoDate(today);
-  // Build the 6×7 grid for the visible month. Start at the Sunday on
+  // Build the 6×7 grid for the visible month. Start at the Monday on
   // or before the 1st of the month so the grid is always a rectangle.
   const monthStart = new Date(viewMonth.getFullYear(), viewMonth.getMonth(), 1);
-  const gridStart = addDays(monthStart, -monthStart.getDay());
+  const gridStart = mondayOf(monthStart);
   const cells: Date[] = [];
   for (let i = 0; i < 42; i++) cells.push(addDays(gridStart, i));
 
@@ -1584,17 +1583,14 @@ function YearHeatmap({
     );
   }
 
-  // Build a date → buckets lookup, then walk 7 rows × 52 cols.
+  // Build a date → buckets lookup, then walk 7 rows × 52 cols (Mon..Sun), starting on the
+  // report's first Monday.
   const byKey = new Map(report.days.map((d) => [d.day, d]));
   const end = parseIsoDate(report.week_end);
-  const jsWeekdayEnd = end.getDay(); // Sun=0..Sat=6
-  const startSunday = addDays(end, -jsWeekdayEnd);
-  const startMonday = addDays(startSunday, 1); // align grid to Mon..Sun
-  // Re-anchor start to Monday of the week containing startSunday.
-  const gridStart = addDays(startSunday, -((startSunday.getDay() + 6) % 7));
+  const gridStart = mondayOf(parseIsoDate(report.week_start));
 
   const today = istToday();
-  const ROW_LABELS = ["", "Mon", "", "Wed", "", "Fri", ""];
+  const ROW_LABELS = ["Mon", "", "Wed", "", "Fri", "", ""];
   const CELL_PX = 11;
   const CELL_GAP_PX = 3;
   const LABEL_COL_PX = 28;
@@ -1614,10 +1610,10 @@ function YearHeatmap({
     for (let d = 0; d < 7; d++) {
       const cell = addDays(gridStart, w * 7 + d);
       const key = isoDate(cell);
-      // Out-of-window days (before Monday or after Sunday of the last week)
+      // Days after the last week's Sunday
       // fall outside the report's coverage span — render them as muted/empty
       // so the grid is a clean rectangle.
-      const inWindow = cell >= startMonday && cell <= end;
+      const inWindow = cell <= end;
       const day = inWindow ? byKey.get(key) ?? null : null;
       week.push({ date: cell, key, day });
       if (d === 0) {
@@ -1712,8 +1708,7 @@ function YearHeatmap({
             week.map((cell, di) => {
               const state = dayState(cell.day);
               const isFuture = cell.date > today;
-              const inWindow =
-                cell.date >= startMonday && cell.date <= end;
+              const inWindow = cell.date <= end;
               return (
                 <button
                   key={`${wi}-${di}`}

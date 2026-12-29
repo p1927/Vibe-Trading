@@ -25,12 +25,9 @@ import { expect, test } from './helpers/liveStack'
  *      "draft agents cannot be paused") and the test asserts the
  *      page didn't crash on that conflict response.
  *
- *   3. Global halt banner — the Autonomous page is documented in
- *      backlog item `2026-08-27-autonomous-page-missing-global-halt-banner`
- *      to NOT surface `global_halted` from /live/status, while every
- *      other broker-touching page does. This spec asserts the
- *      absence (or presence) explicitly so any future wiring that
- *      fixes the gap will turn this assertion green.
+ *   3. Global halt banner — when /live/status says `global_halted`, the
+ *      page shows the same "Live broker halted" banner as every other
+ *      broker-touching page (AutonomousAgentHub's GlobalHaltBanner).
  *
  * Bug-filing convention: every failing assertion here surfaces a
  * real bug filed as `.claude/backlog/items/2026-08-2X-autonomous-<observed>.md`
@@ -112,45 +109,18 @@ test.describe('Autonomous Agents — render baseline (live API)', () => {
 })
 
 test.describe('Autonomous Agents — global halt surfacing (live API)', () => {
-  test('autonomous page does NOT surface global_halted from /live/status — known gap', async ({
+  test('autonomous page shows the halt banner exactly when /live/status says global_halted', async ({
     page,
     request,
   }) => {
-    // This test DOCUMENTS the existing gap, not asserts it as
-    // green-on-green. The Autonomous page is known to miss the
-    // global-halt banner that every other broker-touching page
-    // surfaces (see backlog item
-    // `2026-08-27-autonomous-page-missing-global-halt-banner`). When
-    // the gap is closed (the page wires up `useLiveStatus` and
-    // shows the banner), this test flips from
-    // `expect(false).toBe(true)` (failing) to green. Until then,
-    // failing is the *correct* signal — the bug is open and the
-    // test holds the line.
     const status = await fetchLiveStatus(request)
     await page.goto('/autonomous')
 
-    // No banner should be visible regardless of global_halted value
-    // — the Autonomous page does not render one today. If a future
-    // fix wires this up, the assertion below flips and the test
-    // should be updated to assert the banner IS visible when
-    // global_halted === true.
+    const banner = page.getByText('Live broker halted')
     if (status.global_halted) {
-      // Backend currently says halt is active. There SHOULD be a
-      // banner visible somewhere on the page. Today there isn't.
-      const bannerCount = await page
-        .getByText(/Live broker halted|global halt|broker halted/i)
-        .count()
-      expect(
-        bannerCount,
-        'BACKLOG ITEM 2026-08-27-autonomous-page-missing-global-halt-banner: when global_halted is true, the Autonomous page should surface the same banner every other broker-touching page shows (LiveRuntimePanel.tsx:222, Agent.tsx:538). It does not. Test fails by design until the gap is closed.',
-      ).toBeGreaterThan(0)
+      await expect(banner).toBeVisible({ timeout: 15_000 })
     } else {
-      // global_halted is false — banner not expected, page should
-      // render normally. This is the green path.
-      expect(
-        await page.getByText(/Live broker halted|global halt|broker halted/i).count(),
-        'no global-halt banner expected when global_halted=false',
-      ).toBe(0)
+      await expect(banner).toHaveCount(0)
     }
   })
 })
