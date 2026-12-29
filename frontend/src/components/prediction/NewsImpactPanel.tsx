@@ -23,6 +23,8 @@ interface Props {
    * a poll timer or refresh click. `undefined` (the default) keeps this panel's normal
    * self-fetching behavior unchanged for every other caller (e.g. Prediction.tsx). */
   externalReport?: IndexNewsImpactReport | null;
+  /** The index research doc's data_warnings; only the news-feed ones are shown, beside the factor ranking. */
+  dataWarnings?: string[];
 }
 
 function statusBadge(status?: string) {
@@ -105,6 +107,7 @@ export function NewsImpactPanel({
   monitorEnabled,
   shockCalibration,
   externalReport,
+  dataWarnings,
 }: Props) {
   const pushDriven = externalReport !== undefined;
   const [report, setReport] = useState<IndexNewsImpactReport | null>(null);
@@ -320,6 +323,14 @@ export function NewsImpactPanel({
           </ul>
         </div>
       ) : null}
+
+      {dataWarnings
+        ?.filter((w) => /^News feed (degraded|missing):/.test(w))
+        .map((w) => (
+          <p key={w} className="text-[11px] text-amber-700 dark:text-amber-400">
+            {w}
+          </p>
+        ))}
 
       {report?.top_factors && report.top_factors.length ? (
         <div className="rounded-lg border bg-muted/10 px-3 py-2 text-[11px]">

@@ -154,6 +154,21 @@ describe("unknown is not zero", () => {
   });
 });
 
+describe("news feed warning beside the factor ranking", () => {
+  it("shows the news-feed data warnings only", () => {
+    render(
+      <NewsImpactPanel
+        horizonDays={14}
+        externalReport={null}
+        dataWarnings={["News feed degraded: a", "News feed missing: b", "Spot price is stale"]}
+      />,
+    );
+    expect(screen.getByText("News feed degraded: a")).toBeInTheDocument();
+    expect(screen.getByText("News feed missing: b")).toBeInTheDocument();
+    expect(screen.queryByText("Spot price is stale")).toBeNull();
+  });
+});
+
 describe("single-source news (D518)", () => {
   it("flags a single-reference story and only that one", async () => {
     const report = {

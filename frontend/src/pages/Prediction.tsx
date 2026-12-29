@@ -822,6 +822,7 @@ export function Prediction() {
                 pollMs={pollMs}
                 monitorEnabled={pollMs > 0}
                 shockCalibration={artifact?.news_shock_calibration}
+                dataWarnings={artifact?.data_warnings}
               />
             </section>
             <div className="grid min-h-[calc(100vh-12rem)] gap-4 lg:grid-cols-2">
@@ -1103,6 +1104,7 @@ export function Prediction() {
                 pollMs={pollMs}
                 monitorEnabled={pollMs > 0}
                 shockCalibration={artifact.news_shock_calibration}
+                dataWarnings={artifact.data_warnings}
               />
             </section>
 
