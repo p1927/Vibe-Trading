@@ -170,12 +170,13 @@ def get_index_quant_review(
         from src.trade.hub_bridge import ensure_trade_stack_path
 
         ensure_trade_stack_path()
-        if refresh or not is_quant_review_cache_fresh(key):
-            review = run_quant_review(key, horizon_days=horizon_days, save=True)
-        else:
-            review = load_quant_review_json(key)
-            if review is None:
-                review = run_quant_review(key, horizon_days=horizon_days, save=True)
+        from trade_integrations.dataflows.index_research.horizon import resolve_horizon
+
+        horizon = resolve_horizon(horizon_days).days
+        review = None if refresh or not is_quant_review_cache_fresh(key) else load_quant_review_json(key)
+        if review is None or int(review.get("horizon_days") or horizon) != horizon:
+            # one saved slot, read by the MCP tool too and cheap to build (no LLM): only the default horizon is saved
+            review = run_quant_review(key, horizon_days=horizon, save=horizon == resolve_horizon(None).days)
         return IndexQuantReviewResponse(status="ok", ticker=key, review=review)
 
 
