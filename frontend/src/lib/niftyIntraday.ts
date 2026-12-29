@@ -62,13 +62,21 @@ export function isToday(data: NiftyIntradayData | null): boolean {
   return !!data && data.market_open && data.date === data.today;
 }
 
+/** The first minutes of an NSE weekday: a tab left open from before the bell asks again only then. */
+export function atOpen(now: number): boolean {
+  const ist = new Date(now + 330 * 60_000);
+  const minute = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  return ist.getUTCDay() % 6 !== 0 && minute >= SESSION.open && minute < SESSION.open + 5;
+}
+
 export function ageSeconds(asOf: string, now: number): number {
   return Math.max(0, Math.round((now - Date.parse(asOf)) / 1000));
 }
 
 export function status(data: NiftyIntradayData | null, now: number): Status {
+  // A replay says so even with no reading: it is why there is none.
+  if (data?.replay) return "Replay";
   if (!data?.as_of) return "No data";
-  if (data.replay) return "Replay";
   if (!isToday(data)) return "Closed";
   return ageSeconds(data.as_of, now) > STALE_SECONDS ? "Stale" : "Live";
 }

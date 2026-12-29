@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { POLL_MS, type NiftyIntradayData } from "@/lib/niftyIntraday";
+import { POLL_MS, atOpen, type NiftyIntradayData } from "@/lib/niftyIntraday";
 
 /**
  * One session's intraday positioning. `day` "" is today: it is polled while the tab is visible and the
- * market is open (or the first answer is still missing). A failed poll keeps the last data and sets `error`;
+ * market is open (or the first answer is still missing, or the market is just opening). A failed poll keeps the last data and sets `error`;
  * a response that arrives after a newer request was issued is dropped (as `useLiveStatus`).
  */
 export function useNiftyIntraday(day: string) {
@@ -43,12 +43,15 @@ export function useNiftyIntraday(day: string) {
     if (visible) void refresh();
   }, [visible, refresh]);
 
-  const poll = !day && visible && (data === null || data.market_open);
+  const watch = !day && visible;
+  const open = data === null || data.market_open;
   useEffect(() => {
-    if (!poll) return;
-    const timer = setInterval(() => void refresh(), POLL_MS);
+    if (!watch) return;
+    const timer = setInterval(() => {
+      if (open || atOpen(Date.now())) void refresh();
+    }, POLL_MS);
     return () => clearInterval(timer);
-  }, [poll, refresh]);
+  }, [watch, open, refresh]);
 
   return { data, error, refresh };
 }

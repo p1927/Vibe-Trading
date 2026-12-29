@@ -55,6 +55,7 @@ describe("status of the newest reading", () => {
     ["Closed", day({ market_open: false })],
     ["Closed", day({ date: "2026-12-28" })],
     ["Replay", day({ replay: true })],
+    ["Replay", day({ replay: true, as_of: null })],
     ["No data", day({ as_of: null })],
     ["No data", null],
   ])("%s", (word, data) => {
@@ -153,6 +154,20 @@ describe("polling", () => {
     await tick(0);
     await tick(POLL_MS * 3);
     expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again when the market opens under a tab left open from before", async () => {
+    vi.setSystemTime(Date.parse("2026-12-29T09:14:00+05:30"));
+    const call = vi
+      .spyOn(api, "getHubNiftyPositioningIntraday")
+      .mockResolvedValueOnce(answer(day({ market_open: false })))
+      .mockResolvedValue(answer(day()));
+    renderHook(() => useNiftyIntraday(""));
+    await tick(0);
+    await tick(POLL_MS);
+    expect(call).toHaveBeenCalledTimes(1);
+    await tick(POLL_MS * 3);
+    expect(call).toHaveBeenCalledTimes(4);
   });
 
   it("drops an answer that arrives after a newer one, and keeps data when a poll fails", async () => {
