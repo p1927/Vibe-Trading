@@ -6306,7 +6306,8 @@
     "choices": [
      "CNY",
      "USD",
-     "HKD"
+     "HKD",
+     "INR"
     ],
     "const": "None",
     "default": "None",
@@ -6433,7 +6434,8 @@
     "choices": [
      "USD",
      "HKD",
-     "CNY"
+     "CNY",
+     "INR"
     ],
     "const": "None",
     "default": "None",
@@ -6743,7 +6745,8 @@
     "choices": [
      "CNY",
      "USD",
-     "HKD"
+     "HKD",
+     "INR"
     ],
     "const": "None",
     "default": "None",
@@ -6762,7 +6765,8 @@
     "choices": [
      "CNY",
      "USD",
-     "HKD"
+     "HKD",
+     "INR"
     ],
     "const": "None",
     "default": "None",

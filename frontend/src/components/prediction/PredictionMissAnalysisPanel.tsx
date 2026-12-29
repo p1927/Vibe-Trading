@@ -144,6 +144,9 @@ export function PredictionMissAnalysisPanel({
               ? `${Math.round(summary.direction_hit_rate * 100)}%`
               : "—"}
           </p>
+          {summary.hit_count != null && summary.miss_count != null ? (
+            <p className="text-[10px] text-muted-foreground">on {summary.hit_count + summary.miss_count} directional calls</p>
+          ) : null}
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Misses</span>
@@ -240,7 +243,7 @@ export function PredictionMissAnalysisPanel({
                               <ul className="space-y-0.5">
                                 {(row.factor_delta_horizon ?? []).map((d) => (
                                   <li key={d.factor}>
-                                    {d.label}: {d.t0} → {d.t1} (Δ {formatSignedPercent(d.delta)})
+                                    {d.label}: {d.t0} → {d.t1} (Δ {d.delta != null ? `${d.delta > 0 ? "+" : ""}${d.delta}` : "—"})
                                   </li>
                                 ))}
                               </ul>

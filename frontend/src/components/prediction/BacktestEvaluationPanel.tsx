@@ -144,6 +144,7 @@ export function BacktestEvaluationPanel({
               ? `${Math.round(metrics.direction_hit_rate * 100)}%`
               : "—"}
           </p>
+          {bootstrapCi?.n != null ? <p className="text-[10px] text-muted-foreground">on {bootstrapCi.n} directional calls</p> : null}
           {bootstrapCi?.ci_lower != null && bootstrapCi?.ci_upper != null ? (
             <p className="text-[10px] text-muted-foreground">
               95% CI {Math.round(bootstrapCi.ci_lower * 100)}–{Math.round(bootstrapCi.ci_upper * 100)}%
@@ -399,7 +400,7 @@ export function BacktestEvaluationPanel({
                                 <ul className="space-y-0.5">
                                   {row.factor_delta_horizon!.map((d) => (
                                     <li key={d.factor}>
-                                      {d.label}: {d.t0} → {d.t1} (Δ {formatSignedPercent(d.delta)})
+                                      {d.label}: {d.t0} → {d.t1} (Δ {d.delta != null ? `${d.delta > 0 ? "+" : ""}${d.delta}` : "—"})
                                     </li>
                                   ))}
                                 </ul>

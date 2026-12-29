@@ -125,6 +125,7 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
                     last_emit = now
             except Exception as exc:  # noqa: BLE001 — one leg's failure must not kill the stream
                 logger.warning("command-center stream: positions poll failed", exc_info=exc)
+                last_positions_snapshot = None  # the next good poll re-sends, which clears the page's error
                 yield _command_center_sse_frame("positions_error", {"message": redacted_error_detail(exc)})
                 last_emit = now
 
@@ -148,6 +149,7 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
                     last_emit = now
             except Exception as exc:  # noqa: BLE001
                 logger.warning("command-center stream: prediction poll failed", exc_info=exc)
+                last_prediction_snapshot = None  # the next good poll re-sends, which clears the page's error
                 yield _command_center_sse_frame("prediction_error", {"message": redacted_error_detail(exc)})
                 last_emit = now
 
@@ -176,6 +178,7 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
                     last_emit = now
             except Exception as exc:  # noqa: BLE001
                 logger.warning("command-center stream: news poll failed", exc_info=exc)
+                last_news_snapshot = None  # the next good poll re-sends, which clears the page's error
                 yield _command_center_sse_frame("news_error", {"message": redacted_error_detail(exc)})
                 last_emit = now
 
