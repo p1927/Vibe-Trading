@@ -486,6 +486,8 @@ export interface ExecutionAdvisorResponse {
   count?: number;
   advisories: ExecutionAdvisorAdvisory[];
   grouped: Record<string, ExecutionAdvisorAdvisory[]>;
+  /** Symbols held but not advisable (the broker row has no usable price). */
+  unreadable?: string[];
 }
 
 // ---------------------------------------------------------------------------

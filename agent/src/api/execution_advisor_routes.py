@@ -74,7 +74,8 @@ def register_execution_advisor_routes(app: FastAPI, require_auth: AuthDep | None
             # the FSM on every page view (its flip counter counts calls), so the advice would
             # depend on how often someone looked — see Trade's
             # .claude/backlog/items/2026-09-07-advisory-ledger-write-only.md.
-            advisories = await asyncio.to_thread(latest_advisories)
+            unreadable: list[str] = []
+            advisories = await asyncio.to_thread(latest_advisories, unreadable)
             grouped = group_advisories_by_strategy(advisories)
         except Exception:  # noqa: BLE001 — never leak a stack frame to clients
             logger.exception("execution advisor positions failed")
@@ -87,4 +88,5 @@ def register_execution_advisor_routes(app: FastAPI, require_auth: AuthDep | None
             "count": len(advisories),
             "advisories": advisories,
             "grouped": grouped,
+            "unreadable": unreadable,  # held, but not advisable: never "no open positions"
         }

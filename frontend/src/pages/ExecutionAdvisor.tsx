@@ -138,9 +138,9 @@ function TrackRecordPanel({ record }: { record: TrackRecordResponse | null }) {
         <p className="text-xs text-muted-foreground">Forecast accuracy from the realized prediction ledger — {record.scope}</p>
       </div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
-        <div>Samples <span className="font-medium text-foreground">{formatNumber(record.sample_count, { maximumFractionDigits: 0 })}</span></div>
-        <div>Evaluated <span className="font-medium text-foreground">{formatNumber(record.eval_count, { maximumFractionDigits: 0 })}</span></div>
-        <div>Direction, {record.window_days}d <span className="font-medium text-foreground">{formatFractionPercent(record.direction_hit_rate_14d)}</span></div>
+        <div>Settled forecasts <span className="font-medium text-foreground">{formatNumber(record.sample_count, { maximumFractionDigits: 0 })}</span></div>
+        <div>Backtest evaluations <span className="font-medium text-foreground">{formatNumber(record.eval_count, { maximumFractionDigits: 0 })}</span></div>
+        <div>Direction, {record.window_days}d <span className="font-medium text-foreground">{formatFractionPercent(record.direction_hit_rate_14d)}</span> of {formatNumber(record.direction_sample_count_14d, { maximumFractionDigits: 0 })} calls</div>
         <div>MAE, {record.window_days}d <span className="font-medium text-foreground">{record.mae_14d_pct == null ? "–" : `${formatNumber(record.mae_14d_pct, { maximumFractionDigits: 2 })}%`}</span></div>
       </div>
     </section>
@@ -157,6 +157,7 @@ function TrackRecordPanel({ record }: { record: TrackRecordResponse | null }) {
  */
 export function ExecutionAdvisor() {
   const [grouped, setGrouped] = useState<Record<string, ExecutionAdvisorAdvisory[]> | null>(null);
+  const [unreadable, setUnreadable] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -174,6 +175,7 @@ export function ExecutionAdvisor() {
       }
       setError(null);
       setGrouped(res.grouped);
+      setUnreadable(res.unreadable ?? []);
       setLastUpdated(new Date());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed");
@@ -246,7 +248,13 @@ export function ExecutionAdvisor() {
           </div>
         )}
 
-        {!error && grouped && totalCount === 0 && (
+        {unreadable.length > 0 && (
+          <p role="alert" className="mb-3 text-sm font-medium text-amber-600 dark:text-amber-400">
+            Held but not advised (the broker row has no usable price): {unreadable.join(", ")}
+          </p>
+        )}
+
+        {!error && grouped && totalCount === 0 && unreadable.length === 0 && (
           <p className="text-sm text-muted-foreground">No open positions.</p>
         )}
 

@@ -9500,6 +9500,9 @@ export interface AdvisoryConfidence {
  * just the net expected-value figures the ranker itself scores candidates on). */
 export interface AdvisoryCandidate {
   name: string;
+  /** When the research behind these figures was built, and whether it is past the reuse window. */
+  as_of?: string | null;
+  stale?: boolean;
   base_score: number;
   /** Null when the candidate has no legs to price. */
   ev_inr: number | null;
