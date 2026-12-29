@@ -2159,6 +2159,9 @@ export const api = {
   /** The live ledger's reconciled misses: RCA + counterfactual + surprise_flag (same row shape as the backtest miss report). */
   getIndexLedgerMisses: (limit = 200) =>
     request<IndexLedgerMissesResponse>(`/trade/index-prediction/ledger-misses?limit=${limit}`),
+  getIndexFanDelta: () => request<IndexReportResponse<FanDeltaReport>>(`/trade/index-prediction/fan-delta`),
+  getIndexExecutionBacktest: (refresh = false) =>
+    request<IndexReportResponse<ExecutionBacktestReport>>(`/trade/index-prediction/execution-backtest?refresh=${refresh}`),
   getIndexPredictionCounterfactual: (ticker = "NIFTY", refresh = false, days = 365, horizonDays = 14) => {
     const params = new URLSearchParams({
       ticker,
@@ -3687,8 +3690,8 @@ export interface ExternalPredictionProvenance {
     at?: string;
     fetch_status?: string;
     error_message?: string;
-    searxng_trigger?: string;
-    searxng_attempted?: boolean;
+    search_trigger?: string;
+    search_attempted?: boolean;
     urls_tried?: string[];
   };
   [key: string]: unknown;
@@ -6759,6 +6762,40 @@ export interface IndexLedgerMissesResponse {
   report?: (IndexMissAnalysisReport & { summary?: { surprise_count?: number } }) | null;
   counterfactual?: IndexCounterfactualRow[];
   message?: string;
+}
+
+export interface IndexReportResponse<T> {
+  status: string;
+  ticker?: string;
+  report?: T | null;
+  message?: string;
+}
+
+export interface FanDeltaReport {
+  message?: string;
+  fan_id: string;
+  matured_count: number;
+  pending_count: number;
+  consecutive_deltas?: {
+    horizon_from: number;
+    horizon_to: number;
+    expected_return_pct_from: number;
+    expected_return_pct_to: number;
+    band_half_width_delta: number;
+    direction_flip: boolean;
+  }[];
+  correction_factor?: Record<string, { sample_count: number; mae_pct: number | null; bias_pct: number | null }>;
+}
+
+export interface ExecutionBacktestReport {
+  message?: string;
+  as_of?: string;
+  eval_rows?: number;
+  selection_rows?: number;
+  best_threshold?: number;
+  threshold_sweep?: unknown[];
+  holdout_result?: { gross_return_pct: number; net_return_pct: number; trades: number } | null;
+  backtrader?: { status: string; return_pct?: number };
 }
 
 export interface IndexCounterfactualResponse {

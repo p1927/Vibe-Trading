@@ -12,6 +12,8 @@ import { TrackScoreboardProgressPanel } from "@/components/prediction/TrackScore
 import { pollTrackScoreboardJob } from "@/lib/trackScoreboardUtils";
 import { BacktestEvaluationPanel } from "@/components/prediction/BacktestEvaluationPanel";
 import { LedgerMissesPanel } from "@/components/prediction/LedgerMissesPanel";
+import { FanDeltaPanel } from "@/components/prediction/FanDeltaPanel";
+import { ExecutionBacktestPanel } from "@/components/prediction/ExecutionBacktestPanel";
 import { PredictionMissAnalysisPanel } from "@/components/prediction/PredictionMissAnalysisPanel";
 import { IndexFactorLedgerPanel } from "@/components/prediction/IndexFactorLedgerPanel";
 import { ForecastHistorySection } from "@/components/prediction/ForecastHistorySection";
@@ -1167,6 +1169,18 @@ export function Prediction() {
                 modelRole="verify"
               />
               <LedgerMissesPanel />
+              <PredictionSectionHeader
+                title="Forecast fan"
+                subtitle="How the newest fan's call changes from one horizon to the next, and its error on the points that matured."
+                modelRole="verify"
+              />
+              <FanDeltaPanel />
+              <PredictionSectionHeader
+                title="Execution backtest"
+                subtitle="The track's calls traded as NIFTY futures, with charges, on a hold-out."
+                modelRole="verify"
+              />
+              <ExecutionBacktestPanel />
             </section>
 
             <section className="space-y-3">
