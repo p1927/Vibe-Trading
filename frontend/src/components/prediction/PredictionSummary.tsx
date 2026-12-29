@@ -2,6 +2,7 @@ import { cn } from "@/lib/utils";
 import type { IndexPredictionArtifact } from "@/lib/api";
 import { tradeUiDeepLink } from "@/lib/trade-ui";
 import { readDirectionConfidence } from "@/lib/directionConfidence";
+import { ledgerAccuracy } from "@/lib/ledgerAccuracy";
 import { formatIst } from "@/lib/istTime";
 import { formatNumber, formatSignedPercent } from "@/lib/formatters";
 
@@ -62,11 +63,9 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
   const halfWidth = range.half_width_pct;
   const directionConf = pred.direction_confidence;
   const modelDirectionScore = pred.direction_model_score ?? pred.direction_confidence_raw;
-  const hitRate =
-    accuracy.direction_hit_rate_walk_forward ??
-    accuracy.direction_hit_rate_14d ??
-    accuracy.direction_hit_rate;
-  const mae = accuracy.mae_14d_pct ?? accuracy.mae_pct;
+  const ledger = ledgerAccuracy(accuracy);
+  const walkForwardHit = accuracy.direction_hit_rate_walk_forward;
+  const hitRate = walkForwardHit ?? ledger.hitRate;
   const sampleCount = accuracy.sample_count ?? 0;
   const evalCount = pred.direction_eval_count ?? accuracy.eval_count;
   const spot = artifact.spot;
@@ -84,12 +83,15 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       ? spot * (1 + expected / 100)
       : null;
 
+  // The rate is walk-forward when there is one; the MAE is always the live ledger's, and says so.
+  const ledgerLine =
+    sampleCount > 0
+      ? `Live ledger · ${sampleCount} matured forecasts · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan})`
+      : null;
+  const walkForwardLine =
+    walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS · ${evalCount} eval rows` : null;
   const accuracySub =
-    evalCount != null && Number(evalCount) > 0
-      ? `Walk-forward OOS · ${evalCount} eval rows · MAE ${mae != null ? `${mae.toFixed(2)}%` : "—"}`
-      : sampleCount > 0
-        ? `Reconciled ledger · ${sampleCount} matured forecasts · MAE ${mae != null ? `${mae.toFixed(2)}%` : "—"}`
-        : "Forecasts need horizon to mature; calibration runs nightly";
+    [walkForwardLine, ledgerLine].filter(Boolean).join(" · ") || "Forecasts need horizon to mature; calibration runs nightly";
 
   // Only worth a line when label-only headlines are in the pool: then the one hit rate mixes two kinds of number.
   const byBasis = accuracy.by_headline_basis ?? {};
