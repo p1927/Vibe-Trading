@@ -5,6 +5,8 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+from packaging.requirements import Requirement
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -153,3 +155,20 @@ def test_slack_markdown_dependency_uses_a_published_version_range() -> None:
     expected = "slackify-markdown>=0.2.4,<1"
     assert expected in extras["slack"]
     assert expected in extras["channels"]
+
+
+def test_requirements_txt_versions_match_pyproject() -> None:
+    """requirements.txt feeds the lock file, so its bounds must not drift from pyproject."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    declared = {
+        _normalized_requirement_name(line): Requirement(line)
+        for line in pyproject["project"]["dependencies"]
+    }
+    for line in (ROOT / "agent" / "requirements.txt").read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        requirement = Requirement(line)
+        expected = declared.get(_normalized_requirement_name(line))
+        if expected is not None:
+            assert requirement.specifier == expected.specifier, requirement.name
