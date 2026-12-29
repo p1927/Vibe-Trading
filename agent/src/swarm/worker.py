@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from src.core.atomic_write import write_json_atomic
 from src.agent.context import ContextBuilder
+from src.agent.loop import estimate_tokens
 from src.agent.progress import HeartbeatTimer
 from src.agent.skills import SkillsLoader
 from src.agent.tools import ToolRegistry
@@ -209,7 +210,7 @@ def _estimate_tokens(
     # English token; under-counts for CJK / Thai / emoji-heavy prompts but
     # at least preserves the prior behaviour.
     try:
-        input_tokens = len(json.dumps(messages, ensure_ascii=False)) // 4
+        input_tokens = estimate_tokens(messages)
     except Exception:
         input_tokens = 0
 
@@ -686,7 +687,7 @@ def _run_worker_impl(
             )
 
         # Check token estimate
-        token_estimate = len(json.dumps(messages, ensure_ascii=False)) // 4
+        token_estimate = estimate_tokens(messages)
         if token_estimate > _MAX_TOKEN_ESTIMATE:
             summary = last_assistant_content or f"Worker context too large (~{token_estimate} tokens, {iteration} iterations)"
             summary = _resolve_summary(artifact_dir, summary)

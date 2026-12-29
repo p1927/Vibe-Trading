@@ -18,7 +18,8 @@ stall's length. It never touches the loop's work, so it cannot make a stall wors
 
 Liveness signal: while stalled the same thread also rewrites ``<runtime root>/loop_stall.json``
 every probe interval (``stalled_since`` set, ``updated_at`` fresh) and clears ``stalled_since`` on
-recovery. A wedged loop cannot answer ``/health``, so Trade's ``check_dev_ports.py`` reads this file
+recovery. A stall past ``alert_after_s`` also raises one error-level observability event, which opens
+an issue without anyone running a check. A wedged loop cannot answer ``/health``, so Trade's ``check_dev_ports.py`` reads this file
 instead of asking the loop (backlog 2026-09-21-loop-stall-watchdog-no-health-signal).
 """
 
@@ -41,6 +42,8 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_PROBE_INTERVAL_S = 1.0
 _DEFAULT_STALL_THRESHOLD_S = 10.0
+#: A stall this long is no load spike: it opens an observability issue (the release tier hung 12.5 h unnoticed).
+_DEFAULT_ALERT_AFTER_S = 60.0
 
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
@@ -74,11 +77,25 @@ def _format_thread_stack(thread_id: int) -> str:
     return "".join(traceback.format_stack(frame))
 
 
+def _alert(stalled_for: float, stack: str) -> None:
+    """One error-level observability event, which opens an issue. Runs on the watchdog thread; never raises."""
+    try:
+        from trade_integrations.observability.hooks import safe_emit
+
+        safe_emit(
+            "system", "vibe_event_loop_stalled", level="error",
+            detail={"stalled_seconds": round(stalled_for, 1), "pid": os.getpid(), "loop_stack": stack[-2000:]},
+        )
+    except Exception:  # an alert that fails must not stop the watchdog
+        logger.warning("could not raise the event-loop stall alert", exc_info=True)
+
+
 def _watch(
     loop: asyncio.AbstractEventLoop,
     loop_thread_id: int,
     probe_interval_s: float,
     stall_threshold_s: float,
+    alert_after_s: float,
 ) -> None:
     answered = threading.Event()
     while not _stop.is_set():
@@ -95,17 +112,22 @@ def _watch(
                 return
             continue
         # Stalled: report once, with the frame the loop thread is stuck in.
+        stack = _format_thread_stack(loop_thread_id)
         logger.warning(
             "event loop stalled: no response to a probe for %.1fs; loop thread stack:\n%s",
             time.monotonic() - sent,
-            _format_thread_stack(loop_thread_id),
+            stack,
         )
         stalled_at = time.time() - (time.monotonic() - sent)
         _publish(stalled_at)
+        alerted = False
         while not answered.wait(probe_interval_s):
             if _stop.is_set() or loop.is_closed():
                 return
             _publish(stalled_at)
+            if not alerted and time.monotonic() - sent >= alert_after_s:
+                alerted = True
+                _alert(time.monotonic() - sent, stack)
         stalled_for = time.monotonic() - sent
         with _lock:
             _stats["stall_count"] += 1
@@ -119,6 +141,7 @@ def start_loop_stall_watchdog(
     *,
     probe_interval_s: float = _DEFAULT_PROBE_INTERVAL_S,
     stall_threshold_s: float = _DEFAULT_STALL_THRESHOLD_S,
+    alert_after_s: float = _DEFAULT_ALERT_AFTER_S,
 ) -> None:
     """Start watching the running loop. Must be called from inside that loop. Idempotent."""
     global _thread
@@ -130,7 +153,7 @@ def start_loop_stall_watchdog(
         _stop.clear()
         _thread = threading.Thread(
             target=_watch,
-            args=(loop, loop_thread_id, probe_interval_s, stall_threshold_s),
+            args=(loop, loop_thread_id, probe_interval_s, stall_threshold_s, alert_after_s),
             name="loop-stall-watchdog",
             daemon=True,
         )
