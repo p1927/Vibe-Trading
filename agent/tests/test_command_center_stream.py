@@ -301,3 +301,21 @@ def test_an_unknown_ticker_keeps_nothing() -> None:
     with pytest.raises(UnknownMarketError):
         routes._shared_news_report("NOSUCHTICKER")
     assert "NOSUCHTICKER" not in routes._news_locks
+
+
+def test_news_is_not_re_sent_when_only_the_rebuild_stamp_changed(monkeypatch: pytest.MonkeyPatch) -> None:
+    built: list[int] = []
+
+    def _rebuild(**kwargs):
+        built.append(1)
+        return {"as_of": str(len(built)), "items": ["a"] if len(built) < 3 else ["b", "a"]}
+
+    monkeypatch.setattr("src.trade.hub_bridge.load_hub_plan_artifact", lambda ticker, kind: {"spot": 24000.0})
+    monkeypatch.setattr("trade_integrations.context.hub.load_index_research_json", lambda ticker: None)
+    monkeypatch.setattr("trade_integrations.dataflows.news_hub_bridge.resolve_news_impact", _rebuild)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_NEWS_POLL_SECONDS", 0.0)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_NEWS_TTL_SECONDS", 0.0)
+
+    frames = [data for event, data in _drive("", "NIFTY", alive_ticks=3) if event == "news"]
+
+    assert len(built) == 3 and len(frames) == 2

@@ -191,7 +191,8 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
             last_news_poll = now
             try:
                 report = await asyncio.to_thread(_shared_news_report, ticker)
-                snapshot = _command_center_snapshot_hash(report)
+                # Every rebuild stamps a new `as_of`, which the page does not show: it is not a change.
+                snapshot = _command_center_snapshot_hash({k: v for k, v in report.items() if k != "as_of"})
                 if snapshot != last_news_snapshot:
                     last_news_snapshot = snapshot
                     yield _command_center_sse_frame("news", {"status": "ok", "ticker": ticker, "report": report})
