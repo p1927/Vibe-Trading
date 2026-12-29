@@ -257,3 +257,16 @@ describe("one writer, latest request wins", () => {
     fireEvent.click(screen.getByText("2026-10-01")); // collapse again: no throw
   });
 });
+
+describe("a story that was never scored", () => {
+  it("reads as pending, not as a declined forecast", async () => {
+    const report = {
+      status: "ok",
+      summary: { approved_count: 1, partial_count: 0 },
+      items: [{ id: "a", title: "A story", predicted_impact: {}, actual_impact: null }],
+    };
+    render(<NewsImpactPanel horizonDays={14} externalReport={report as never} />);
+    expect((await screen.findByText("Model predicted")).nextElementSibling).toHaveTextContent("Pending");
+    expect(screen.queryByText("No forecast")).toBeNull();
+  });
+});
