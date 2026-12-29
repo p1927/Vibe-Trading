@@ -367,8 +367,8 @@ def execute_basket(
             # Let past the limits as a close (D717): OpenAlgo must prove it still closes, or a repeat sent before the
             # position book moved would open the other side.
             payload["require_reduce_only"] = True
-        if execution_mode == "paper":
-            payload["require_analyze"] = True  # closes the window between the check above and the send
+        # Closes the window between the check above and the send, in both directions.
+        payload["require_analyze" if execution_mode == "paper" else "require_live"] = True
         from trade_integrations.monitor.manual_basket import (
             after_manual_order,
             queue_manual_order,

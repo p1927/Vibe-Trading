@@ -313,12 +313,13 @@ def test_a_basket_never_goes_out_in_another_mode_than_confirmed(env, monkeypatch
 
 @pytest.mark.unit
 @pytest.mark.parametrize("analyze", [True, False])
-def test_only_a_paper_basket_asks_openalgo_to_refuse_live(env, monkeypatch, analyze):
-    """OpenAlgo re-checks on the branch that routes the order, so a toggle after our check stays paper-only."""
+def test_a_basket_asks_openalgo_to_refuse_the_other_mode(env, monkeypatch, analyze):
+    """OpenAlgo re-checks on the branch that routes the order, so a toggle after our check sends nothing."""
     monkeypatch.setenv("OPENALGO_PAPER_MODE", "false")
     env.analyze = analyze
     _run(env, widget=_widget(), orders=[ORDER])
     assert _basket_posts(env)[0][1].get("require_analyze", False) is analyze
+    assert _basket_posts(env)[0][1].get("require_live", False) is (not analyze)
 
 
 @pytest.mark.unit
