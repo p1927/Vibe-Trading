@@ -1640,6 +1640,25 @@ def get_index_ledger_misses(
         raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
 
 
+@trade_router.get("/index-prediction/options-ledger-misses", response_model=IndexLedgerMissesResponse)
+def get_options_ledger_misses(
+    underlying: str = "NIFTY",
+    limit: int = 200,
+    _auth: None = Depends(require_local_or_auth),
+) -> IndexLedgerMissesResponse:
+    """The options ledger's wrong calls for one underlying, with their category and surprise flag."""
+    try:
+        from trade_integrations.dataflows.prediction_ledger_bridge import read_options_ledger_misses
+        from src.trade.hub_bridge import ensure_trade_stack_path
+
+        ensure_trade_stack_path()
+        out = read_options_ledger_misses(underlying, limit=max(1, min(limit, 1000)))
+        return IndexLedgerMissesResponse(ticker=underlying.upper(), **out)
+    except Exception as exc:
+        logger.exception("options ledger-misses failed for %s", underlying)
+        raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
+
+
 @trade_router.get("/index-prediction/quant-review", response_model=IndexQuantReviewResponse)
 def get_index_quant_review(
     ticker: str = "NIFTY",

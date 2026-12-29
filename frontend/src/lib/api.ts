@@ -2159,6 +2159,8 @@ export const api = {
   /** The live ledger's reconciled misses: RCA + counterfactual + surprise_flag (same row shape as the backtest miss report). */
   getIndexLedgerMisses: (limit = 200) =>
     request<IndexLedgerMissesResponse>(`/trade/index-prediction/ledger-misses?limit=${limit}`),
+  getOptionsLedgerMisses: (underlying: string) =>
+    request<OptionsLedgerMissesResponse>(`/trade/index-prediction/options-ledger-misses?underlying=${encodeURIComponent(underlying)}`),
   getIndexFanDelta: () => request<IndexReportResponse<FanDeltaReport>>(`/trade/index-prediction/fan-delta`),
   getIndexExecutionBacktest: (refresh = false) =>
     request<IndexReportResponse<ExecutionBacktestReport>>(`/trade/index-prediction/execution-backtest?refresh=${refresh}`),
@@ -6756,6 +6758,25 @@ export interface IndexCounterfactualReport {
   };
   rows?: IndexCounterfactualRow[];
   misses?: IndexCounterfactualRow[];
+}
+
+export interface OptionsLedgerMiss {
+  predicted_at: string;
+  expiry_date: string;
+  strategy_name: string;
+  prediction_view: string;
+  expected_move_pct: number | null;
+  actual_return_pct: number;
+  miss_category: string;
+  surprise_flag: boolean;
+}
+
+export interface OptionsLedgerMissesResponse {
+  status: string;
+  report: {
+    misses: OptionsLedgerMiss[];
+    summary: { miss_count: number; surprise_count: number; miss_categories: Record<string, number> };
+  } | null;
 }
 
 export interface IndexLedgerMissesResponse {
