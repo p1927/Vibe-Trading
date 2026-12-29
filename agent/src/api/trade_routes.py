@@ -1209,270 +1209,17 @@ def get_index_prediction_factors(
         return IndexFactorCatalogResponse(status="ok", **payload)
 
 
-@trade_router.get("/capture-registry", response_model=CaptureRegistryResponse)
-def get_capture_registry(
-    entity_id: str = "NIFTY",
-    _auth: None = Depends(require_local_or_auth),
-) -> CaptureRegistryResponse:
-    """Return hub capture registry, factor tiers, and storage stats."""
-    key = _ticker_key(entity_id, default="")
-    with bad_gateway_on_error(logger, "capture-registry get failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.hub_capture.registry import (
-            build_capture_stats,
-            build_factor_tree,
-            load_registry,
-        )
-        from trade_integrations.hub_capture.rollup import capture_coverage_stats
-
-        reg = load_registry()
-        return CaptureRegistryResponse(
-            status="ok",
-            registry=reg,
-            factor_tree=build_factor_tree(),
-            stats=build_capture_stats(key),
-            coverage=capture_coverage_stats(entity_id=key),
-        )
-
-
-@trade_router.put("/capture-registry", response_model=CaptureRegistryResponse)
-def update_capture_registry(
-    body: CaptureRegistryUpdateRequest,
-    _auth: None = Depends(require_local_or_auth),
-) -> CaptureRegistryResponse:
-    """Update capture settings for an entity (v1: NIFTY)."""
-    key = _ticker_key(body.entity_id, default="")
-    with bad_gateway_on_error(logger, "capture-registry update failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.hub_capture.registry import (
-            build_capture_stats,
-            build_factor_tree,
-            load_registry,
-            set_capture_enabled,
-        )
-        from trade_integrations.hub_capture.rollup import capture_coverage_stats
-
-        set_capture_enabled(key, body.patch.capture_enabled)
-        reg = load_registry()
-        return CaptureRegistryResponse(
-            status="ok",
-            registry=reg,
-            factor_tree=build_factor_tree(),
-            stats=build_capture_stats(key),
-            coverage=capture_coverage_stats(entity_id=key),
-        )
-
-
-@trade_router.post("/capture-registry/backfill")
-def run_capture_registry_backfill(
-    body: CaptureRegistryBackfillRequest,
-    _auth: None = Depends(require_local_or_auth),
-) -> Dict[str, Any]:
-    """Backfill proprietary NIFTY factor history (participant OI, flows)."""
-    key = _ticker_key(body.entity_id, default="")
-    with bad_gateway_on_error(logger, "capture-registry backfill failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.hub_capture.intraday import run_capture_backfill
-
-        return run_capture_backfill(entity_id=key, days=max(30, min(body.days, 730)))
-
-
-@trade_router.post("/capture-registry/intraday")
-def run_capture_registry_intraday(
-    entity_id: str = "NIFTY",
-    _auth: None = Depends(require_local_or_auth),
-) -> Dict[str, Any]:
-    """Run one intraday chain capture now (OpenAlgo → hub)."""
-    key = _ticker_key(entity_id, default="")
-    with bad_gateway_on_error(logger, "capture-registry intraday failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.hub_capture.intraday import run_intraday_capture
-
-        return run_intraday_capture(entity_id=key)
-
-
-@trade_router.get("/hub/status", response_model=HubStatusResponse)
-def get_hub_status(
-    entity_id: str = "NIFTY",
-    search: str | None = None,
-    sort: str = "relevance",
-    page: int = 1,
-    page_size: int = 20,
-    window_hours: int | None = None,
-    provenance: str | None = None,
-    detail: str = "summary",
-    _auth: None = Depends(require_local_or_auth),
-) -> HubStatusResponse:
-    """Return hub inventory: staging queue, verified news, cache health, capture stats.
-
-    ``detail=full`` additionally runs the LLM-Wiki network probes in the news_pipeline block.
-    The default is deliberately cheap: this endpoint is polled every 30s by the Hub page.
-    """
-    key = _ticker_key(entity_id, default="")
-    size = max(1, min(int(page_size or 20), 100))
-    current_page = max(1, int(page or 1))
-    with bad_gateway_on_error(logger, "hub status failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.hub_storage.hub_status import build_hub_status
-        from trade_integrations.dataflows.news_hub_bridge import apply_news_feed_to_hub
-
-        # The feed pool has to cover every page the client can ask for, so the
-        # inventory load scales with the requested page rather than the old 50.
-        pool_size = max(50, min(current_page * size + size, 400))
-        news_since: str | None = None
-        if window_hours is not None and int(window_hours) > 0:
-            # A window is filtered at the source (parquet/JSONL scan), not by
-            # truncating an already-capped pool, so it isn't limited to the
-            # page-scaled pool_size above.
-            news_since = (datetime.now(timezone.utc) - timedelta(hours=int(window_hours))).isoformat()
-        hub = build_hub_status(
-            entity_id=key, news_limit=pool_size, news_since=news_since, detail=detail
-        )
-        page_meta = apply_news_feed_to_hub(
-            hub,
-            ticker=key,
-            search=search,
-            sort=sort,
-            page=current_page,
-            page_size=size,
-            window_hours=window_hours,
-            provenance=provenance,
-        )
-        return HubStatusResponse(status="ok", hub=hub, news_page=HubNewsPage(**page_meta))
-
-
-@trade_router.post("/hub/staging/drain", response_model=HubStagingDrainResponse)
-def drain_hub_staging(
-    entity_id: str = "NIFTY",
-    limit: int = 20,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubStagingDrainResponse:
-    """Manually process a batch of queued staging news refs."""
-    key = _ticker_key(entity_id, default="")
-    with bad_gateway_on_error(logger, "hub staging drain failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import process_staging_batch
-
-        summary = process_staging_batch(ticker=key, limit=max(1, min(limit, 100)))
-        if summary.get("pipeline_paused") or summary.get("paused"):
-            return HubStagingDrainResponse(
-                status="paused",
-                summary=summary,
-                message=str(summary.get("pause_reason") or "News distillation pipeline is paused."),
-            )
-        return HubStagingDrainResponse(status="ok", summary=summary)
-
-
-@trade_router.get("/hub/news-pipeline/config", response_model=HubNewsPipelineConfigResponse)
-def get_hub_news_pipeline_config(
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsPipelineConfigResponse:
-    """Return hub news ingest/distill schedule (env defaults + hub override file)."""
-    with bad_gateway_on_error(logger, "hub news pipeline config read failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import get_pipeline_config
-
-        return HubNewsPipelineConfigResponse(status="ok", config=get_pipeline_config())
-
-
-@trade_router.patch("/hub/news-pipeline/config", response_model=HubNewsPipelineConfigResponse)
-def patch_hub_news_pipeline_config(
-    body: HubNewsPipelineConfigUpdate,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsPipelineConfigResponse:
-    """Update persisted pipeline config and sync scheduled job crons."""
-    try:
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import update_pipeline_config
-
-        patch = {k: v for k, v in body.model_dump().items() if v is not None}
-        payload = update_pipeline_config(patch)
-        return HubNewsPipelineConfigResponse(status="ok", config=payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("hub news pipeline config update failed")
-        raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
-
-
-@trade_router.get("/hub/news-events/calendar", response_model=HubNewsEventsCalendarResponse)
-def get_hub_news_events_calendar(
-    start: Optional[str] = None,
-    end: Optional[str] = None,
-    ticker: str = "NIFTY",
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsEventsCalendarResponse:
-    """News-extracted future events across the whole corpus, each resolved back to its
-    source article(s) for the Hub Events calendar view."""
-    with bad_gateway_on_error(logger, "hub news events calendar read failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import (
-            now_instant,
-            list_extracted_future_events,
-            query_verified_news,
-        )
-
-        rows = list_extracted_future_events(market="IN", start=start, end=end)
-
-        # Resolve all source articles with a single bulk read rather than one facade
-        # call per event_id — get_distilled_event() reloads the whole events frame on
-        # every call, so calling it in a per-row loop is an N+1 that times out once the
-        # corpus has more than a handful of events.
-        article_by_id: Dict[str, HubNewsCalendarEventArticle] = {}
-        for raw in query_verified_news(as_of=now_instant(), ticker=ticker, market="IN", include_rejected=True, limit=10_000):
-            event_id = str(raw.get("event_id") or raw.get("id") or "")
-            if not event_id:
-                continue
-            sources = raw.get("sources") or raw.get("references") or []
-            first = sources[0] if sources and isinstance(sources[0], dict) else {}
-            article_by_id[event_id] = HubNewsCalendarEventArticle(
-                event_id=event_id,
-                title=str(raw.get("title") or ""),
-                url=str(raw.get("url") or first.get("url") or ""),
-                publisher=str(first.get("publisher") or first.get("vendor") or ""),
-                source=str(raw.get("source") or first.get("vendor") or ""),
-                verification_status=str(raw.get("verification_status") or ""),
-                predicted_impact=(raw.get("predicted_impact") or None),
-                actual_impact=(raw.get("actual_impact") or None),
-            )
-
-        events: List[HubNewsCalendarEvent] = []
-        for row in rows:
-            event_ids = [str(eid) for eid in (row.get("source_event_ids") or []) if eid]
-            articles = [article_by_id[eid] for eid in event_ids if eid in article_by_id]
-            events.append(
-                HubNewsCalendarEvent(
-                    date=str(row.get("date") or ""),
-                    event=str(row.get("event") or ""),
-                    type=str(row.get("type") or ""),
-                    timeline_phrase=str(row.get("timeline_phrase") or ""),
-                    date_confidence=str(row.get("date_confidence") or ""),
-                    index_impact_mechanism=str(row.get("index_impact_mechanism") or ""),
-                    verification_status=str(row.get("verification_status") or ""),
-                    fact_check=row.get("fact_check"),
-                    articles=articles,
-                )
-            )
-
-        return HubNewsEventsCalendarResponse(status="ok", events=events)
+from .trade_hub_admin_routes import (  # noqa: E402,F401
+    drain_hub_staging,
+    get_capture_registry,
+    get_hub_news_events_calendar,
+    get_hub_news_pipeline_config,
+    get_hub_status,
+    patch_hub_news_pipeline_config,
+    run_capture_registry_backfill,
+    run_capture_registry_intraday,
+    update_capture_registry,
+)
 
 # Routes below live in src/api/trade_model_adapters_routes.py. The import sits here so they register on trade_router
 # in their original order; the names are re-exported because callers and tests patch/import them from trade_routes.
@@ -1487,304 +1234,17 @@ from .trade_model_adapters_routes import (  # noqa: E402,F401
 )
 
 
-@trade_router.post("/hub/news-pipeline/maintenance", response_model=HubStagingDrainResponse)
-def run_hub_news_maintenance_now(
-    entity_id: str = "NIFTY",
-    lookback_days: int = 365,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubStagingDrainResponse:
-    """Run full entity maintainer: repair, backfill, compact, cleanup, rollup."""
-    key = _ticker_key(entity_id, default="")
-    with bad_gateway_on_error(logger, "hub news maintenance failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import run_entity_worker_job as run_hub_news_entity_job
-
-        summary = run_hub_news_entity_job(
-            {
-                "ticker": key,
-                "mode": "maintenance",
-                "batch_size": 200,
-                "lookback_days": max(7, min(lookback_days, 730)),
-            }
-        )
-        if summary.get("pipeline_paused"):
-            return HubStagingDrainResponse(
-                status="paused",
-                summary=summary,
-                message=str(summary.get("pause_reason") or "News distillation pipeline is paused."),
-            )
-        if summary.get("had_errors"):
-            return HubStagingDrainResponse(
-                status="partial",
-                summary=summary,
-                message="Maintainer finished with one or more stage errors; see summary.had_errors.",
-            )
-        return HubStagingDrainResponse(status="ok", summary=summary)
-
-
-@trade_router.post("/hub/news-pipeline/ingest", response_model=HubStagingDrainResponse)
-def run_hub_news_ingest_now(
-    body: HubNewsIngestRequest,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubStagingDrainResponse:
-    """Trigger ingest immediately (full or light mode)."""
-    key = _ticker_key(body.ticker)
-    mode = (body.mode or "full").strip().lower()
-    with bad_gateway_on_error(logger, "hub news ingest now failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import run_hub_news_ingest
-
-        summary = run_hub_news_ingest(
-            ticker=key,
-            mode=mode,
-            sources=body.sources or "default",
-            lookback_days=body.lookback_days, market=market_for_ticker(key),
-        )
-        if summary.get("blocked") or (
-            summary.get("pipeline_paused")
-            and str(summary.get("pause_reason") or "") == "llm_wiki_unavailable"
-        ):
-            return HubStagingDrainResponse(
-                status="paused",
-                summary=summary,
-                message=str(
-                    summary.get("user_message")
-                    or summary.get("pause_reason")
-                    or "News ingest blocked — LLM-Wiki unavailable."
-                ),
-            )
-        if summary.get("pipeline_paused"):
-            return HubStagingDrainResponse(
-                status="paused",
-                summary=summary,
-                message=str(summary.get("pause_reason") or "News distillation pipeline is paused."),
-            )
-        return HubStagingDrainResponse(status="ok", summary=summary)
-
-
-@trade_router.get("/hub/factor-registry-gaps", response_model=FactorRegistryGapReviewResponse)
-def get_factor_registry_gaps(
-    status: str | None = None,
-    limit: int = 100,
-    _auth: None = Depends(require_local_or_auth),
-) -> FactorRegistryGapReviewResponse:
-    """Factor names the news attribution pass could not place in `factors.registry`.
-
-    Refreshed at the end of every `process_staging_batch`, so this is a plain read — it does not
-    rescan or recompute. `status` filters to pending / accepted / ignored.
-    """
-    try:
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import factor_registry_gap_review
-
-        payload = factor_registry_gap_review(status=status, limit=max(1, min(int(limit or 100), 500)))
-        return FactorRegistryGapReviewResponse(
-            status="ok",
-            accepted_means=str(payload.get("accepted_means") or ""),
-            counts={str(k): int(v) for k, v in (payload.get("counts") or {}).items()},
-            candidates=[FactorRegistryGapCandidate(**row) for row in (payload.get("candidates") or [])],
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("factor registry gap review failed")
-        raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
-
-
-@trade_router.post("/hub/factor-registry-gaps/decision", response_model=FactorRegistryGapDecisionResponse)
-def decide_factor_registry_gap_route(
-    body: FactorRegistryGapDecisionRequest,
-    _auth: None = Depends(require_local_or_auth),
-) -> FactorRegistryGapDecisionResponse:
-    """Accept, ignore, or reset one registry-gap candidate.
-
-    `accepted` queues the name for a hand-written `FactorSpec`; it does **not** write anything
-    into `factors.registry`, which is built from Python source. Decisions are sticky — an
-    answered name does not return to `pending` when the pipeline sees it again.
-    """
-    try:
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import decide_factor_registry_gap
-
-        entry = decide_factor_registry_gap(
-            str(body.candidate or ""),
-            str(body.decision or ""),
-            note=str(body.note or ""),
-        )
-        return FactorRegistryGapDecisionResponse(
-            status="ok",
-            candidate=FactorRegistryGapCandidate(**entry),
-        )
-    except ValueError as exc:
-        # A bad candidate/decision is the caller's error, not a server fault — a 502 here would
-        # look like the hub is down when the request was simply malformed.
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("factor registry gap decision failed")
-        raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
-
-
-@trade_router.post("/hub/news/discard", response_model=HubNewsDiscardResponse)
-def discard_hub_news(
-    body: HubNewsDiscardRequest,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsDiscardResponse:
-    """Discard one news item or discard similar cluster."""
-    key = _ticker_key(body.entity_id)
-    try:
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import (
-            discard_news_item,
-            discard_similar_items,
-            get_distilled_event,
-            list_pending_staging_refs,
-            now_instant,
-            preview_discard_similar,
-        )
-
-        reason = str(body.reason or "manual discard")
-        if body.discard_similar:
-            anchor: dict[str, Any] = {}
-            iid = str(body.item_id or "").strip()
-            if body.source_kind == "staging" or iid.startswith("ref:"):
-                for ref in list_pending_staging_refs(ticker=key, limit=10_000):
-                    if str(ref.get("ref_id") or "") == iid:
-                        anchor = {**ref, "provenance": "staging"}
-                        break
-            else:
-                ev = get_distilled_event(iid, as_of=now_instant())
-                if ev:
-                    anchor = {**ev, "provenance": "distilled_event"}
-            if not anchor:
-                raise HTTPException(status_code=404, detail=f"item not found: {iid}")
-            preview = preview_discard_similar(anchor, ticker=key)
-            result = discard_similar_items(anchor, ticker=key, reason=reason)
-            return HubNewsDiscardResponse(
-                status="ok",
-                discarded_count=int(result.get("discarded_count") or 0),
-                discard_ids=list(result.get("discard_ids") or []),
-                discarded=list(result.get("discarded") or []),
-                similar_preview=preview,
-            )
-
-        result = discard_news_item(
-            str(body.item_id or ""),
-            ticker=key,
-            source_kind=str(body.source_kind or "staging"),
-            reason=reason,
-        )
-        rows = list(result.get("discarded") or [])
-        return HubNewsDiscardResponse(
-            status="ok",
-            discarded_count=int(result.get("count") or len(rows)),
-            discard_ids=[str(r.get("discard_id") or "") for r in rows if r.get("discard_id")],
-            discarded=rows,
-        )
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("hub news discard failed")
-        raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
-
-
-@trade_router.post("/hub/news/discard/undo", response_model=HubNewsDiscardResponse)
-def undo_hub_news_discard(
-    body: HubNewsDiscardUndoRequest,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsDiscardResponse:
-    """Restore a soft-discarded news item within retention window."""
-    try:
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import undo_news_discard
-
-        result = undo_news_discard(str(body.discard_id or "").strip())
-        if not result.get("restored"):
-            return HubNewsDiscardResponse(
-                status="failed",
-                message=str(result.get("reason") or "restore failed"),
-            )
-        return HubNewsDiscardResponse(status="ok", message="restored", discarded=[result])
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("hub news discard undo failed")
-        raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
-
-
-@trade_router.get("/hub/news/discarded", response_model=HubNewsDiscardedListResponse)
-def list_hub_discarded_news(
-    entity_id: str = "NIFTY",
-    limit: int = 50,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsDiscardedListResponse:
-    """List soft-discarded news items (30d retention)."""
-    key = _ticker_key(entity_id, default="")
-    with bad_gateway_on_error(logger, "hub discarded news list failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import list_discarded_news
-
-        items = list_discarded_news(ticker=key, limit=max(1, min(limit, 200)))
-        return HubNewsDiscardedListResponse(status="ok", items=items, count=len(items))
-
-
-@trade_router.get("/hub/news-pipeline/trace/summary", response_model=HubNewsPipelineTraceSummaryResponse)
-def get_hub_news_pipeline_trace_summary(
-    entity_id: str = "NIFTY",
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsPipelineTraceSummaryResponse:
-    """Per-source and per-stage counts for the Hub news pipeline node diagram."""
-    key = _ticker_key(entity_id, default="")
-    with bad_gateway_on_error(logger, "hub news pipeline trace summary failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import pipeline_trace_summary
-
-        summary = pipeline_trace_summary(ticker=key)
-        return HubNewsPipelineTraceSummaryResponse(status="ok", summary=summary)
-
-
-@trade_router.get("/hub/news-pipeline/trace/items", response_model=HubNewsPipelineTraceItemsResponse)
-def list_hub_news_pipeline_trace_items(
-    entity_id: str = "NIFTY",
-    source: str = "",
-    stage: str = "",
-    status: str = "",
-    limit: int = 40,
-    _auth: None = Depends(require_local_or_auth),
-) -> HubNewsPipelineTraceItemsResponse:
-    """List traced refs at a given pipeline node (source and/or stage+status)."""
-    key = _ticker_key(entity_id, default="")
-    with bad_gateway_on_error(logger, "hub news pipeline trace items failed"):
-        from src.trade.hub_bridge import ensure_trade_stack_path
-
-        ensure_trade_stack_path()
-        from trade_integrations.dataflows.news_hub_bridge import list_pipeline_trace_items
-
-        items = list_pipeline_trace_items(
-            ticker=key,
-            source=source or None,
-            stage=stage or None,
-            status=status or None,
-            limit=max(1, min(limit, 200)),
-        )
-        return HubNewsPipelineTraceItemsResponse(status="ok", items=items, count=len(items))
+from .trade_hub_news_admin_routes import (  # noqa: E402,F401
+    decide_factor_registry_gap_route,
+    discard_hub_news,
+    get_factor_registry_gaps,
+    get_hub_news_pipeline_trace_summary,
+    list_hub_discarded_news,
+    list_hub_news_pipeline_trace_items,
+    run_hub_news_ingest_now,
+    run_hub_news_maintenance_now,
+    undo_hub_news_discard,
+)
 
 
 @trade_router.post("/index-prediction/simulate", response_model=SimulateIndexPredictionResponse)
@@ -1938,19 +1398,43 @@ def get_index_prediction_backtest(
         return IndexBacktestResponse(status=status, ticker=key, report=report)
 
 
+def _refuse_other_horizon(ticker: str, horizon_days: int) -> None:
+    """422 when the stored artifact's headline is for another horizon: tracks computed at one horizon must not be
+    merged into a forecast for another."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.context.hub import load_index_research_json
+
+    doc = load_index_research_json(ticker)
+    stored = ((doc.prediction or {}).get("horizon") or {}).get("days") if doc is not None else None
+    if stored and int(stored) != horizon_days:
+        raise HTTPException(
+            status_code=422,
+            detail=f"the stored {ticker} forecast is for {int(stored)} days; lab tracks at {horizon_days} days "
+            "cannot be merged into it (send persist=false to only compute)",
+        )
+
+
 @trade_router.get("/index-prediction/forecast-lab", response_model=IndexForecastLabResponse)
 @trade_router.post("/index-prediction/forecast-lab", response_model=IndexForecastLabResponse)
 def index_prediction_forecast_lab(
+    request: Request,
     ticker: str = "NIFTY",
     horizon_days: int = 14,
     mode: str = "tracks_only",
     combiner_id: str | None = None,
-    use_hub_cache: bool = True,
     body: Dict[str, Any] | None = None,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexForecastLabResponse:
-    """Plug-and-play forecast lab — independent tracks + optional combiner."""
+    """Plug-and-play forecast lab — independent tracks + optional combiner. GET only computes; a POST also merges
+    the tracks into the stored hub artifact (unless ``persist`` is false), and only at that artifact's horizon."""
     key = _ticker_key(ticker)
+    payload = body or {}
+    hz = int(payload.get("horizon_days") or horizon_days)
+    persist = request.method == "POST" and payload.get("persist", True) is not False
+    if persist:
+        _refuse_other_horizon(key, hz)
     with bad_gateway_on_error(logger, "index-prediction forecast-lab failed for %s", key):
         from trade_integrations.dataflows.index_research.prediction_algorithms.api import run_forecast_lab
         from trade_integrations.dataflows.index_research.prediction_algorithms.config import (
@@ -1974,15 +1458,10 @@ def index_prediction_forecast_lab(
                 message="INDEX_PREDICTION_LAB_ENABLED=0",
             )
 
-        payload = body or {}
-        hz = int(payload.get("horizon_days") or horizon_days)
         run_mode = str(payload.get("mode") or mode or "tracks_only")
         combiner = payload.get("combiner_id") or combiner_id
-        use_cache = payload.get("use_hub_cache", use_hub_cache)
 
-        ctx = None
-        if use_cache:
-            ctx = context_from_hub(key, horizon_days=hz)
+        ctx = context_from_hub(key, horizon_days=hz)
         if ctx is None:
             return IndexForecastLabResponse(
                 status="error",
@@ -2010,8 +1489,7 @@ def index_prediction_forecast_lab(
         )
         lab_dict = result.to_dict()
         artifact = None
-        persist = payload.get("persist", True)
-        if persist is not False:
+        if persist:
             from trade_integrations.context.hub import load_index_research_json
             from trade_integrations.dataflows.index_research.prediction_algorithms.pipeline_lab import (
                 persist_forecast_lab_to_hub,

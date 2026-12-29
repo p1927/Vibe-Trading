@@ -45,28 +45,25 @@ from src.trade.recording_wait_scheduler import JOB_TYPE_RECORDING_WAKE
 from src.scheduled_research import stuck_jobs
 # Fork-only sidecar: D11 shortest-expected-runtime-first slot admission (docs/DECISIONS.md).
 from src.scheduled_research.dispatch_admission import DispatchPool, record_dispatch_duration
-from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY, record_interrupted_run
+from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY, record_interrupted_run, run_error_detail
 # Stale-run detection and watchdog tuning live in staleness.py (a file we
 # fully own) and are re-exported here so this module's existing internal
 # call sites and external importers (lifecycle.py, index_prediction_jobs.py,
 # scheduled_routes.py) are unaffected.
 from src.scheduled_research.staleness import (
     DEFAULT_DISPATCH_TIMEOUT_MS,
-    DEFAULT_FAILURE_THRESHOLD,
     DEFAULT_FRESH_REGISTRATION_DEFER_MS,
     DEFAULT_INDEX_PLAN_REFRESH_STALE_MS,
     DEFAULT_STALE_RUNNING_MS,
     DEFAULT_STARTUP_GRACE_MS,
     DEFAULT_WATCHDOG_INTERVAL_MS,
     DISPATCH_TIMEOUT_ENV,
-    FAILURE_THRESHOLD_ENV,
     FRESH_REGISTRATION_DEFER_ENV,
     INDEX_PLAN_REFRESH_STALE_ENV,
     STALE_RUNNING_ENV,
     STARTUP_GRACE_ENV,
     WATCHDOG_INTERVAL_ENV,
     _autonomous_watch_target_running,
-    _default_failure_threshold,
     _failure_threshold_for,
     _fresh_registration_defer_ms,
     _index_plan_refresh_stale_ms,
@@ -123,7 +120,14 @@ def cap_result_summary(summary: dict[str, Any], max_bytes: int | None = None) ->
     size = _json_size(summary)
     if size <= limit:
         return summary
-    return {**_shrink(summary, limit), "truncated": True, "original_bytes": size}
+    capped = {**_shrink(summary, limit), "truncated": True, "original_bytes": size}
+    if _json_size(capped) <= limit:
+        return capped
+    # So many parts failed that their causes alone pass the cap: keep the flags and one line of them.
+    flags = {k: v for k, v in summary.items() if isinstance(v, (bool, int, float))}
+    if isinstance(summary.get("status"), str):
+        flags["status"] = summary["status"][:100]
+    return {**flags, "error": run_error_detail(capped), "truncated": True, "original_bytes": size}
 
 
 def _json_size(value: Any) -> int:
@@ -1599,8 +1603,9 @@ class ScheduledResearchExecutor:
             # 07:00 IST and is rotated by hand, D358) is a recorded failure like any other, but it is
             # retried on the schedule rather than auto-paused: pausing the headline refresh until a
             # human resumes it would outlast the outage it reports.
+            threshold = _failure_threshold_for(job, self._max_consecutive_failures)
             if not (barren_collection or _is_no_live_spot(dispatch_error)) and (
-                job.consecutive_failures >= self._max_consecutive_failures
+                job.consecutive_failures >= threshold
             ):
                 # A recurring job (every job in this store carries a schedule)
                 # must not go terminal here: JobStatus.FAILED is excluded from
@@ -1634,7 +1639,7 @@ class ScheduledResearchExecutor:
                 job.next_run_at = max(scheduled_next_run, now_ms + retry_delay)
                 if job.end_at is not None and job.next_run_at > job.end_at:
                     job.status = JobStatus.EXPIRED
-                if barren_collection and job.consecutive_failures >= self._max_consecutive_failures:
+                if barren_collection and job.consecutive_failures >= threshold:
                     # Past the threshold and still retrying: say so explicitly
                     # rather than printing a misleading "failure 4/2", so an
                     # operator reading the log sees the exemption at work
@@ -1646,7 +1651,7 @@ class ScheduledResearchExecutor:
                         "gate (last_error=%s)",
                         job.id,
                         job.consecutive_failures,
-                        self._max_consecutive_failures,
+                        threshold,
                         job.next_run_at,
                         job.last_error,
                     )
@@ -1655,7 +1660,7 @@ class ScheduledResearchExecutor:
                         "scheduled research job %s will retry after failure %d/%d at %d",
                         job.id,
                         job.consecutive_failures,
-                        self._max_consecutive_failures,
+                        threshold,
                         job.next_run_at,
                     )
         self._persist_completion(job, extra_fields={"paused": True, "auto_paused_reason": job.auto_paused_reason} if auto_paused else None)

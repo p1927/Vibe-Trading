@@ -15,6 +15,7 @@ import {
   type RetrainProposal,
   type LearningActivityEntry,
 } from "@/lib/api";
+import { LedgerMissesSummary } from "@/components/prediction/LedgerMissesPanel";
 import { carriedForwardActualCount } from "@/lib/agentBoardWealth";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { AgentPnlCurveChart, type PnlSeries } from "@/components/board/AgentPnlCurveChart";
@@ -930,6 +931,8 @@ export function AgentBoard() {
               </div>
             )}
           </section>
+
+          <LedgerMissesSummary />
         </>
       )}
     </div>

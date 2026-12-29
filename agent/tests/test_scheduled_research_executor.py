@@ -194,6 +194,23 @@ def test_cron_uses_standard_or_semantics_for_restricted_day_fields() -> None:
     assert next_due("0 0 13 * 5", friday) == _ms(2026, 6, 13, 0, 0)
 
 
+def test_a_job_failure_threshold_overrides_the_executor_default(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    job = _job("flaky", next_run_at=10)
+    job.config = {"failure_threshold": 1}
+    store.upsert(job)
+
+    async def dispatch(job: ScheduledResearchJob) -> None:
+        raise RuntimeError("boom")
+
+    async def scenario() -> None:
+        await ScheduledResearchExecutor(store, dispatch, max_consecutive_failures=3).tick(100)
+
+    asyncio.run(scenario())
+
+    assert store.get("flaky").paused
+
+
 def test_cron_wildcard_day_field_leaves_other_day_field_authoritative() -> None:
     thursday = _ms(2026, 6, 11, 0, 1)
 
@@ -204,7 +221,6 @@ def test_cron_wildcard_day_field_leaves_other_day_field_authoritative() -> None:
 def test_dispatch_failure_stays_retryable_and_tick_continues(tmp_path: Path) -> None:
     store = _store(tmp_path)
     bad_job = _job("bad", next_run_at=10)
-    bad_job.config = {"failure_threshold": 1}
     store.upsert(bad_job)
     store.upsert(_job("good", next_run_at=20))
     calls: list[str] = []

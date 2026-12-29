@@ -27,13 +27,11 @@ DEFAULT_STALE_RUNNING_MS = 45 * 60 * 1000
 DEFAULT_INDEX_PLAN_REFRESH_STALE_MS = 10 * 60 * 1000
 DEFAULT_DISPATCH_TIMEOUT_MS = DEFAULT_STALE_RUNNING_MS
 DEFAULT_WATCHDOG_INTERVAL_MS = 60 * 1000
-DEFAULT_FAILURE_THRESHOLD = 3
 STARTUP_GRACE_ENV = "SCHEDULED_RESEARCH_STARTUP_GRACE_MS"
 STALE_RUNNING_ENV = "SCHEDULED_RESEARCH_STALE_RUNNING_MS"
 INDEX_PLAN_REFRESH_STALE_ENV = "INDEX_PLAN_REFRESH_STALE_MS"
 DISPATCH_TIMEOUT_ENV = "SCHEDULED_RESEARCH_DISPATCH_TIMEOUT_MS"
 WATCHDOG_INTERVAL_ENV = "SCHEDULED_RESEARCH_WATCHDOG_INTERVAL_MS"
-FAILURE_THRESHOLD_ENV = "SCHEDULED_RESEARCH_FAILURE_THRESHOLD"
 # Defer the first run of every freshly-registered job by this many ms so that
 # a uvicorn --reload worker restart does not refire the entire scheduler on
 # every code save. The default of 30 min is shorter than every default cron in
@@ -358,17 +356,7 @@ def _watchdog_interval_ms() -> int:
     )
 
 
-def _default_failure_threshold() -> int:
-    return _env_int(
-        get_env_config().trade.scheduled_research_failure_threshold,
-        FAILURE_THRESHOLD_ENV,
-        DEFAULT_FAILURE_THRESHOLD,
-        1,
-    )
-
-
-def _failure_threshold_for(job: ScheduledResearchJob) -> int:
+def _failure_threshold_for(job: ScheduledResearchJob, default: int) -> int:
+    """Consecutive dispatch failures before `job` auto-pauses: its own `failure_threshold`, else the executor's."""
     raw = job.config.get("failure_threshold")
-    if isinstance(raw, int) and raw > 0:
-        return raw
-    return _default_failure_threshold()
+    return raw if isinstance(raw, int) and raw > 0 else default

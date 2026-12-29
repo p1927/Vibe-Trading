@@ -27,6 +27,23 @@ describe("ledger misses", () => {
     expect(screen.queryByText("note 1d")).toBeNull();
   });
 
+  it("keeps two same-day, same-horizon rows apart, each with its own counterfactual", async () => {
+    const at = (hour: string, unexplained: number) => ({
+      ...miss(14),
+      predicted_at: `2026-06-01T${hour}:00:00+00:00`,
+      learning_note: `note ${hour}`,
+      unexplained_pct: unexplained,
+    });
+    vi.spyOn(api, "getIndexLedgerMisses").mockResolvedValue({
+      ...response,
+      report: { ...response.report, misses: [at("04", 0), at("05", 0)] },
+    } as IndexLedgerMissesResponse);
+    render(<LedgerMissesPanel />);
+    fireEvent.click((await screen.findAllByText("+14d"))[1]);
+    expect(screen.getByText("note 05")).toBeTruthy();
+    expect(screen.queryByText("note 04")).toBeNull();
+  });
+
   it("digests the summary", async () => {
     vi.spyOn(api, "getIndexLedgerMisses").mockResolvedValue(response);
     const { container } = render(<LedgerMissesSummary />);

@@ -136,3 +136,14 @@ def test_why_a_late_stage_failed_survives_a_2mb_summary() -> None:
     assert capped["wiki_orphan_cleanup"]["refused"] == "would remove 525 of 803 exports"
     rows = capped["news_impact_refresh"]["rows"]
     assert rows["count"] == 330 and len(rows["first"]) == 3
+
+
+def test_cap_holds_when_every_part_failed() -> None:
+    errors = {f"s{j}": {"error": "z" * 3000} for j in range(20)}
+    summary = {"had_errors": True, **{f"stage{i}": {"status": "error", "error": "boom", **errors} for i in range(20)}}
+
+    capped = cap_result_summary(summary)
+
+    assert _size(capped) < 50_000
+    assert capped["had_errors"] is True
+    assert "boom" in run_error_detail(capped)
