@@ -253,7 +253,7 @@ def _compute_profile(df: pd.DataFrame) -> dict[str, Any]:
         total_pnl = round(rts_df["pnl"].sum(), 2)
         # Cumulative PnL → max drawdown
         cum = rts_df.sort_values("sell_dt")["pnl"].cumsum()
-        running_max = cum.cummax()
+        running_max = cum.cummax().clip(lower=0.0)  # the curve starts at 0: opening losses are drawdown
         drawdown = (cum - running_max).min()
         max_drawdown = round(float(drawdown), 2) if pd.notna(drawdown) else 0.0
     else:
@@ -499,7 +499,7 @@ def _apply_filter(df: pd.DataFrame, expr: str) -> pd.DataFrame:
     Supports:
         - "YYYY-MM to YYYY-MM" or "YYYY-MM-DD to YYYY-MM-DD" (date range)
         - "symbol=XXX" (exact match)
-        - "market=china_a|us|hk|crypto"
+        - "market=china_a|india|us|hk|crypto"
 
     Args:
         df: Standardized DataFrame.
@@ -507,30 +507,21 @@ def _apply_filter(df: pd.DataFrame, expr: str) -> pd.DataFrame:
 
     Returns:
         Filtered DataFrame (may be empty).
+
+    Raises:
+        ValueError: The expression is not one of the forms above, or its date range is bad or inverted.
     """
     expr = expr.strip()
     if not expr:
         return df
 
     if " to " in expr:
-        try:
-            lo_raw, hi_raw = (p.strip() for p in expr.split(" to ", 1))
-            lo_month = re.fullmatch(r"\d{4}-\d{2}", lo_raw) is not None
-            hi_month = re.fullmatch(r"\d{4}-\d{2}", hi_raw) is not None
-            lo_format = "%Y-%m" if lo_month else "%Y-%m-%d"
-            hi_format = "%Y-%m" if hi_month else "%Y-%m-%d"
-            lo = pd.to_datetime(lo_raw, format=lo_format, errors="raise")
-            hi_base = pd.to_datetime(hi_raw, format=hi_format, errors="raise")
-            hi = (
-                hi_base + pd.offsets.MonthBegin(1)
-                if hi_month
-                else hi_base + pd.Timedelta(days=1)
-            )
-        except ValueError:
-            raise
-        except Exception as exc:
-            logger.warning("filter date parse failed: %s", exc)
-            return df
+        lo_raw, hi_raw = (p.strip() for p in expr.split(" to ", 1))
+        lo_month = re.fullmatch(r"\d{4}-\d{2}", lo_raw) is not None
+        hi_month = re.fullmatch(r"\d{4}-\d{2}", hi_raw) is not None
+        lo = pd.to_datetime(lo_raw, format="%Y-%m" if lo_month else "%Y-%m-%d", errors="raise")
+        hi_base = pd.to_datetime(hi_raw, format="%Y-%m" if hi_month else "%Y-%m-%d", errors="raise")
+        hi = hi_base + (pd.offsets.MonthBegin(1) if hi_month else pd.Timedelta(days=1))
         # Mirror alpha_bench _parse_period: reject inverted ranges.
         if lo >= hi:
             raise ValueError(f"inverted date filter: {expr!r}")
@@ -540,7 +531,8 @@ def _apply_filter(df: pd.DataFrame, expr: str) -> pd.DataFrame:
         key, val = (p.strip() for p in expr.split("=", 1))
         if key in df.columns:
             return df[df[key].astype(str).str.upper() == val.upper()]
-    return df
+    # Never analyse the whole journal under a filter that was not applied.
+    raise ValueError(f"unknown filter: {expr!r}")
 
 
 def analyze_trade_journal(file_path: str, analysis_type: str = "full", filter_expr: str = "") -> str:
