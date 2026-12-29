@@ -81,7 +81,7 @@ _SPA_FALLBACK_BLOCK_PREFIXES: tuple[str, ...] = (
     "scheduler-registry",
     "trading/",
     "knowledge/",
-    "execution-advisor",
+    "execution-advisor/",
     "options/",
     "auth/",
     "system/",

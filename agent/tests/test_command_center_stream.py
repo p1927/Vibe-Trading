@@ -51,6 +51,11 @@ def _drive(agent_id: str, ticker: str, alive_ticks: int) -> list[tuple[str, str]
 
 
 @pytest.fixture(autouse=True)
+def _no_shared_news_report() -> None:
+    routes._news_cache.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     real_sleep = asyncio.sleep
     monkeypatch.setattr(routes.asyncio, "sleep", lambda *_a, **_kw: real_sleep(0))
@@ -230,3 +235,43 @@ def test_a_recovered_leg_is_re_sent_even_when_its_data_did_not_change(monkeypatc
     events = [e for e, _ in _drive("aa_one", "NIFTY", alive_ticks=3) if e.startswith("positions")]
 
     assert events == ["positions", "positions_error", "positions"]
+
+
+def test_concurrent_streams_share_one_news_rebuild_per_ticker(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr("trade_integrations.context.hub.load_index_research_json", lambda ticker: None)
+    calls: list[str] = []
+
+    def _rebuild(**kwargs):
+        calls.append(kwargs["ticker"])
+        time.sleep(0.05)
+        return {"n": len(calls)}
+
+    monkeypatch.setattr("trade_integrations.dataflows.news_hub_bridge.resolve_news_impact", _rebuild)
+    with ThreadPoolExecutor(4) as pool:
+        reports = list(pool.map(routes._shared_news_report, ["NIFTY"] * 4))
+    assert calls == ["NIFTY"] and reports == [{"n": 1}] * 4
+
+    routes._shared_news_report("BANKNIFTY")
+    assert calls == ["NIFTY", "BANKNIFTY"]  # per ticker
+
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_NEWS_TTL_SECONDS", 0.0)  # expired
+    assert routes._shared_news_report("NIFTY") == {"n": 3}
+
+
+def test_a_failed_news_rebuild_is_not_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("trade_integrations.context.hub.load_index_research_json", lambda ticker: None)
+    outcomes = [RuntimeError("hub unreadable"), {"items": []}]
+
+    def _rebuild(**_kwargs):
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr("trade_integrations.dataflows.news_hub_bridge.resolve_news_impact", _rebuild)
+    with pytest.raises(RuntimeError):
+        routes._shared_news_report("NIFTY")
+    assert routes._shared_news_report("NIFTY") == {"items": []}

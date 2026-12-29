@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from src.api.helpers import redacted_error_detail
@@ -84,6 +86,35 @@ def _command_center_snapshot_hash(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, default=str, sort_keys=True)
 
 
+#: One rebuild costs ~0.4 CPU-s on NIFTY, so every open page shares it. Kept below the news poll
+#: interval, so a single page still gets a fresh rebuild on each of its own polls.
+_COMMAND_CENTER_NEWS_TTL_SECONDS = 15.0
+_news_cache: dict[str, tuple[float, dict[str, Any]]] = {}  # ticker -> (rebuild start, report)
+_news_locks: dict[str, threading.Lock] = {}
+
+
+def _shared_news_report(ticker: str) -> dict[str, Any]:
+    """The hub rebuild of `ticker`'s news impact, run once for all streams per TTL (a failure is not kept)."""
+    with _news_locks.setdefault(ticker, threading.Lock()):
+        cached = _news_cache.get(ticker)
+        started = time.monotonic()
+        if cached and started - cached[0] < _COMMAND_CENTER_NEWS_TTL_SECONDS:
+            return cached[1]
+        from trade_integrations.context.hub import load_index_research_json
+        from trade_integrations.dataflows import news_hub_bridge
+
+        report = news_hub_bridge.resolve_news_impact(
+            ticker=ticker,
+            doc=load_index_research_json(ticker),
+            limit=12,
+            horizon_days=7,
+            force_rebuild=True,
+            market=market_for_ticker(ticker),
+        )
+        _news_cache[ticker] = (started, report)
+        return report
+
+
 async def _command_center_event_stream(agent_id: str, ticker: str, request: Request):
     """Server-push replacement for Command Center's client-side poll timers +
     manual refresh buttons — per user request (see
@@ -156,21 +187,7 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
         if now - last_news_poll >= _COMMAND_CENTER_NEWS_POLL_SECONDS:
             last_news_poll = now
             try:
-                from trade_integrations.context.hub import load_index_research_json
-                from trade_integrations.dataflows import news_hub_bridge
-
-                def _load_news() -> Any:
-                    doc = load_index_research_json(ticker)
-                    return news_hub_bridge.resolve_news_impact(
-                        ticker=ticker,
-                        doc=doc,
-                        limit=12,
-                        horizon_days=7,
-                        force_rebuild=True,
-                        market=market_for_ticker(ticker),
-                    )
-
-                report = await asyncio.to_thread(_load_news)
+                report = await asyncio.to_thread(_shared_news_report, ticker)
                 snapshot = _command_center_snapshot_hash(report)
                 if snapshot != last_news_snapshot:
                     last_news_snapshot = snapshot

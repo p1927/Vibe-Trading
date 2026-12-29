@@ -323,7 +323,7 @@ def fetch_latest_option_chain(
     has been recorded yet for this underlying/exchange.
 
     When ``expiry_date`` isn't given, the "nearest expiry" default is anchored on the real
-    India trading date, not on ``latest_day`` — the recorded archive can lag behind today by a
+    India trading date (the next day from the 15:30 close), not on ``latest_day`` — the recorded archive can lag behind today by a
     session or more, and picking "nearest expiry >= latest_day" against a stale ``latest_day``
     can resolve an expiry that has since passed by the time it's actually served (see
     .claude/backlog/items/2026-08-27-india-chain-default-expiry-resolves-past-date.md). The
@@ -346,9 +346,10 @@ def fetch_latest_option_chain(
         return None
     expiry_anchor = None
     if not expiry_date:
-        from trade_integrations.dataflows.company_research.market import india_trading_date
+        from trade_integrations.dataflows.company_research.market import india_now
+        from trade_integrations.stock_simulator.options.synthesizer import effective_listing_day
 
-        expiry_anchor = india_trading_date()
+        expiry_anchor = effective_listing_day(india_now())  # today's contract is gone from the 15:30 close
     result = fetch_option_chain(
         underlying=underlying, exchange=exchange, spot=bar.close, sim_now=day_end,
         expiry_date=expiry_date, strike_count=strike_count, expiry_anchor=expiry_anchor,

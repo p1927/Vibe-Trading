@@ -278,7 +278,8 @@ class _FakeLatestBar:
         self.close = close
 
 
-def test_fetch_latest_option_chain_anchors_default_expiry_on_real_trading_date(monkeypatch) -> None:
+@pytest.mark.parametrize("clock, anchor_day", [("15:29", 27), ("15:30", 28)])
+def test_fetch_latest_option_chain_anchors_default_expiry_on_real_trading_date(monkeypatch, clock, anchor_day) -> None:
     """Regression test for the "resolved expiry is already in the past" bug: when
     `recorded_index_days`' latest day lags behind the real India trading date (recorder gap),
     `expiry_date=None`'s default "nearest expiry" must still be resolved against real
@@ -293,15 +294,16 @@ def test_fetch_latest_option_chain_anchors_default_expiry_on_real_trading_date(m
     )
     monkeypatch.setattr(mod, "_ensure_stock_history", lambda: fake)
     monkeypatch.setattr(
-        "trade_integrations.dataflows.company_research.market.india_trading_date",
-        lambda: dt.date(2026, 8, 27),
+        "trade_integrations.dataflows.company_research.market.india_now",
+        lambda: dt.datetime.fromisoformat(f"2026-08-27T{clock}:00+05:30"),
     )
 
     result = mod.fetch_latest_option_chain(underlying="NIFTY", exchange="NSE_INDEX")
 
     assert result is not None
     assert result["as_of"] == "2026-08-25"
-    assert fake.option_chain_at_calls[0]["expiry_anchor"] == dt.date(2026, 8, 27)
+    # From the 15:30 close today's contract has expired: the default rolls past it.
+    assert fake.option_chain_at_calls[0]["expiry_anchor"] == dt.date(2026, 8, anchor_day)
 
 
 def test_fetch_latest_option_chain_skips_anchor_when_expiry_date_given(monkeypatch) -> None:
