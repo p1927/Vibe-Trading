@@ -67,7 +67,7 @@ export function Runtime() {
 
     if (mode === "initial") setLoading(true);
     else setRefreshing(true);
-    setError(null);
+    // `error` stays until a read succeeds: clearing it here blanked the page for the whole request.
     setConnectorsError(null);
 
     const connectorsPromise = api.getTradingConnectors(controller.signal).catch((err) => {
@@ -89,6 +89,7 @@ export function Runtime() {
       const next = await api.getLiveStatus(controller.signal);
       if (!mountedRef.current || !isCurrentStatusRequest(activeRequestRef.current, requestId, controller)) return;
       setStatus(next);
+      setError(null);
     } catch (err) {
       // Same abort rationale as above: a refresh / unmount aborting this
       // fetch is not a status-load failure. Swallow silently.

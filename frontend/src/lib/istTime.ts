@@ -33,7 +33,7 @@ export function formatIst(value: string | number | Date | null | undefined): str
   const date = toDate(value);
   if (!date) return "—";
   // en-GB puts a comma-less "15 Oct 2026, 09:30"; normalise to exactly one comma.
-  return `${DATE_TIME.format(date).replace(/,/g, "").replace(/^(\d{1,2} \w{3} \d{4}) /, "$1, ")} IST`;
+  return `${DATE_TIME.format(date).replace(/,/g, "").replace(/^(\d{1,2} \w+ \d{4}) /, "$1, ")} IST`;
 }
 
 const TIME_HM = new Intl.DateTimeFormat("en-GB", {

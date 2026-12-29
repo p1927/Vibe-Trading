@@ -810,4 +810,22 @@ describe("Runtime page", () => {
       expect(order).toEqual(["bravo", "delta", "alpha", "charlie"]);
     });
   });
+
+  it("keeps the unavailable card on screen while the next poll is still in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.getLiveStatus.mockRejectedValueOnce(new Error("backend down")).mockReturnValue(new Promise(() => {}));
+      render(<Runtime />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(screen.getByText("backend down")).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(screen.getByText("backend down")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

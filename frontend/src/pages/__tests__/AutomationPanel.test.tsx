@@ -58,6 +58,8 @@ it("keeps historical progress separate from offline execution", async () => {
   render(<AutomationPanel account="one" />);
   expect(await screen.findByText("automation.offline")).toBeVisible();
   expect(screen.getByText(/2026-12-11/)).toBeVisible();
+  // the one IST formatter, with its zone named
+  expect(screen.getAllByText(/21 Sept? 2026, 19:43 IST/).length).toBeGreaterThan(0);
   expect(screen.getByText("paper.advance")).toBeEnabled();
   expect(screen.getByText("automation.unknown")).toBeVisible();
 });
@@ -159,4 +161,11 @@ it("explains account incidents in the current status and history", async () => {
   fireEvent.click(screen.getByText("automation.history"));
   expect(screen.getByText(/portfolio.comparison.flowBreak/)).toBeVisible();
   expect(screen.queryByText(/strategy_digest_mismatch|cashflow_break/)).toBeNull();
+});
+
+it("labels the next run only with the zone it is printed in (IST)", async () => {
+  respond();
+  render(<AutomationPanel account="one" />);
+  expect(await screen.findByText(/2033, 09:03 IST/)).toBeVisible();
+  expect(screen.getByText("automation.next").textContent).toBe("automation.next");
 });

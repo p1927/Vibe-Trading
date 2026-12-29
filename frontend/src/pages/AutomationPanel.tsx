@@ -43,12 +43,7 @@ type State = {
 };
 const button =
   "rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50";
-const when = (s: number) =>
-  new Date(s * 1000).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+const when = (s: number) => formatIst(s * 1000);
 
 export function AutomationPanel({
   account,
@@ -351,7 +346,6 @@ export function AutomationPanel({
                   <div>
                     <div className="text-xs text-muted-foreground">
                       {t("automation.next")}
-                      {item.enabled && item.host && item.due ? " · "+Intl.DateTimeFormat().resolvedOptions().timeZone : ""}
                     </div>
                     {item.enabled && item.host && item.due
                       ? when(item.due)
