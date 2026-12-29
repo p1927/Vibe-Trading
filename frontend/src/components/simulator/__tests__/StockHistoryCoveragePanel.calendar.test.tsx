@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StockHistoryCoveragePanel } from "../StockHistoryCoveragePanel";
 import { api } from "@/lib/api";
 import { localIsoDate } from "@/lib/utils";
@@ -60,6 +60,26 @@ describe("year view", () => {
     fireEvent.click(screen.getByRole("button", { name: "Year" }));
     await waitFor(() => expect(mocked.getHubStockHistoryCoverage.mock.calls.length).toBeGreaterThan(52));
     // 52 weeks x 5 returned weekdays.
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^\d{4}-\d{2}-\d{2}$/ })).toHaveLength(260),
+    );
+  });
+});
+
+describe("calendar days across a DST change", () => {
+  const tz = process.env.TZ;
+  afterEach(() => {
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  });
+
+  it("requests 52 Mondays and draws every fetched day in a DST time zone", async () => {
+    process.env.TZ = "Australia/Sydney";
+    render(<StockHistoryCoveragePanel initialWeekStart="2026-10-12" />);
+    fireEvent.click(screen.getByRole("button", { name: "Year" }));
+    await waitFor(() => expect(mocked.getHubStockHistoryCoverage.mock.calls.length).toBeGreaterThan(52));
+    const weeks = mocked.getHubStockHistoryCoverage.mock.calls.map(([q]) => q.week as string);
+    expect(weeks.filter((w) => new Date(`${w}T00:00:00`).getDay() !== 1)).toEqual([]);
     await waitFor(() =>
       expect(screen.getAllByRole("button", { name: /^\d{4}-\d{2}-\d{2}$/ })).toHaveLength(260),
     );
