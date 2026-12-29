@@ -139,7 +139,7 @@ def _real_refresh_on(monkeypatch, tmp_path, *, young: tuple[str, ...], engine=No
     monkeypatch.setattr(
         refresh_module, "refresh_all_recipes",
         partial(real, engine=engine or h._DriftEngine(), checkpoint="test-engine", client=client,
-                lookback_days=30, eval_window_days=40, eval_lookback_days=5),
+                lookback_days=30, eval_window_days=40),
     )
     return h
 
