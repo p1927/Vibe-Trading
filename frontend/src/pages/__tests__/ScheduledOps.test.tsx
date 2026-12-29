@@ -765,10 +765,14 @@ describe("Scheduled page loud states", () => {
   });
 
   it("resumes the paused executor from the banner after a confirmation, then re-reads its status", async () => {
-    mocked.getSchedulerStatus
-      .mockResolvedValueOnce({ enabled: true, running: false })
-      .mockResolvedValue({ enabled: true, running: true });
-    mocked.resumeScheduler.mockResolvedValue({ status: "ok", running: true });
+    // The page re-reads the status when its job list lands, so the answer changes only when the action is taken:
+    // a "first read only" mock swapped the button away before the click under load.
+    let running = false;
+    mocked.getSchedulerStatus.mockImplementation(async () => ({ enabled: true, running }));
+    mocked.resumeScheduler.mockImplementation(async () => {
+      running = true;
+      return { status: "ok", running };
+    });
     const nativeConfirm = vi.spyOn(window, "confirm");
     renderScheduled();
     fireEvent.click(await screen.findByTestId("executor-resume"));
@@ -802,10 +806,14 @@ describe("Scheduled page loud states", () => {
   });
 
   it("pauses the running executor from the page after a confirmation, then re-reads its status", async () => {
-    mocked.getSchedulerStatus
-      .mockResolvedValueOnce({ enabled: true, running: true })
-      .mockResolvedValue({ enabled: true, running: false });
-    mocked.pauseScheduler.mockResolvedValue({ status: "ok", running: false });
+    // The page re-reads the status when its job list lands, so the answer changes only when the action is taken:
+    // a "first read only" mock swapped the button away before the click under load.
+    let running = true;
+    mocked.getSchedulerStatus.mockImplementation(async () => ({ enabled: true, running }));
+    mocked.pauseScheduler.mockImplementation(async () => {
+      running = false;
+      return { status: "ok", running };
+    });
     renderScheduled();
     fireEvent.click(await screen.findByTestId("executor-pause"));
     expect(mocked.pauseScheduler).not.toHaveBeenCalled();
