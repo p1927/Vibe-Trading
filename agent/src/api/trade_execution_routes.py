@@ -327,7 +327,10 @@ def execute_basket(
         from trade_integrations.execution.openalgo_client import OpenAlgoClient
 
         client = OpenAlgoClient(host=host, api_key=api_key)
-        ctx = ensure_paper_execution_ready(client, env_paper_lock=True)
+        try:
+            ctx = ensure_paper_execution_ready(client, env_paper_lock=True)
+        except RuntimeError as exc:  # OpenAlgo unreachable, or not in the paper state the lock requires
+            raise HTTPException(status_code=503, detail=f"Nothing was sent: {redacted_error_detail(exc)}") from exc
         analyze = ctx.analyze_mode
     else:
         from trade_integrations.openalgo.market_context import fetch_market_context
@@ -364,8 +367,8 @@ def execute_basket(
             # Let past the limits as a close (D717): OpenAlgo must prove it still closes, or a repeat sent before the
             # position book moved would open the other side.
             payload["require_reduce_only"] = True
-        if execution_mode == "paper":
-            payload["require_analyze"] = True  # closes the window between the check above and the send
+        # Closes the window between the check above and the send, in both directions.
+        payload["require_analyze" if execution_mode == "paper" else "require_live"] = True
         from trade_integrations.monitor.manual_basket import (
             after_manual_order,
             queue_manual_order,

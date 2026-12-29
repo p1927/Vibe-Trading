@@ -6,7 +6,8 @@ import logging
 import sys
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from src.api.security import require_local_or_auth
@@ -18,6 +19,18 @@ autonomous_router = APIRouter(prefix="/autonomous-agents", tags=["autonomous-age
 
 if trade_repo_root() is not None:  # standalone vibetrading has no Trade stack; a broken one raises
     ensure_trade_stack_path()
+
+
+def register_record_errors(app: FastAPI) -> None:
+    """A corrupt agent or proposal file answers 503 naming the file, on every route that reads the store."""
+    if trade_repo_root() is None:
+        return
+    from trade_integrations.autonomous_agents.store import RecordUnreadable
+
+    @app.exception_handler(RecordUnreadable)
+    async def record_unreadable(_request: Request, exc: RecordUnreadable) -> JSONResponse:
+        logger.error("%s", exc)
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 def _session_service():
