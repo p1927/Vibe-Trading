@@ -7,7 +7,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
-    api: { ...actual.api, queryKnowledgeWiki: vi.fn(), getKnowledgeWikiPage: vi.fn() },
+    api: { ...actual.api, queryKnowledgeWiki: vi.fn(), getKnowledgeWikiPage: vi.fn(), getFinancialKnowledgeStatus: vi.fn() },
   };
 });
 
@@ -65,5 +65,18 @@ describe("KnowledgeEngine wiki tab", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText("OldResult")).toBeNull();
     expect(screen.getByText("NewResult")).toBeInTheDocument();
+  });
+});
+
+describe("KnowledgeEngine corpus tab", () => {
+  it("shows the curator run time in IST, not the raw UTC string", async () => {
+    mocked.getFinancialKnowledgeStatus.mockResolvedValue({
+      ok: true,
+      has_run: true,
+      report: { skipped: true, reason: "off", ran_at: "2026-12-29T03:45:00+00:00" },
+    });
+    render(<KnowledgeEngine />);
+    fireEvent.click(screen.getByText("Corpus Health"));
+    expect(await screen.findByText(/29 Dec 2026, 09:15 IST/)).toBeInTheDocument();
   });
 });

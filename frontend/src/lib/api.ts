@@ -9480,8 +9480,9 @@ export interface AdvisoryConfidence {
 export interface AdvisoryCandidate {
   name: string;
   base_score: number;
-  ev_inr: number;
-  net_ev_inr: number;
+  /** Null when the candidate has no legs to price. */
+  ev_inr: number | null;
+  net_ev_inr: number | null;
   max_loss_inr: number | null;
   max_profit_inr: number | null;
   /** The side has no bound; its `max_*_inr` is then null. */

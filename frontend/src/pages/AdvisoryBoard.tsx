@@ -54,7 +54,7 @@ function CandidateCard({
       }}
       className={cn(
         "cursor-pointer rounded-lg border p-3 transition-colors hover:border-primary/60",
-        candidate.net_ev_inr > 0 ? "border-primary/40 bg-primary/5" : "border-border/60 bg-muted/20",
+        (candidate.net_ev_inr ?? 0) > 0 ? "border-primary/40 bg-primary/5" : "border-border/60 bg-muted/20",
       )}
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -64,10 +64,12 @@ function CandidateCard({
             "rounded px-1.5 py-0.5 text-[10px] font-medium",
             toneFor(candidate.net_ev_inr) === "up"
               ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-              : "bg-red-500/10 text-red-600 dark:text-red-400",
+              : toneFor(candidate.net_ev_inr) === "down"
+                ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                : "bg-muted text-muted-foreground",
           )}
         >
-          {candidate.net_ev_inr > 0 ? "Net EV positive" : "Net EV negative"}
+          {candidate.net_ev_inr == null ? "Net EV unknown" : candidate.net_ev_inr > 0 ? "Net EV positive" : "Net EV negative"}
         </span>
       </div>
       {(candidate.payoff_samples?.length ?? 0) > 1 && (
@@ -148,12 +150,12 @@ export function AdvisoryBoard() {
       .then((next) => {
         if (isCurrent()) setData(next);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!isCurrent()) return;
         // Candidates from before the failure are not live any more: never leave an Approve button
         // (a real order) on numbers that could not be re-read.
         setData({});
-        setError("Failed to load live candidates.");
+        setError(`Failed to load live candidates.${err instanceof Error ? ` ${err.message}` : ""}`);
       })
       .finally(() => {
         if (isCurrent()) setLoading(false);
@@ -252,9 +254,12 @@ export function AdvisoryBoard() {
           Loading…
         </div>
       ) : tickers.length === 0 ? (
+        // A failed read is not an empty board: the error above is the whole story.
+        error ? null : (
         <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-6 text-center text-sm text-muted-foreground">
-          No watchlist tickers configured (AUTONOMOUS_AGENT_TRADING_WATCHLIST).
+          No advisory candidates were returned.
         </div>
+        )
       ) : (
         tickers.map((ticker) => {
           const entry = data[ticker];

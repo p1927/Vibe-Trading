@@ -4,6 +4,7 @@ import { Loader2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
+import { formatIst } from "@/lib/istTime";
 import type {
   FinancialKnowledgeCuratorReport,
   NewsDerivedConcept,
@@ -434,7 +435,7 @@ function CorpusHealthTab() {
             ? t("knowledgeEngine.noGenerativeAdapter")
             : report.reason}
         </p>
-        <p className="mt-2 text-[10px] text-muted-foreground">{t("knowledgeEngine.ranAt", { at: report.ran_at })}</p>
+        <p className="mt-2 text-[10px] text-muted-foreground">{t("knowledgeEngine.ranAt", { at: formatIst(report.ran_at) })}</p>
       </div>
     );
   }
@@ -443,7 +444,7 @@ function CorpusHealthTab() {
 
   return (
     <div className="space-y-4">
-      <div className="text-[10px] text-muted-foreground">{t("knowledgeEngine.lastRun", { at: report.ran_at })}</div>
+      <div className="text-[10px] text-muted-foreground">{t("knowledgeEngine.lastRun", { at: formatIst(report.ran_at) })}</div>
 
       <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
         <div className="text-sm font-semibold">{t("knowledgeEngine.corpusSize")}</div>
