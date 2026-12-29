@@ -227,6 +227,10 @@ def patch_hub_news_pipeline_config(
         raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
 
 
+_UNDATED_CLAIM_AGE = timedelta(days=14)
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
 @trade_router.get("/hub/news-events/calendar", response_model=HubNewsEventsCalendarResponse)
 def get_hub_news_events_calendar(
     start: Optional[str] = None,
@@ -245,18 +249,24 @@ def get_hub_news_events_calendar(
             list_extracted_future_events,
             query_verified_news,
         )
+        from trade_integrations.factors.acquisition.instants import parse_stored
 
-        rows = list_extracted_future_events(market="IN", start=start, end=end)
+        rows = list_extracted_future_events(market="IN", start=start, end=end, include_undated=True)
 
         # Resolve all source articles with a single bulk read rather than one facade
         # call per event_id — get_distilled_event() reloads the whole events frame on
         # every call, so calling it in a per-row loop is an N+1 that times out once the
         # corpus has more than a handful of events.
         article_by_id: Dict[str, HubNewsCalendarEventArticle] = {}
-        for raw in query_verified_news(as_of=now_instant(), ticker=ticker, market="IN", include_rejected=True, limit=10_000):
+        now = datetime.fromisoformat(now_instant())
+        recent: set[str] = set()  # stories first seen lately: only their undated claims are still news
+        for raw in query_verified_news(as_of=now.isoformat(), ticker=ticker, market="IN", include_rejected=True, limit=10_000):
             event_id = str(raw.get("event_id") or raw.get("id") or "")
             if not event_id:
                 continue
+            seen = parse_stored(str(raw.get("first_seen_at") or ""))
+            if seen is not None and seen >= now - _UNDATED_CLAIM_AGE:
+                recent.add(event_id)
             sources = raw.get("sources") or raw.get("references") or []
             first = sources[0] if sources and isinstance(sources[0], dict) else {}
             article_by_id[event_id] = HubNewsCalendarEventArticle(
@@ -273,6 +283,10 @@ def get_hub_news_events_calendar(
         events: List[HubNewsCalendarEvent] = []
         for row in rows:
             event_ids = [str(eid) for eid in (row.get("source_event_ids") or []) if eid]
+            # An undated claim sits beside a week that has not ended, and only while it is recent.
+            if not row.get("date") and (start or end):
+                if (end and end[:10] < now.astimezone(_IST).date().isoformat()) or not recent.intersection(event_ids):
+                    continue
             articles = [article_by_id[eid] for eid in event_ids if eid in article_by_id]
             events.append(
                 HubNewsCalendarEvent(
