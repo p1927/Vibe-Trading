@@ -341,3 +341,9 @@ def _reset_run_log_buffer():
     run_log_buffer._BUFFERS.clear()
     run_log_buffer._SEQ_COUNTERS.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _isolate_nautilus_watch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Watch CRUD takes a lock and writes a registry under Trade's checkout; keep it in a per-test dir."""
+    _tier_state_guard.isolate_nautilus_watch(monkeypatch, tmp_path / "nautilus_trade_root")

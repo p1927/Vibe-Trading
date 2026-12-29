@@ -5,11 +5,13 @@ import { cn } from "@/lib/utils";
 import {
   ACTIVITY_LABEL,
   PARTICIPANTS,
+  changeSinceOpen,
   longShare,
   net,
   oiWall,
   straddleRange,
   strikesAround,
+  type IntradayFlow,
   type NiftyPositioningData,
   type ParticipantDay,
   type PositioningLeg,
@@ -174,6 +176,71 @@ function Ladder({ data }: { data: NiftyPositioningData }) {
   );
 }
 
+/** Strike by time: how open interest moved since the first recorded reading. */
+function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
+  const [side, setSide] = useState<"ce" | "pe">("ce");
+  const near = new Set(
+    strikesAround(
+      flow.strikes.map((strike) => ({ strike, ce: null, pe: null })),
+      spot,
+      10,
+    ).map((s) => s.strike),
+  );
+  const rows = flow.strikes
+    .map((strike, i) => ({ strike, moved: changeSinceOpen(flow[side][i]) }))
+    .filter((r) => near.has(r.strike))
+    .reverse();
+  const max = Math.max(1, ...rows.flatMap((r) => r.moved.map((v) => Math.abs(v ?? 0))));
+  return (
+    <section className={cn(CARD, "overflow-x-auto")}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Intraday open-interest flow, {flow.date}</h2>
+        <select aria-label="Option side" className={SELECT} value={side} onChange={(e) => setSide(e.target.value as "ce" | "pe")}>
+          <option value="ce">Calls</option>
+          <option value="pe">Puts</option>
+        </select>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Expiry {flow.expiry}. Change since the first recorded reading, in the data feed's own units: green added, red
+        removed. Blank means nothing was recorded.
+      </p>
+      <table className="mt-3 border-separate border-spacing-px text-[10px] tabular-nums">
+        <thead className="text-muted-foreground">
+          <tr>
+            <th className="pe-2 text-end font-medium">Strike</th>
+            {flow.times.map((t) => (
+              <th key={t} className="font-normal [writing-mode:vertical-rl]">
+                {t}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.strike}>
+              <th scope="row" className="pe-2 text-end font-semibold">
+                {r.strike}
+              </th>
+              {r.moved.map((v, i) => (
+                <td key={flow.times[i]} className="relative h-4 min-w-3" title={`${r.strike} ${flow.times[i]}: ${signed(v)}`}>
+                  {!!v && (
+                    <span
+                      aria-hidden="true"
+                      className={cn("absolute inset-0", v > 0 ? "bg-success" : "bg-danger")}
+                      style={{ opacity: Math.abs(v) / max }}
+                    />
+                  )}
+                  <span className="sr-only">{signed(v)}</span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 const BOOKS = [
   { id: "fut", label: "Index futures", long: "fut_idx_long", short: "fut_idx_short" },
   { id: "call", label: "Index calls", long: "call_long", short: "call_short" },
@@ -313,7 +380,7 @@ export function NiftyPositioning() {
         <div>
           <h1 className="text-2xl font-bold">Nifty positioning</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            NSE end-of-day reports. Strikes: {data?.chain_date ?? DASH}. Participants: {data?.participants_date ?? DASH}.
+            NSE end-of-day reports, plus recorded intraday snapshots. Strikes: {data?.chain_date ?? DASH}. Participants: {data?.participants_date ?? DASH}.
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -337,6 +404,16 @@ export function NiftyPositioning() {
       {data && !loading && (
         <>
           <Ladder data={data} />
+          {!data.intraday ? (
+            <section className={CARD}>No option-chain snapshots were recorded for the recent sessions.</section>
+          ) : "error" in data.intraday ? (
+            <section className={CARD}>{data.intraday.error}</section>
+          ) : (
+            <Intraday
+              flow={data.intraday}
+              spot={Object.values(data.chain?.expiries ?? {})[0]?.summary.spot_price ?? null}
+            />
+          )}
           <Participants days={data.participants} />
           {data.participants.length > 0 && <FiiTrend days={data.participants} />}
         </>

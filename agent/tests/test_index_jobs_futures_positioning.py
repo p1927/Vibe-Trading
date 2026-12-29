@@ -8,8 +8,23 @@ import pytest
 from src.scheduled_research import index_jobs
 
 
+@pytest.fixture(autouse=True)
+def collected(monkeypatch):
+    """The positioning collection the job also runs: records the day asked for, reaches no network."""
+    days = []
+
+    def _collect(self, *, day=None, sessions=20):
+        days.append(day)
+        return {"status": "ok", "data": {"participants_date": day}}
+
+    monkeypatch.setattr(
+        "trade_integrations.stock_simulator.client.StockSimulatorClient.get_nifty_positioning", _collect,
+    )
+    return days
+
+
 @pytest.mark.unit
-def test_run_futures_positioning_job_delegates_to_persist_futures_day(monkeypatch):
+def test_run_futures_positioning_job_delegates_to_persist_futures_day(monkeypatch, collected):
     calls = {}
 
     def _fake_persist(trade_date):
@@ -26,6 +41,9 @@ def test_run_futures_positioning_job_delegates_to_persist_futures_day(monkeypatc
     assert calls["trade_date"] == "2026-08-28"
     assert result["status"] == "ok"
     assert result["rows_written"] == 647
+    # the same run fills the positioning view's cache for that day
+    assert collected == ["2026-08-28"]
+    assert result["positioning_participants_date"] == "2026-08-28"
 
 
 @pytest.mark.unit
@@ -59,7 +77,7 @@ def test_futures_positioning_cron_default_configured():
     from src.config.accessor import get_env_config
 
     cron = get_env_config().trade.futures_positioning_cron
-    assert cron == "30 17 * * 1-5"
+    assert cron == "30 20 * * 1-5"  # after NSE publishes the participant-wise reports
 
 
 @pytest.mark.unit
