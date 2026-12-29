@@ -181,6 +181,7 @@ class TestBareUsTickerRouting:
         from src.shadow_account.backtester import _LIQUID_BASKETS
 
         expected = {
+            "india": "india_equity",
             "china_a": "a_share",
             "hk": "hk_equity",
             "us": "us_equity",
