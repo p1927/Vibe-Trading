@@ -2,7 +2,7 @@
 
 ``place_order`` and ``cancel_order`` post through ``trade_integrations.openalgo.rest_client``,
 which claims every order by content and never retries one; reads keep the connector's own
-``requests`` client. Trade is stood in by a fake module here, so this checks the routing and the
+read transport. Trade is stood in by a fake module here, so this checks the routing and the
 error codes only. The real dedupe is exercised on the Trade side
 (``tests/test_vibe_connector_order_dedupe.py``).
 """
@@ -14,7 +14,7 @@ import types
 
 import pytest
 
-from src.trading.connectors.openalgo import trade_sdk as oa
+from src.trading.connectors.openalgo import sdk as oa
 
 
 class DuplicateOrderBlocked(RuntimeError):
@@ -53,17 +53,17 @@ def shared(monkeypatch: pytest.MonkeyPatch) -> _SharedClient:
     # Symbol handling is not under test: the real helpers reach Trade's registry, which imports the stub above.
     monkeypatch.setattr(oa, "_is_us_symbol", lambda symbol: False)
     monkeypatch.setattr(oa, "_resolve_india", lambda symbol: (symbol, "NSE"))
-    monkeypatch.setattr(oa._RestClient, "analyzer_status", lambda self: True)
+    monkeypatch.setattr(oa, "analyzer_status", lambda cfg: True)
 
     def _no_raw_order_post(*_args, **_kwargs):
         raise AssertionError("an order went out through the connector's own requests client")
 
-    monkeypatch.setattr(oa.requests, "post", _no_raw_order_post)
+    monkeypatch.setattr(oa.httpx.Client, "post", _no_raw_order_post)
     return client
 
 
 def _cfg() -> oa.OpenAlgoConfig:
-    return oa.OpenAlgoConfig(api_key="test-key", host="http://127.0.0.1:5001", profile="paper")
+    return oa.OpenAlgoConfig(api_key="test-key", host_url="http://127.0.0.1:5001", profile="paper", environment="paper")
 
 
 def test_place_order_goes_through_the_shared_order_seam(shared: _SharedClient) -> None:
