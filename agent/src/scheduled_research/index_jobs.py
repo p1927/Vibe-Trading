@@ -1026,7 +1026,15 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
     trading_day = cfg.get("trading_day") or (
         datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
     )
-    return persist_futures_day(trading_day)
+    summary = persist_futures_day(trading_day)
+
+    # Warm the positioning view's per-day report cache (strike ladder, participant OI/volume), so its
+    # first page load does not fetch ~40 NSE files. Only days not yet cached are fetched.
+    from trade_integrations.stock_simulator.client import StockSimulatorClient
+
+    positioning = StockSimulatorClient().get_nifty_positioning(day=trading_day).get("data") or {}
+    summary["positioning_participants_date"] = positioning.get("participants_date")
+    return summary
 
 
 def run_max_pain_bhavcopy_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2224,7 +2232,8 @@ def register_default_index_jobs(store: ScheduledResearchJobStore) -> int:
             id="nifty-futures-positioning",
             prompt=(
                 "Daily post-close raw NIFTY futures-OI persistence from NSE's F&O bhavcopy "
-                "(accumulates history for the short-buildup-then-unwind detector)"
+                "(accumulates history for the short-buildup-then-unwind detector) and collection of the "
+                "positioning view's NSE reports"
             ),
             schedule=futures_positioning_cron,
             next_run_at=now_ms,
