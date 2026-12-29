@@ -7,7 +7,7 @@ import { LiveLogTail } from "@/components/scheduler/LiveLogTail";
 import { ScheduledJobDetailPanel } from "@/components/scheduler/ScheduledJobDetailPanel";
 import { formatIst } from "@/lib/istTime";
 import { StatusPill } from "@/components/scheduler/StatusPill";
-import { RunNotes, runStatus } from "@/components/scheduler/runDisplay";
+import { briefLabel, RunNotes, runStatus } from "@/components/scheduler/runDisplay";
 
 const hintClass = "text-xs text-muted-foreground";
 
@@ -191,12 +191,13 @@ function RunRow({
   const status = runStatus(t, run);
   const [showDetails, setShowDetails] = useState(false);
   const canTrigger = !run.paused && run.status !== "running";
+  const prompt = briefLabel(t, run.prompt);
 
   return (
     <li className="flex flex-wrap items-start gap-3 p-4">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{run.prompt}</span>
+          <span className="font-medium">{prompt}</span>
           {!(run.paused && run.auto_paused_reason) && <StatusPill label={status.label} tone={status.tone} />}
           {run.paused && run.auto_paused_reason ? (
             <span title={run.auto_paused_reason}>
@@ -213,7 +214,7 @@ function RunRow({
             type="button"
             disabled={busyId === run.id}
             onClick={() => void onCancelRun(run)}
-            aria-label={t("scheduled.cancelRunAria", { prompt: run.prompt })}
+            aria-label={t("scheduled.cancelRunAria", { prompt })}
             className={actionButtonClass}
           >
             <Square className="h-3.5 w-3.5" aria-hidden />
@@ -225,7 +226,7 @@ function RunRow({
             type="button"
             disabled={busyId === run.id}
             onClick={() => void onTriggerRun(run)}
-            aria-label={t("scheduled.triggerRunAria", { prompt: run.prompt })}
+            aria-label={t("scheduled.triggerRunAria", { prompt })}
             className={actionButtonClass}
           >
             <PlayCircle className="h-3.5 w-3.5" aria-hidden />
@@ -238,8 +239,8 @@ function RunRow({
           onClick={() => void onTogglePause(run)}
           aria-label={
             run.paused
-              ? t("scheduled.resumeJobAria", { prompt: run.prompt })
-              : t("scheduled.pauseJobAria", { prompt: run.prompt })
+              ? t("scheduled.resumeJobAria", { prompt })
+              : t("scheduled.pauseJobAria", { prompt })
           }
           className={actionButtonClass}
         >
@@ -250,7 +251,7 @@ function RunRow({
           type="button"
           onClick={() => setExpandedLogKey((prev) => (prev === run.id ? null : run.id))}
           aria-expanded={expandedLogKey === run.id}
-          aria-label={t("scheduled.toggleLiveLog", { prompt: run.prompt })}
+          aria-label={t("scheduled.toggleLiveLog", { prompt })}
           className={cn(actionButtonClass, "gap-1")}
         >
           {expandedLogKey === run.id ? (
@@ -264,7 +265,7 @@ function RunRow({
           type="button"
           onClick={() => setShowDetails((open) => !open)}
           aria-expanded={showDetails}
-          aria-label={t("scheduled.toggleDetailsAria", { prompt: run.prompt })}
+          aria-label={t("scheduled.toggleDetailsAria", { prompt })}
           className={cn(actionButtonClass, "gap-1")}
         >
           {showDetails ? <ChevronDown className="h-3.5 w-3.5" aria-hidden /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden />}

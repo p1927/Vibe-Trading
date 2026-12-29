@@ -45,6 +45,8 @@ export function Runtime() {
   const [checkingProfile, setCheckingProfile] = useState<string | null>(null);
   const [selectingProfile, setSelectingProfile] = useState<string | null>(null);
   const [connectorsError, setConnectorsError] = useState<string | null>(null);
+  // A refused switch is the user's own action: the 15s poll must not wipe it, only the next switch.
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +139,7 @@ export function Runtime() {
   const handleSelectProfile = useCallback(async (profileId: string) => {
     if (selectingProfile) return;
     setSelectingProfile(profileId);
-    setConnectorsError(null);
+    setSwitchError(null);
     try {
       const result = await api.selectTradingConnector(profileId);
       setConnectors((prev) => {
@@ -150,7 +152,7 @@ export function Runtime() {
     } catch (err) {
       console.warn("Failed to select connector profile", err);
       // A failed switch leaves the old profile selected: say so, or the click looks like it did nothing.
-      setConnectorsError(
+      setSwitchError(
         `${tRef.current("runtime.connectorSwitchFailed", { defaultValue: "Could not switch the connector profile" })}: ${
           err instanceof Error ? err.message : String(err)
         }`,
@@ -231,6 +233,12 @@ export function Runtime() {
           <section role="alert" className="rounded-md border border-dashed border-warning/40 p-4 text-sm text-warning">
             {connectorsError}
             {connectors ? ` ${t("runtime.connectorsLastKnown", { defaultValue: "The profiles below are the last ones read." })}` : null}
+          </section>
+        ) : null}
+
+        {switchError ? (
+          <section role="alert" className="rounded-md border border-dashed border-warning/40 p-4 text-sm text-warning">
+            {switchError}
           </section>
         ) : null}
 
