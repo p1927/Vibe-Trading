@@ -116,3 +116,19 @@ describe("IndiaStrategyPanel", () => {
     expect(await screen.findByTestId("india-strategy-as-of")).toHaveTextContent("15 Oct 2026, 09:30 IST");
   });
 });
+
+describe("IndiaStrategyPanel legs", () => {
+  it("lays the legs out as a table, not raw JSON", async () => {
+    vi.spyOn(api, "getIndiaOptionsResearch").mockResolvedValue({
+      ok: true,
+      data: {
+        ticker: "NIFTY", spot: 24000, atm_strike: 24000, pcr: 1, expiry: "2026-10-29",
+        ranked_strategies: [{ name: "Long Call", legs: [{ side: "BUY", option_type: "CE", strike: 24000, lots: 1, quantity: 75 }] }],
+      },
+    } as never);
+    render(<IndiaStrategyPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    expect(await screen.findByRole("cell", { name: "BUY" })).toBeInTheDocument();
+    expect(screen.queryByText(/"option_type"/)).not.toBeInTheDocument();
+  });
+});

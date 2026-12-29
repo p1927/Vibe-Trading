@@ -475,9 +475,10 @@ function StrategyLab() {
         )}
       </details>
 
-      {market === "india_equity" && <IndiaStrategyPanel underlying={underlying} />}
-      {market === "india_equity" && <IndiaPopOverlayPanel underlying={underlying} source={source} />}
-      {market === "india_equity" && <IndiaSelectorPanel underlying={underlying} />}
+      {/* Keyed by selection: a switch reseeds the ticker and drops the previous underlying's results (and Approve). */}
+      {market === "india_equity" && <IndiaStrategyPanel key={`strategy:${underlying}`} underlying={underlying} />}
+      {market === "india_equity" && <IndiaPopOverlayPanel key={`pop:${underlying}:${source}`} underlying={underlying} source={source} />}
+      {market === "india_equity" && <IndiaSelectorPanel key={`selector:${underlying}`} underlying={underlying} />}
       {market === "india_equity" && <OptionsLedgerMissesPanel underlying={underlying} />}
 
       <p className="pb-2 text-xs text-muted-foreground">{t("options.disclaimer")}</p>

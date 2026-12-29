@@ -7,6 +7,7 @@ import { api, orderOutcomeUnknown } from "@/lib/api";
 import type { SelectorCandidate, SelectorRankBy, SelectorResponseData } from "@/lib/options";
 import { formatCurrency } from "@/lib/marketConfig";
 import { formatIst } from "@/lib/istTime";
+import { LegsTable } from "./LegsTable";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
@@ -14,33 +15,6 @@ import { formatNumber, formatFractionPercent } from "@/lib/formatters";
 
 const DEFAULT_TICKER = "NIFTY";
 
-
-function LegsTable({ legs }: { legs: SelectorCandidate["legs"] }) {
-  const { t } = useTranslation();
-  if (!Array.isArray(legs) || legs.length === 0) return null;
-  return (
-    <table className="mt-2 w-full text-[11px] text-muted-foreground">
-      <thead>
-        <tr className="border-b border-border/50 text-left">
-          <th className="py-0.5 pr-2 font-medium">{t("options.india.selector.side", { defaultValue: "Side" })}</th>
-          <th className="py-0.5 pr-2 font-medium">{t("options.india.selector.type", { defaultValue: "Type" })}</th>
-          <th className="py-0.5 pr-2 font-medium">{t("options.india.selector.strike", { defaultValue: "Strike" })}</th>
-          <th className="py-0.5 font-medium">{t("options.india.selector.qty", { defaultValue: "Qty" })}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {legs.map((leg, i) => (
-          <tr key={i} className="border-b border-border/30 last:border-0">
-            <td className="py-0.5 pr-2">{String(leg.side ?? "–")}</td>
-            <td className="py-0.5 pr-2">{String(leg.option_type ?? "–")}</td>
-            <td className="py-0.5 pr-2">{formatNumber(leg.strike, { maximumFractionDigits: 1 })}</td>
-            <td className="py-0.5">{leg.quantity ?? leg.lots ?? "–"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
 
 function CandidateCard({
   candidate,
