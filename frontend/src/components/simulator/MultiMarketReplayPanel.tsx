@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { COUNTRY_LABELS } from "./GlobalMarketsPanel";
 import { ReplaySpeedSelect } from "./ReplaySpeedSelect";
+import { registrySourceError } from "@/lib/registrySources";
 
 const ALL_MARKETS = ["IN", "US", "CN", "JP", "RU", "ME", "LATAM", "EU"];
 
@@ -76,7 +77,7 @@ export function MultiMarketReplayPanel() {
           (entry) => entry.source === "stock_simulator" && entry.section.startsWith("recorder:"),
         ),
       );
-      setRecordingError(null);
+      setRecordingError(registrySourceError(res, "stock_simulator"));
     } catch (err) {
       if (seq !== recordingSeq.current) return;
       setRecordingError(err instanceof ApiError ? err.message : "Failed to load recording status");
