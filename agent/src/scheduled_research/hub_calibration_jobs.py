@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from src.config.accessor import get_env_config
+from src.scheduled_research.child_dispatch import on_research_clock
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob, validate_schedule, DEFAULT_JOB_TIMEZONE
 from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY, finish_run  # noqa: F401 (re-export)
 from src.scheduled_research.store import ScheduledResearchJobStore
@@ -92,6 +93,7 @@ def _dispatch_hub_calibration_job_body(job: ScheduledResearchJob) -> None:
     raise ValueError(f"unsupported hub_calibration job_type: {job_type!r}")
 
 
+@on_research_clock
 def dispatch_hub_calibration_job_sync(job: ScheduledResearchJob) -> None:
     """Dispatch, with this run's step_clock lines (calibration_orchestrator/calibration_runner)
     also reported live into the Scheduler tab's log buffer -- see index_jobs.dispatch_index_job_sync

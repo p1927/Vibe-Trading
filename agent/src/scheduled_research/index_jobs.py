@@ -12,6 +12,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from src.config.accessor import get_env_config, get_env_or
+from src.scheduled_research.child_dispatch import on_research_clock
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob, validate_schedule, DEFAULT_JOB_TIMEZONE
 from src.scheduled_research.run_outcome import (
     LAST_RESULT_CONFIG_KEY,
@@ -1240,6 +1241,7 @@ def run_news_dedup_quality_eval_job(config: dict[str, Any] | None = None) -> dic
         return {"status": "error", "error": str(exc), "had_errors": True}
 
 
+@on_research_clock
 def dispatch_index_job_sync(job: ScheduledResearchJob) -> None:
     """Execute one index scheduled job synchronously, under a job-scoped cancel flag.
 

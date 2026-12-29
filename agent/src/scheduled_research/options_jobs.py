@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import logging
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from src.config.accessor import get_env_config
+from src.scheduled_research.child_dispatch import on_research_clock
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob, validate_schedule, DEFAULT_JOB_TIMEZONE
 from src.scheduled_research.index_jobs import _reraise_pipeline_cancel
 from src.scheduled_research.run_outcome import finish_run
@@ -246,7 +248,8 @@ def run_options_plan_refresh_job(config: dict[str, Any] | None = None) -> dict[s
         # run does, which ends an abandoned thread.
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            future = pool.submit(refresh_options_research, ticker, config=cfg)
+            # the job's clock and budget follow into the worker
+            future = pool.submit(contextvars.copy_context().run, refresh_options_research, ticker, config=cfg)
             try:
                 did_refresh = future.result(timeout=_OPTIONS_PLAN_REFRESH_PER_TICKER_TIMEOUT_S)
             except concurrent.futures.TimeoutError:
@@ -464,6 +467,7 @@ def _dispatch_options_job_body(job: ScheduledResearchJob) -> None:
     raise ValueError(f"unsupported options job_type: {job_type!r}")
 
 
+@on_research_clock
 def dispatch_options_job_sync(job: ScheduledResearchJob) -> None:
     """Dispatch, with this run's per-ticker/per-entry stage events also reported live into the
     Scheduler tab's log buffer -- see index_jobs.dispatch_index_job_sync for the identical

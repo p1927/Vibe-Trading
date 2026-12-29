@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from src.config.accessor import get_env_config
+from src.scheduled_research.child_dispatch import on_research_clock
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob, validate_schedule, DEFAULT_JOB_TIMEZONE
 from src.scheduled_research.run_outcome import finish_run
 from src.scheduled_research.store import ScheduledResearchJobStore
@@ -109,6 +110,7 @@ def run_nse_repo_consistency_job(config: dict[str, Any] | None = None) -> dict[s
     return summary
 
 
+@on_research_clock
 def dispatch_trade_data_job_sync(job: ScheduledResearchJob) -> None:
     job_type = str(job.config.get("job_type") or "")
     if job_type == JOB_TYPE_TRADE_FILLS_EXPORT:

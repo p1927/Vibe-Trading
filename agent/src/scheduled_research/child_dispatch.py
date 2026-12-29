@@ -48,6 +48,25 @@ _CANCEL_GRACE_SECONDS = 10.0
 _AGENT_DIR = Path(__file__).resolve().parents[2]
 
 
+def on_research_clock(dispatch_sync: Callable[[Any], None]) -> Callable[[Any], None]:
+    """A research job's clock: the wall clock, unless a replay is explicitly armed (Trade D584). Decorates the
+    ``dispatch_*_job_sync`` entry points, so it holds on the worker thread and in the child process alike."""
+
+    @functools.wraps(dispatch_sync)  # keeps module and name: `run_in_child` re-imports the function by them
+    def run(job: Any) -> None:
+        try:
+            from src.trade.hub_bridge import ensure_trade_stack_path
+
+            ensure_trade_stack_path()
+            from trade_integrations.autonomous_agents.replay_clock import live_unless_replay_armed
+        except ImportError:  # standalone vibetrading install: there is no simulator to replay
+            return dispatch_sync(job)
+        with live_unless_replay_armed():
+            return dispatch_sync(job)
+
+    return run
+
+
 def in_child(dispatch_sync: Callable[[Any], None]) -> Callable[[Any], None]:
     """``dispatch_sync``, run in a supervised child process. Pass the result to ``run_logged``."""
     return functools.partial(run_in_child, dispatch_sync=dispatch_sync)
