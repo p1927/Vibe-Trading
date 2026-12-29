@@ -33,7 +33,8 @@ export interface NiftyIntradayData {
   replay: boolean;
   as_of: string | null;
   expiry: string | null;
-  strike_range: { each: number; low: number; high: number } | null;
+  /** `partial`: readings that do not hold every strike from `low` to `high`, so have no levels */
+  strike_range: { each: number; low: number; high: number; partial: number } | null;
   series: LivePoint[];
   ladder: { strike: number; ce: LiveLeg | null; pe: LiveLeg | null }[];
   grid: IntradayFlow | null;

@@ -197,6 +197,8 @@ export function Today({ data, close }: { data: NiftyIntradayData | null; close: 
         <p className="mt-3 text-xs text-muted-foreground">
           Walls, max pain, ratio and open-interest change are within ±{range.each} strikes of the opening strike (
           {level(range.low)} to {level(range.high)}). A break in a line is time with no reading.
+          {range.partial > 0 &&
+            ` ${range.partial} of ${points.length} readings do not hold every strike in that range, so they show no levels.`}
         </p>
       )}
       <div className="mt-3">
