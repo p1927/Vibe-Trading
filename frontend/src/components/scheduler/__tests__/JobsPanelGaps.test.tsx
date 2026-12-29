@@ -52,4 +52,13 @@ describe("JobsPanel data gaps", () => {
     render(<JobsPanel {...props} runs={[job]} />);
     expect(screen.getByTestId("result-note-snap2")).toHaveTextContent("skipped — session_running");
   });
+
+  it("names a news source that keeps fetching nothing", () => {
+    const job = {
+      id: "news", prompt: "ingest", schedule: "0 16 * * *", status: "completed", paused: false,
+      last_run_at: null, last_error: null, config: { _sources_stale: { rss: 4 } },
+    } as unknown as ScheduledRun;
+    render(<JobsPanel {...props} runs={[job]} />);
+    expect(screen.getByTestId("stale-sources-news")).toHaveTextContent("rss (4 runs)");
+  });
 });

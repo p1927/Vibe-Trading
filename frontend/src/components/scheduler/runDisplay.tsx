@@ -89,6 +89,8 @@ function missedRuns(run: ScheduledRun): { count: number; from: number; until: nu
 export function RunNotes({ run, t, hideError = false }: { run: ScheduledRun; t: TFunction; hideError?: boolean }) {
   const note = resultNote(run);
   const missed = missedRuns(run);
+  // News sources that fetched nothing run after run (`config._sources_stale`, ingest_source_streaks.py).
+  const staleSources = Object.entries((run.config?._sources_stale ?? {}) as Record<string, number>);
   return (
     <>
       {!hideError && run.last_error && (
@@ -101,6 +103,14 @@ export function RunNotes({ run, t, hideError = false }: { run: ScheduledRun; t: 
             from: formatIst(missed.from),
             until: formatIst(missed.until),
             defaultValue: "{{total}} scheduled run(s) did not happen between {{from}} and {{until}}",
+          })}
+        </p>
+      )}
+      {staleSources.length > 0 && (
+        <p className="break-words text-xs text-warning" data-testid={`stale-sources-${run.id}`}>
+          {t("scheduled.staleSources", {
+            sources: staleSources.map(([name, runs]) => `${name} (${runs} runs)`).join(", "),
+            defaultValue: "Nothing fetched for several runs from: {{sources}}",
           })}
         </p>
       )}
