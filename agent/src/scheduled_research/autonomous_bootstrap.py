@@ -36,11 +36,11 @@ def schedule_agent_bootstrap(agent_id: str) -> bool:
 def resume_stale_pending_bootstraps(*, max_age_s: float = _PENDING_BOOTSTRAP_MAX_AGE_S) -> int:
     """Re-schedule bootstrap when commit succeeded but bootstrap never started."""
     _ensure_integrations_on_path()
-    from trade_integrations.autonomous_agents.store import list_agents, update_agent
+    from trade_integrations.autonomous_agents.store import list_agents_for_sweep, update_agent
 
     now = datetime.now(timezone.utc)
     count = 0
-    for agent in list_agents():
+    for agent in list_agents_for_sweep():
         if str(agent.get("status")) != "running":
             continue
         if str(agent.get("bootstrap_status") or "") != "pending":
@@ -81,11 +81,11 @@ def resume_stale_pending_bootstraps(*, max_age_s: float = _PENDING_BOOTSTRAP_MAX
 def resume_stale_running_bootstraps(*, max_age_s: float = _STALE_RUNNING_BOOTSTRAP_MAX_AGE_S) -> int:
     """Re-schedule bootstrap stuck at running with no decision (hung prefetch or API restart)."""
     _ensure_integrations_on_path()
-    from trade_integrations.autonomous_agents.store import list_agents, update_agent
+    from trade_integrations.autonomous_agents.store import list_agents_for_sweep, update_agent
 
     now = datetime.now(timezone.utc)
     count = 0
-    for agent in list_agents():
+    for agent in list_agents_for_sweep():
         if str(agent.get("status")) != "running":
             continue
         if str(agent.get("bootstrap_status") or "") != "running":
