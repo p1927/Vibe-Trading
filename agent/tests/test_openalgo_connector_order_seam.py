@@ -25,6 +25,10 @@ class AmbiguousOrderOutcome(RuntimeError):
     """Stand-in with the same class name as Trade's ``order_dedupe.AmbiguousOrderOutcome``."""
 
 
+class OrderQueuedForApproval(AmbiguousOrderOutcome):
+    """Stand-in for Trade's subclass: a semi-auto order only queued for approval."""
+
+
 class _SharedClient:
     def __init__(self) -> None:
         self.outcome: object = {"status": "success", "orderid": "OA1"}
@@ -87,6 +91,7 @@ def test_cancel_order_goes_through_the_shared_order_seam(shared: _SharedClient) 
     [
         (DuplicateOrderBlocked("Blocked a duplicate placeorder (D37)"), "duplicate_order_blocked"),
         (AmbiguousOrderOutcome("OpenAlgo placeorder outcome unknown"), "order_outcome_unknown"),
+        (OrderQueuedForApproval("Order queued for approval"), "order_outcome_unknown"),
     ],
 )
 def test_a_d37_refusal_keeps_its_message_and_gets_a_code(shared: _SharedClient, exc: Exception, code: str) -> None:
