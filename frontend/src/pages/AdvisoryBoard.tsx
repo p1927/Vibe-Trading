@@ -78,7 +78,7 @@ function CandidateCard({
           Net EV <span className="font-medium text-foreground">{fmtInr(candidate.net_ev_inr)}</span>
         </div>
         <div>
-          Max loss <span className="font-medium text-foreground">{fmtInr(candidate.max_loss_inr)}</span>
+          Max loss <span className="font-medium text-foreground">{fmtInr(candidate.unlimited_loss ? -Infinity : candidate.max_loss_inr)}</span>
         </div>
         <div>
           Score <span className="font-medium text-foreground">{candidate.base_score.toFixed(2)}</span>
@@ -322,7 +322,7 @@ export function AdvisoryBoard() {
                 </li>
               ))}
             </ul>
-            Card figures: Net EV {fmtInr(pending.candidate.net_ev_inr)} · Max loss {fmtInr(pending.candidate.max_loss_inr)}
+            Card figures: Net EV {fmtInr(pending.candidate.net_ev_inr)} · Max loss {fmtInr(pending.candidate.unlimited_loss ? -Infinity : pending.candidate.max_loss_inr)}
           </div>
         ) : null}
       </ConfirmDialog>

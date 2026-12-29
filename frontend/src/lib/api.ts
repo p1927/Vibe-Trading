@@ -7979,6 +7979,9 @@ export interface AdvisoryCandidate {
   net_ev_inr: number;
   max_loss_inr: number | null;
   max_profit_inr: number | null;
+  /** The side has no bound; its `max_*_inr` is then null. */
+  unlimited_loss?: boolean;
+  unlimited_profit?: boolean;
   /** Reward:risk = `max_profit_inr / abs(max_loss_inr)` — a different definition from
    * the India Options Selector's `risk_reward_ratio` (there: risk relative to a
    * user-supplied target profit; the advisory pipeline has no such target). `null`
