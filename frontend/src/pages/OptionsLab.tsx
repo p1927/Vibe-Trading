@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
 import { CandlestickChart, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
@@ -15,6 +16,7 @@ import {
 } from "@/lib/options";
 import { StrategyBuilder } from "@/components/options/StrategyBuilder";
 import { GreeksCards } from "@/components/options/GreeksCards";
+import { NiftyPositioning } from "@/components/options/NiftyPositioning";
 import { OptionsChainTable } from "@/components/options/OptionsChainTable";
 import { IndiaSelectorPanel } from "@/components/options/IndiaSelectorPanel";
 import { IndiaPopOverlayPanel } from "@/components/options/IndiaPopOverlayPanel";
@@ -61,7 +63,38 @@ function MetricCard({
   );
 }
 
+const VIEWS = [
+  { id: "lab", label: "Strategy lab" },
+  { id: "positioning", label: "Nifty positioning" },
+] as const;
+
 export function OptionsLab() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get("view") === "positioning" ? "positioning" : "lab";
+  return (
+    <div className="flex w-full flex-col">
+      <nav aria-label="Options views" className="flex gap-1 border-b border-border/60 px-6 pt-4">
+        {VIEWS.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            aria-current={view === v.id ? "page" : undefined}
+            onClick={() => setSearchParams(v.id === "lab" ? {} : { view: v.id })}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+              view === v.id ? "border-primary" : "border-transparent text-muted-foreground",
+            )}
+          >
+            {v.label}
+          </button>
+        ))}
+      </nav>
+      {view === "positioning" ? <NiftyPositioning /> : <StrategyLab />}
+    </div>
+  );
+}
+
+function StrategyLab() {
   const { t } = useTranslation();
 
   // Page-level market/source — governs both the live chain browser and the

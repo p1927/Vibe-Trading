@@ -1,3 +1,4 @@
+import type { NiftyPositioningResponse } from "@/lib/niftyPositioning";
 import { authHeaders, withAuthTicket } from "@/lib/apiAuth";
 import { apiLabel, resolveApiBase } from "@/lib/apiBase";
 import i18n from "@/i18n";
@@ -1838,6 +1839,13 @@ export const api = {
         strike_count: params.strike_count,
         expiry_date: params.expiry_date,
         replay: params.replay ? "1" : undefined,
+      })}`,
+    ),
+  getHubNiftyPositioning: (params: { day?: string; sessions?: number } = {}) =>
+    request<NiftyPositioningResponse>(
+      `/trade/hub/market-data/nifty-positioning${api._hubStockHistoryQS({
+        day: params.day,
+        sessions: params.sessions,
       })}`,
     ),
   getHubMarketDataOptionExpiries: (params: { symbol?: string; exchange?: string; replay?: boolean }) =>

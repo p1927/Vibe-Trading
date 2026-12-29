@@ -60,6 +60,12 @@ class HubMarketDataOptionExpiriesResponse(BaseModel):
     error: str | None = None
 
 
+class HubNiftyPositioningResponse(BaseModel):
+    status: str
+    data: dict[str, Any] | None = None
+    error: str | None = None
+
+
 class HubMacroFactorPanelResponse(BaseModel):
     status: str
     start: str
@@ -367,6 +373,23 @@ def hub_market_data_option_chain(
         strikes=strikes,
         source=str(data.get("source") or "openalgo"),
     )
+
+
+@trade_router.get("/hub/market-data/nifty-positioning", response_model=HubNiftyPositioningResponse)
+def hub_nifty_positioning(
+    day: str | None = None,
+    sessions: int = 20,
+    _auth: None = Depends(require_local_or_auth),
+) -> HubNiftyPositioningResponse:
+    """NIFTY strike positioning and participant OI/volume (NSE end of day), via the simulator."""
+    from trade_integrations.stock_simulator.client import StockSimulatorClient, StockSimulatorClientError
+
+    try:
+        payload = StockSimulatorClient().get_nifty_positioning(day=day, sessions=sessions)
+    except StockSimulatorClientError as exc:
+        logger.warning("nifty positioning unavailable: %s", exc)
+        return HubNiftyPositioningResponse(status="error", error=redacted_error_detail(exc))
+    return HubNiftyPositioningResponse(status="ok", data=payload.get("data"))
 
 
 @trade_router.get("/hub/market-data/option-expiries", response_model=HubMarketDataOptionExpiriesResponse)
