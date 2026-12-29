@@ -1,8 +1,12 @@
-"""Shared safety checks for host shell commands."""
+"""Shared safety checks and output bounds for host shell commands."""
 
 from __future__ import annotations
 
+import io
 import re
+import subprocess
+import threading
+import time
 
 _PYTHON_PROCESS = r"python(?:w|\d+(?:\.\d+)*)?(?:\.exe)?\b"
 _TASKKILL_PYTHON = re.compile(
@@ -59,3 +63,51 @@ def broad_python_kill_error(command: str) -> str | None:
         ):
             return _BROAD_PYTHON_KILL_ERROR
     return None
+
+
+def cap_output(process: subprocess.Popen, limit: int) -> subprocess.Popen:
+    """Bound what ``process.communicate`` holds: the first ``limit`` chars of each stream.
+
+    The rest is read and dropped as it arrives, so a command printing gigabytes
+    cannot exhaust the API process's memory. ``communicate`` keeps its timeout
+    contract and may be called again after ``TimeoutExpired``.
+
+    Args:
+        process: A text-mode Popen with piped stdout and stderr.
+        limit: Characters to keep per stream.
+
+    Returns:
+        The same process.
+    """
+    streams = (getattr(process, "stdout", None), getattr(process, "stderr", None))
+    if not all(isinstance(stream, io.TextIOBase) for stream in streams):
+        return process  # not real pipes (test stand-ins)
+    kept = ["", ""]
+
+    def drain(index: int, stream: io.TextIOBase) -> None:
+        with stream:
+            while chunk := stream.read(8192):
+                kept[index] += chunk[: limit - len(kept[index])]
+
+    readers = [
+        threading.Thread(target=drain, args=item, daemon=True)
+        for item in enumerate(streams)
+    ]
+    for reader in readers:
+        reader.start()
+
+    def communicate(input: str | None = None, timeout: float | None = None) -> tuple[str, str]:
+        deadline = None if timeout is None else time.monotonic() + timeout
+
+        def left() -> float | None:
+            return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+        for reader in readers:
+            reader.join(left())
+            if reader.is_alive():
+                raise subprocess.TimeoutExpired(process.args, timeout)
+        process.wait(left())
+        return kept[0], kept[1]
+
+    process.communicate = communicate
+    return process

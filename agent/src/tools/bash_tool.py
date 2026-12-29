@@ -10,7 +10,7 @@ import subprocess
 from typing import Any
 
 from src.agent.tools import BaseTool
-from src.tools._shell_safety import broad_python_kill_error
+from src.tools._shell_safety import broad_python_kill_error, cap_output
 
 _OUTPUT_LIMIT = 50_000
 _DEFAULT_TIMEOUT = 120
@@ -138,6 +138,7 @@ class BashTool(BaseTool):
                 creationflags=creationflags,
                 start_new_session=start_new_session,
             )
+            cap_output(proc, _OUTPUT_LIMIT)
         except Exception as exc:
             return json.dumps({
                 "status": "error",
@@ -154,8 +155,6 @@ class BashTool(BaseTool):
                 stdout, stderr = proc.communicate(timeout=_DRAIN_TIMEOUT)
             except Exception:
                 stdout, stderr = "", ""
-            stdout = (stdout or "")[:_OUTPUT_LIMIT]
-            stderr = (stderr or "")[:_OUTPUT_LIMIT]
             return json.dumps({
                 "status": "error",
                 "error_code": "tool_timeout",
@@ -164,8 +163,6 @@ class BashTool(BaseTool):
                 "stderr": stderr,
             }, ensure_ascii=False)
 
-        stdout = stdout[:_OUTPUT_LIMIT] if len(stdout) > _OUTPUT_LIMIT else stdout
-        stderr = stderr[:_OUTPUT_LIMIT] if len(stderr) > _OUTPUT_LIMIT else stderr
         return json.dumps({
             "status": "ok" if proc.returncode == 0 else "error",
             "exit_code": proc.returncode,
