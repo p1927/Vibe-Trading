@@ -186,19 +186,21 @@ async def _fetch_live_multi_expiry_batch(
 def _quantile_forecast_for_pop(ticker: str, horizon_days: int):
     """Module 3's forecast for the POP overlay — prefers the cheap, already-
     persisted `reinference_trigger` snapshot (module 3 step 5) when it matches
-    the requested horizon, else runs `quantile_fusion` fresh (module 3's own
+    the requested horizon and is current on this process's clock, else runs `quantile_fusion` fresh (module 3's own
     curated fusion track, not the full ~20-track sweep — same cost discipline
     `reinference_trigger.py` already established for this exact situation).
     """
     from trade_integrations.dataflows.index_research.prediction_algorithms.reinference_trigger import (
         load_reinference_snapshot,
+        snapshot_is_current,
     )
+    from trade_integrations.autonomous_agents.replay_clock import current_utc
     from trade_integrations.dataflows.options_research.pop_engine import QuantileForecast
 
     snapshot = load_reinference_snapshot(ticker)
     forecast_data = (snapshot or {}).get("forecast") or {}
     quantiles = forecast_data.get("quantiles")
-    if quantiles and snapshot.get("horizon_days") == horizon_days:
+    if quantiles and snapshot.get("horizon_days") == horizon_days and snapshot_is_current(snapshot, now=current_utc()):
         return QuantileForecast(horizon_days=horizon_days, quantiles=quantiles)
 
     from trade_integrations.dataflows.index_research.prediction_algorithms.context_builder import (
