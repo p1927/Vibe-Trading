@@ -89,28 +89,35 @@ export function AgentBoard() {
   const [retrainApplyingId, setRetrainApplyingId] = useState<string | null>(null);
   const [retrainRejectingId, setRetrainRejectingId] = useState<string | null>(null);
   const [retrainError, setRetrainError] = useState<string | null>(null);
+  // Apply / Reject / Revert failures and the two queue reads fail separately: a good poll clears only its own.
   const [proposalError, setProposalError] = useState<string | null>(null);
+  const [pendingError, setPendingError] = useState<string | null>(null);
+  const [appliedError, setAppliedError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState({ agents: false, pending: false, applied: false, retrain: false, activity: false });
+  const markLoaded = useCallback((key: "agents" | "pending" | "applied" | "retrain" | "activity") => {
+    setLoaded((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [activity, setActivity] = useState<LearningActivityEntry[]>([]);
   const [activityFilter, setActivityFilter] = useState<string>("all");
   const [activityError, setActivityError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const [agentsError, setAgentsError] = useState<string | null>(null);
+  const loadAgents = useCallback(() => {
+    setAgentsError(null);
     api
       .listAutonomousAgents()
       .then((res) => {
-        if (cancelled) return;
         setAgents(res.agents);
+        markLoaded("agents");
         if (res.agents.length > 0) setAgentId((prev) => prev || res.agents[0].id);
       })
-      .catch((err) => {
-        if (!cancelled) setError(`Failed to load agents: ${errorText(err, "request failed")}`);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+      .catch((err) => setAgentsError(`Failed to load agents: ${errorText(err, "request failed")}`));
+  }, [markLoaded]);
+
+  useEffect(() => {
+    loadAgents();
+  }, [loadAgents]);
 
   const begin = useLatestRequest();
   const loadBoard = useCallback((id: string) => {
@@ -165,13 +172,21 @@ export function AgentBoard() {
   const loadProposals = useCallback(() => {
     api
       .getPendingWeightProposals()
-      .then((res) => setProposals(res.proposals))
-      .catch((err) => setProposalError(`Failed to load pending weight proposals: ${errorText(err, "request failed")}`));
+      .then((res) => {
+        setProposals(res.proposals);
+        setPendingError(null);
+        markLoaded("pending");
+      })
+      .catch((err) => setPendingError(`Failed to load pending weight proposals: ${errorText(err, "request failed")}`));
     api
       .getAppliedWeightProposals()
-      .then((res) => setAppliedProposals(res.proposals))
-      .catch((err) => setProposalError(`Failed to load applied weight proposals: ${errorText(err, "request failed")}`));
-  }, []);
+      .then((res) => {
+        setAppliedProposals(res.proposals);
+        setAppliedError(null);
+        markLoaded("applied");
+      })
+      .catch((err) => setAppliedError(`Failed to load applied weight proposals: ${errorText(err, "request failed")}`));
+  }, [markLoaded]);
 
   useEffect(() => {
     loadProposals();
@@ -188,9 +203,10 @@ export function AgentBoard() {
       .then((res) => {
         setActivity(res.entries);
         setActivityError(null);
+        markLoaded("activity");
       })
       .catch((err) => setActivityError(`Failed to load learning activity: ${errorText(err, "request failed")}`));
-  }, []);
+  }, [markLoaded]);
 
   useEffect(() => {
     loadActivity();
@@ -260,9 +276,10 @@ export function AgentBoard() {
       .then((res) => {
         setRetrainProposals(res.proposals);
         setRetrainError(null);
+        markLoaded("retrain");
       })
       .catch((err) => setRetrainError(`Failed to load pending retrain proposals: ${errorText(err, "request failed")}`));
-  }, []);
+  }, [markLoaded]);
 
   useEffect(() => {
     loadRetrainProposals();
@@ -379,20 +396,20 @@ export function AgentBoard() {
           </select>
           <button
             type="button"
-            onClick={() => agentId && loadBoard(agentId)}
-            disabled={!agentId || loading}
+            onClick={() => (agentId ? loadBoard(agentId) : loadAgents())}
+            disabled={agentId ? loading : !agentsError}
             title="Refresh now"
             aria-label="Refresh now"
             className="rounded-md border bg-background p-2 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
           >
-            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+            <RefreshCw className={cn("h-4 w-4", agentId && loading && "animate-spin")} />
           </button>
         </div>
       </div>
 
-      {error ? (
+      {agentsError || error ? (
         <div className="rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm text-red-600 dark:text-red-400">
-          {error}
+          {agentsError || error}
         </div>
       ) : null}
 
@@ -401,17 +418,19 @@ export function AgentBoard() {
           Pending weight proposals
           {proposals.length > 0 ? ` (${proposals.length})` : ""}
         </h2>
-        {proposalError ? (
-          <div className="rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">
-            {proposalError}
-          </div>
-        ) : null}
-        {proposals.length === 0 ? (
+        {[proposalError, pendingError, appliedError].map((message) =>
+          message ? (
+            <div key={message} className="rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">
+              {message}
+            </div>
+          ) : null,
+        )}
+        {proposals.length === 0 ? (!loaded.pending ? null : (
           <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-4 text-center text-[11px] text-muted-foreground">
             No pending weight proposals — every self-learning recalibration is either
             already applied or below its clamped-change threshold.
           </div>
-        ) : (
+        )) : (
           <div className="overflow-x-auto rounded-xl border bg-card">
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-muted/40 text-[11px] uppercase text-muted-foreground">
@@ -482,11 +501,11 @@ export function AgentBoard() {
           Recently applied weight changes
           {appliedProposals.length > 0 ? ` (${appliedProposals.length})` : ""}
         </h2>
-        {appliedProposals.length === 0 ? (
+        {appliedProposals.length === 0 ? (!loaded.applied ? null : (
           <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-4 text-center text-[11px] text-muted-foreground">
             No applied weight changes yet.
           </div>
-        ) : (
+        )) : (
           <div className="overflow-x-auto rounded-xl border bg-card">
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-muted/40 text-[11px] uppercase text-muted-foreground">
@@ -540,12 +559,12 @@ export function AgentBoard() {
             {retrainError}
           </div>
         ) : null}
-        {retrainProposals.length === 0 ? (
+        {retrainProposals.length === 0 ? (!loaded.retrain ? null : (
           <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-4 text-center text-[11px] text-muted-foreground">
             No pending retrain proposals — the live NIFTY Ridge model hasn't drifted since its
             last review.
           </div>
-        ) : (
+        )) : (
           <div className="overflow-x-auto rounded-xl border bg-card">
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-muted/40 text-[11px] uppercase text-muted-foreground">
@@ -644,11 +663,11 @@ export function AgentBoard() {
             {activityError}
           </div>
         ) : null}
-        {filteredActivity.length === 0 ? (
+        {filteredActivity.length === 0 ? (!loaded.activity ? null : (
           <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-4 text-center text-[11px] text-muted-foreground">
             No learning activity{activityFilter !== "all" ? ` with status "${activityFilter}"` : ""} yet.
           </div>
-        ) : (
+        )) : (
           <div className="max-h-96 overflow-x-auto overflow-y-auto rounded-xl border bg-card">
             <table className="w-full text-left text-sm">
               <thead className="sticky top-0 border-b bg-muted/40 text-[11px] uppercase text-muted-foreground">
@@ -694,11 +713,11 @@ export function AgentBoard() {
         )}
       </section>
 
-      {!agentId ? (
+      {!agentId ? (!loaded.agents ? null : (
         <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-6 text-center text-sm text-muted-foreground">
           No autonomous agents exist yet.
         </div>
-      ) : loading && !summary ? (
+      )) : loading && !summary ? (
         <div className="rounded-xl border border-dashed border-border/60 bg-muted/10 p-6 text-center text-sm text-muted-foreground">
           Loading…
         </div>

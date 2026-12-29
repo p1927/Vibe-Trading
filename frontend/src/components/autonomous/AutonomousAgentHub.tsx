@@ -13,6 +13,7 @@ import {
   type LiveStatus,
   type UnownedPosition,
 } from "@/lib/api";
+import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { useLiveStatus } from "@/hooks/useLiveStatus";
 import { AutonomousAgentCard } from "@/components/autonomous/AutonomousAgentCard";
 import { haltDetail, ResumeHaltButton } from "@/components/common/ResumeHaltButton";
@@ -240,9 +241,12 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
   const [clearReport, setClearReport] = useState<ClearAllReport | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const begin = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = begin(); // a slow earlier poll must not bring back a paused/deleted card
     try {
       const res = await api.listAutonomousAgents();
+      if (!isCurrent()) return;
       const rows = Array.isArray(res.agents) ? res.agents : [];
       rows.sort((a, b) => {
         if (a.status === "draft" && b.status !== "draft") return -1;
@@ -253,12 +257,13 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       setStackHealth(res.stack_health);
       setLoadError(null);
     } catch (err) {
+      if (!isCurrent()) return;
       console.warn("Failed to load autonomous agents", err);
       setLoadError(err instanceof Error ? err.message : "Failed to load agents.");
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, []);
+  }, [begin]);
 
   useEffect(() => {
     load();

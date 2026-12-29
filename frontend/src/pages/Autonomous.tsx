@@ -208,15 +208,26 @@ export function Autonomous() {
   const isBootstrappingAgentRef = useRef(isBootstrappingAgent);
   isBootstrappingAgentRef.current = isBootstrappingAgent;
 
+  // One effect per agent id: a second one that bumped the generation after the first fetch started
+  // threw that answer away, and the page sat loading until the next poll.
   useEffect(() => {
-    if (!agentId || agentId === "orchestrator") return;
+    agentLoadGenRef.current += 1;
+    // Never show the previous agent's header, strip or prompts under the newly opened one.
+    setAgent(null);
+    setAgentLoadError(null);
+    if (!agentId || agentId === "orchestrator") {
+      setAgentLoadState("idle");
+      return;
+    }
+    setAgentLoadState("loading");
     void loadAgent();
     let timer: number;
+    let stopped = false; // a fetch in flight at cleanup must not re-arm this agent's poll
     const scheduleNext = () => {
       const pollMs = isBootstrappingAgentRef.current ? RUNTIME_POLL_BOOTSTRAP_MS : RUNTIME_POLL_MS;
       timer = window.setTimeout(async () => {
         await loadAgent();
-        scheduleNext();
+        if (!stopped) scheduleNext();
       }, pollMs);
     };
     scheduleNext();
@@ -225,19 +236,11 @@ export function Autonomous() {
     };
     window.addEventListener("autonomous-agents-refresh", onRefresh);
     return () => {
+      stopped = true;
       window.clearTimeout(timer);
       window.removeEventListener("autonomous-agents-refresh", onRefresh);
     };
   }, [agentId, loadAgent]);
-
-  useEffect(() => {
-    if (!agentId || agentId === "orchestrator") {
-      setAgentLoadState("idle");
-      return;
-    }
-    agentLoadGenRef.current += 1;
-    setAgentLoadState("loading");
-  }, [agentId]);
 
   const openDraft = useCallback(async () => {
     try {
