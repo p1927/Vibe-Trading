@@ -35,6 +35,24 @@ def test_dev_and_release_ui_ports_are_both_present() -> None:
         )
 
 
+def test_ui_origins_follow_the_port_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A port moved in stack/ports.yaml is allowed without editing the CORS list."""
+    from trade_integrations import stack_ports
+
+    from src.api import security
+
+    ports = {"vibe_frontend": 6111, "ui_gateway": 6222}
+    monkeypatch.setattr(
+        stack_ports,
+        "load_ports_registry",
+        lambda **_: {"services": {name: {"host_port": port} for name, port in ports.items()}},
+    )
+    origins = security._default_cors_origins()
+    for port in ports.values():
+        assert f"http://127.0.0.1:{port}" in origins
+        assert f"http://localhost:{port}" in origins
+
+
 def test_wildcard_is_still_rejected() -> None:
     from src.api.security import _parse_cors_origins
 

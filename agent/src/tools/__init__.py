@@ -107,6 +107,7 @@ def session_injected_classes() -> frozenset[type[BaseTool]]:
     from src.tools.propose_autonomous_agent_tool import ProposeAutonomousAgentTool
     from src.tools.qveris_tool import QVerisExecuteTool, QVerisInspectTool, QVerisSearchTool
     from src.tools.scheduled_research_tool import ScheduledResearchTool
+    from src.tools.swarm_tool import SwarmTool
 
     return frozenset(
         {
@@ -120,6 +121,7 @@ def session_injected_classes() -> frozenset[type[BaseTool]]:
             QVerisSearchTool,
             QVerisInspectTool,
             QVerisExecuteTool,
+            SwarmTool,
         }
     )
 
@@ -201,10 +203,10 @@ def build_registry(
                     registry.register(cls(memory=persistent_memory, agent_id=agent_id))
                 else:
                     registry.register(cls(agent_id=agent_id))
+            elif cls is SwarmTool:  # session-injected too, plus the shell-tool policy
+                registry.register(cls(include_shell_tools=include_shell_tools, event_callback=event_callback, default_session_id=session_id))
             elif cls in session_injected:
                 registry.register(cls(default_session_id=session_id, event_callback=event_callback))
-            elif cls is SwarmTool:
-                registry.register(cls(include_shell_tools=include_shell_tools, event_callback=event_callback, default_session_id=session_id))
             else:
                 registry.register(cls())
         except Exception as exc:

@@ -5132,7 +5132,7 @@ export interface PlaygroundTrigger {
   primary_factor?: string;
   suggested_factors?: string[];
   suggested_topic_tags?: string[];
-  suggested_shock_pct?: number;
+  suggested_shock_pct?: number | null;
   why?: string;
   probability?: number | null;
   event_preset_id?: string;
@@ -7617,6 +7617,13 @@ export interface AgentDecisionQualityMetrics {
   confidence_sample_count: number | null;
   reliability_bins?: unknown[];
   by_decision_kind?: Record<string, number>;
+  /** Market track (the calls scored against the market's own drift), one row per decision over all horizons. */
+  market_decisions?: number;
+  market_hit_rate?: number | null;
+  /** Hit rate above the drift baseline, as a fraction. */
+  market_alpha?: number | null;
+  /** false until there are enough decisions and the market moved both ways: do not read as skill. */
+  market_readable?: boolean;
 }
 
 export interface AgentDecisionQualityResponse {
@@ -7698,10 +7705,31 @@ export interface AgentBoardAlignment {
   };
 }
 
+export interface AgentBoardTrackPerformance {
+  trade_count: number;
+  win_rate: number | null;
+  expectancy: number | null;
+  net_pnl: number;
+}
+
+export interface AgentBoardStrategySnapshot {
+  snapshot_at: string;
+  ticker: string | null;
+  decision: string | null;
+  rationale: string | null;
+  confidence: number | null;
+  direction: string | null;
+  strategy: string | null;
+}
+
 export interface AgentBoardSummary {
   agent_id: string;
   pnl_summary: AgentBoardPnlSummary;
   alignment: AgentBoardAlignment;
+  performance?: { shadow: AgentBoardTrackPerformance; agent_actual: AgentBoardTrackPerformance };
+  strategy_review_state?: { last_decision?: string; last_reviewed_at?: string; auto_tuned?: boolean };
+  /** Oldest first, newest 100. */
+  strategy_evolution?: AgentBoardStrategySnapshot[];
 }
 
 export interface AgentBoardWealthCurvePoint {

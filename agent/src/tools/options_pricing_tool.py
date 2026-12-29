@@ -78,14 +78,17 @@ class OptionsPricingTool(BaseTool):
     """Options pricing tool: Black-Scholes theoretical price and Greeks."""
 
     name = "options_pricing"
-    description = "Options pricing: compute theoretical price and Greeks using the Black-Scholes model."
+    description = (
+        "Options pricing: compute theoretical price and Greeks using the Black-Scholes model. "
+        "Theta is per calendar day; vega and rho are per 1 percentage point."
+    )
     parameters = {
         "type": "object",
         "properties": {
             "spot": {"type": "number", "description": "Current underlying price"},
             "strike": {"type": "number", "description": "Strike price"},
             "expiry_days": {"type": "number", "description": "Days to expiry"},
-            "risk_free_rate": {"type": "number", "description": "Risk-free rate", "default": 0.05},
+            "risk_free_rate": {"type": "number", "description": "Annual risk-free rate as a fraction (default 0.07, the INR rate)", "default": 0.07},
             "volatility": {"type": "number", "description": "Annualised volatility"},
             "option_type": {"type": "string", "enum": ["call", "put"], "description": "Option type"},
         },
@@ -102,7 +105,7 @@ class OptionsPricingTool(BaseTool):
         Returns:
             JSON string containing price, delta, gamma, theta, vega, or an error
             envelope when an argument is missing or cannot be read as a number.
-            ``risk_free_rate`` is optional and defaults to its schema value 0.05,
+            ``risk_free_rate`` is optional and defaults to its schema value 0.07,
             so an explicit JSON ``null`` is treated as omission.
         """
         try:
@@ -118,7 +121,7 @@ class OptionsPricingTool(BaseTool):
             strike = float(kwargs["strike"])
             expiry_days = float(kwargs["expiry_days"])
             r_val = kwargs.get("risk_free_rate")
-            r = float(r_val if r_val is not None and r_val != "" else 0.05)
+            r = float(r_val if r_val is not None and r_val != "" else 0.07)
             sigma = float(kwargs["volatility"])
             option_type = str(kwargs.get("option_type") or "")
         except (TypeError, ValueError, KeyError, OverflowError) as exc:
