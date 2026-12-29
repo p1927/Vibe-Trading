@@ -132,7 +132,7 @@ def listing_history(records, bars):
         if not dates or not selected or any(not v.listing for v in selected):
             raise ValueError("supply effective listing intervals and raw bars for the same security")
         from src.paper.prices import normalize
-        currency = {"us": "USD", "cn_a": "CNY", "hk": "HKD"}.get(normalize(selected[0].symbol)[1])
+        currency = {"us": "USD", "cn_a": "CNY", "hk": "HKD", "in": "INR"}.get(normalize(selected[0].symbol)[1])
         case = History.model_validate(dict(security=security, currency=currency, source="pinned panel identities",
             through=max(dates), adjustment="raw", listings=[v.listing.model_dump() for v in selected],
             changes=[v.change.model_dump() for v in changes if v.security == security and v.change]), strict=False)

@@ -92,7 +92,7 @@ def valuation(store, idea, rule):
             return None, None
 
     code, market = canonical(symbol)
-    base = {"us": "USD", "hk": "HKD", "cn_a": "CNY"}.get(market)
+    base = {"us": "USD", "hk": "HKD", "cn_a": "CNY", "in": "INR"}.get(market)
     if (
         not base
         or currency
