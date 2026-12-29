@@ -329,7 +329,7 @@ def execute_basket(
             record_manual_execution,
             sent_plan,
         )
-        from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, reply_placed_nothing
+        from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, is_failed_leg, reply_placed_nothing
 
         try:
             from trade_integrations.openalgo.rest_client import get_rest_client
@@ -414,9 +414,19 @@ def execute_basket(
                 )
 
     mode_label = "Paper" if execution_mode == "paper" else "Live"
+    status = str(body_json.get("status") or "success")
+    message = str(body_json.get("message") or f"Basket submitted ({mode_label})")
+    refused = [r for r in results if is_failed_leg(r)]
+    if refused:  # OpenAlgo answers "success" with a refused leg; the accepted ones are live
+        from trade_integrations.execution.bridge_intent import _partly_placed
+
+        names = "; ".join(f"{r.get('symbol')}: {r.get('message') or r.get('order_status') or 'rejected'}" for r in refused)
+        status = "partial"
+        placed = _partly_placed({"leg_failures": refused, "orders_placed": len(results)})
+        message = f"{placed} Refused ({mode_label}): {names}"
     return ExecuteBasketResponse(
-        status=str(body_json.get("status") or "success"),
+        status=status,
         results=results,
-        message=str(body_json.get("message") or f"Basket submitted ({mode_label})"),
+        message=message,
         execution_mode=execution_mode,
     )

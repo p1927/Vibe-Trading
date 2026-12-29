@@ -139,6 +139,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const [executing, setExecuting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [executed, setExecuted] = useState(false);
+  const [partlyPlaced, setPartlyPlaced] = useState<string | null>(null);
   const [legs, setLegs] = useState<StrategyLeg[]>([]);
   const [draggedCharges, setDraggedCharges] = useState<TradePlanWidget["charges"] | null>(null);
   const [chargesLoading, setChargesLoading] = useState(false);
@@ -155,6 +156,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   // A basket submitted for one plan is not "Submitted" for the next plan this card is given.
   useEffect(() => {
     setExecuted(false);
+    setPartlyPlaced(null);
     setExecuting(false);
     setConfirmOpen(false);
   }, [widget.widget_id]);
@@ -492,7 +494,14 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       });
       setExecuted(true);
       const mode = result.execution_mode === "paper" ? " (paper)" : "";
-      toast.success((result.message || "Basket order submitted") + mode);
+      if (result.status === "partial") {
+        // Some legs are live, some refused: stays on the card and on screen, and Execute stays off.
+        const message = result.message || "Basket only partly placed. Do not resend; check positions.";
+        setPartlyPlaced(message);
+        toast.error(message, { duration: Infinity, closeButton: true });
+      } else {
+        toast.success((result.message || "Basket order submitted") + mode);
+      }
     } catch (err) {
       // status === 0 means the client aborted (timeout/network) before ever
       // getting an HTTP response — the basket POST may well have reached
@@ -1055,6 +1064,12 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
           </div>
         )}
 
+        {partlyPlaced && (
+          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            {partlyPlaced}
+          </p>
+        )}
+
         {execMode === null && execModeError && (
           <p role="alert" className="text-[10px] text-red-600">
             Execution mode unknown ({execModeError}) - cannot tell paper from live, so Execute is disabled until it loads.
@@ -1114,7 +1129,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
           >
             {executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : executed ? <Check className="h-3.5 w-3.5" /> : null}
-            {executed ? "Submitted" : executeLabel}
+            {partlyPlaced ? "Partly placed" : executed ? "Submitted" : executeLabel}
           </button>
           ) : isWatcherRevision ? (
             <p className="text-[11px] text-muted-foreground italic">

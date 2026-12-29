@@ -126,6 +126,20 @@ describe("TradePlanWidgetCard order safety", () => {
     await waitFor(() => expect(screen.getByText("Execute (Paper)")).toBeTruthy());
   });
 
+  it("a partly placed basket stays on the card as an error, not 'Submitted'", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "executeTradeBasket").mockResolvedValue({
+      status: "partial",
+      message: "ORDERS WERE PLACED only in part. Refused: X",
+      execution_mode: "paper",
+    } as never);
+    render(<TradePlanWidgetCard widget={planWidget} />);
+    fireEvent.click(await screen.findByText("Execute (Paper)"));
+    fireEvent.click(await screen.findByRole("button", { name: "Place paper basket" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("only in part");
+    expect(screen.getByText("Partly placed").closest("button")).toBeDisabled();
+  });
+
   it.each(["javascript:alert(1)", "data:text/html,<b>x", "//evil.example/x", "/relative"])(
     "a widget link that is not an absolute http(s) url (%s) renders no anchor",
     async (bad) => {
