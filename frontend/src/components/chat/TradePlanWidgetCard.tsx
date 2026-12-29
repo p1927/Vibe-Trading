@@ -201,7 +201,10 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     () => resolveVariantByName(widget, selectedStrategyName),
     [widget, selectedStrategyName],
   );
-  const activeVariant = strategyVariant || scenarioVariant;
+  // The scenario's variant stands in only for a selection other than the agent's pick: the pick with no variant of
+  // its own is `widget.recommended`, never whatever scenario happens to be highlighted.
+  const pickSelected = normalizeStrategyKey(selectedStrategyName) === normalizeStrategyKey(agentPick);
+  const activeVariant = strategyVariant || (pickSelected ? null : scenarioVariant);
 
   const rec: TradePlanRecommended = activeVariant?.recommended || widget.recommended || {};
   const rankedRow = ranked[strategyIndex] || ranked[0];
@@ -245,7 +248,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       expiry,
     );
     setLegs(next);
-    baselineLegsRef.current = originalTradeLegs.map((l) => ({ ...l }));
+    // Normalised the same way as the edited legs, so only a real edit reads as "modified".
+    baselineLegsRef.current = strategyLegsToTradePlanLegs(next);
   }, [
     isOptions,
     widget.widget_id,
@@ -480,6 +484,17 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     return (rec.legs || []) as Record<string, unknown>[];
   }, [legsModified, legs, steps, rec.legs]);
 
+  // Approve arms the agent's own plan (only the widget id is sent), so it is offered only while that plan is shown.
+  const showsAgentPlan =
+    !agentPick ||
+    (pickSelected && (!displayRec.name || normalizeStrategyKey(displayRec.name) === normalizeStrategyKey(agentPick)));
+  const approveBlocked = !showsAgentPlan || legsModified;
+  const showAgentPlan = () => {
+    setSelectedStrategyName(agentPick);
+    setSelectedScenario(0);
+    resetStrikes();
+  };
+
   const handleExecute = useCallback(async () => {
     if (!execMode) {
       toast.error(orderModeNotice(null));
@@ -531,7 +546,9 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     approvingRef.current = true;
     try {
       const ok = await confirm({
-        title: "Approve this plan and start watching?",
+        title: agentPick
+          ? `Approve "${formatStrategyName(agentPick)}" and start watching?`
+          : "Approve this plan and start watching?",
         description: `Nautilus watchers go live for ${widget.underlying}; the agent may then act on this plan under its mandate.`,
         confirmLabel: "Approve plan",
         tone: "destructive",
@@ -548,7 +565,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       approvingRef.current = false;
       setApprovalLoading(false);
     }
-  }, [agentId, confirm, onPlanApprovalChange, widget.underlying, widget.widget_id]);
+  }, [agentId, agentPick, confirm, onPlanApprovalChange, widget.underlying, widget.widget_id]);
 
   const handleRejectPlan = useCallback(async () => {
     if (!agentId) return;
@@ -1070,6 +1087,15 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
           </p>
         )}
 
+        {isPendingApproval && approveBlocked && (
+          <p data-testid="plan-not-as-recommended" className="text-[11px] text-amber-700 dark:text-amber-400">
+            Approval covers only the agent's recommended plan, not the one shown.{" "}
+            <button type="button" onClick={showAgentPlan} className="font-medium underline">
+              Back to the agent's plan
+            </button>
+          </p>
+        )}
+
         {execMode === null && execModeError && (
           <p role="alert" className="text-[10px] text-red-600">
             Execution mode unknown ({execModeError}) - cannot tell paper from live, so Execute is disabled until it loads.
@@ -1105,7 +1131,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             <>
               <button
                 type="button"
-                disabled={approvalLoading}
+                disabled={approvalLoading || approveBlocked}
                 onClick={() => void handleApprovePlan()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
               >

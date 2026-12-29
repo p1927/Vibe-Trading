@@ -105,6 +105,21 @@ describe("TradePlanWidgetCard order safety", () => {
     });
   });
 
+  it("cannot approve while another strategy than the agent's pick is shown", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    const widget = {
+      ...planWidget,
+      ranked_strategies: [{ name: "buy_stock" }, { name: "covered_call" }],
+    } as unknown as TradePlanWidget;
+    render(<TradePlanWidgetCard widget={widget} autonomousMode approvalState="pending" agentId="a1" />);
+    const approve = (await screen.findByText(/Approve & start watching/)).closest("button")!;
+    expect(approve).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next strategy" }));
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the agent's plan" }));
+    expect(approve).not.toBeDisabled();
+  });
+
   it("cancelling the approve confirm sends nothing", async () => {
     vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
     const approve = vi.spyOn(api, "approveAutonomousPlan").mockResolvedValue({ status: "ok" } as never);
