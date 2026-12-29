@@ -66,7 +66,7 @@ export function PredictionControls({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border bg-card p-4 shadow-sm">
-      <div className="min-w-0 shrink-0">
+      <div className="min-w-0 max-w-full">
         <div className="flex flex-wrap items-baseline gap-2">
           <h1 className="whitespace-nowrap text-xl font-semibold tracking-tight">NIFTY 50 Prediction</h1>
           <ExecutionModeBadge />

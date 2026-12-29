@@ -80,7 +80,11 @@ export function QuantReviewPanel({ ticker = "NIFTY", horizonDays = 14 }: Props) 
         <div className="space-y-3 text-[12px]">
           <div className="flex flex-wrap gap-3">
             <div>
-              <span className="text-muted-foreground">Model forecast: </span>
+              <span className="text-muted-foreground">
+                {review.model_view_available === false ? "Headline (no model view)" : "Model forecast"}
+                {review.forecast_horizon_days != null ? ` · ${review.forecast_horizon_days}d` : ""}
+                {review.forecast_as_of ? ` · run ${formatIst(review.forecast_as_of)}` : ""}:{" "}
+              </span>
               <span className="font-medium">{review.model_prediction_view ?? "—"}</span>
               {review.model_expected_return_pct != null ? (
                 <span className="ml-1 tabular-nums">
@@ -109,7 +113,7 @@ export function QuantReviewPanel({ ticker = "NIFTY", horizonDays = 14 }: Props) 
           {(review.disagreements_with_forecast?.length ?? 0) > 0 ? (
             <div>
               <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
-                Disagreements with model
+                Disagreements with forecast
               </h3>
               <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
                 {review.disagreements_with_forecast!.map((row, i) => (
@@ -119,11 +123,11 @@ export function QuantReviewPanel({ ticker = "NIFTY", horizonDays = 14 }: Props) 
             </div>
           ) : null}
 
-          {(review.surprises?.length ?? 0) > 0 ? (
+          {review.surprises?.some((row) => row.kind !== "disagreement") ? (
             <div>
               <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide">Surprises</h3>
               <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
-                {review.surprises!.map((row, i) => (
+                {review.surprises!.filter((row) => row.kind !== "disagreement").map((row, i) => (
                   <li key={i}>{row.message}</li>
                 ))}
               </ul>

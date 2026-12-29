@@ -7978,6 +7978,9 @@ export interface IndexQuantReviewReport {
   review_confidence?: number;
   model_prediction_view?: string;
   model_expected_return_pct?: number;
+  forecast_as_of?: string | null;
+  forecast_horizon_days?: number | null;
+  model_view_available?: boolean | null;
   active_strategy_profile?: string;
   technical_interpretation?: string;
   technical_readings?: Record<string, number>;

@@ -1,4 +1,6 @@
 import type { IndexBacktestReport, IndexPredictionArtifact } from "@/lib/api";
+import { bottomUpHasInputs } from "@/lib/bottomUp";
+import { formatIst } from "@/lib/istTime";
 
 /** Core macro keys always expected in live snapshot (subset of backend MACRO_FACTOR_KEYS). */
 export const MACRO_CORE_KEYS = [
@@ -185,6 +187,8 @@ export function runPredictionUiAudit(
   const rows: UiVerificationRow[] = [];
 
   const spotOk = artifact.spot != null && Number.isFinite(artifact.spot);
+  // 3 calendar days, as the summary's stale flag: a Friday run is still current on Monday.
+  const spotStale = Boolean(artifact.as_of) && Date.now() - new Date(artifact.as_of!).getTime() > 3 * 24 * 60 * 60 * 1000;
   rows.push({
     id: "spot-live",
     component: "Live spot (OpenAlgo)",
@@ -192,7 +196,7 @@ export function runPredictionUiAudit(
     modelRole: "feeds",
     status: statusFrom({
       ok: spotOk && !artifact.spot_error && artifact.spot_source === "openalgo",
-      warn: spotOk && artifact.spot_source !== "openalgo",
+      warn: spotOk && (artifact.spot_source !== "openalgo" || spotStale),
     }),
     source: "OpenAlgo LIVE quote (INDmoney); never a replayed quote: with the market closed or the simulator replaying it is the last real close (`last_close:<date>`, D397)",
     userValue: artifact.spot_error
@@ -201,7 +205,7 @@ export function runPredictionUiAudit(
         ? `${artifact.spot?.toLocaleString("en-IN")} (${artifact.spot_source ?? "openalgo"})`
         : "Missing spot",
     feedsForecast: true,
-    detail: artifact.as_of ? `Snapshot ${artifact.as_of.slice(0, 19)}` : undefined,
+    detail: artifact.as_of ? `Snapshot ${formatIst(artifact.as_of)}${spotStale ? " (over 3 days old)" : ""}` : undefined,
   });
 
   rows.push({
@@ -223,17 +227,24 @@ export function runPredictionUiAudit(
       : undefined,
   });
 
+  // a failed load is unknown, not "0 rows"
+  const ledgerDays = external.historyError && !external.dailyHistoryCount
+    ? "ledger history failed to load"
+    : `${external.dailyHistoryCount ?? 0} ledger days`;
+  const backtestRows = external.backtestError && !external.backtest
+    ? "backtest failed to load"
+    : `${external.backtest?.daily_evaluations?.length ?? 0} backtest eval rows`;
   rows.push({
     id: "forecast-chart",
     component: "ForecastReplayPanel",
     section: "Timeline",
     modelRole: "display",
-    status: statusFrom({
-      ok: spotOk && pred.expected_return_pct != null,
-      empty: !spotOk,
-    }),
+    status:
+      (external.historyError && !external.dailyHistoryCount) || (external.backtestError && !external.backtest)
+        ? "error"
+        : statusFrom({ ok: spotOk && pred.expected_return_pct != null, empty: !spotOk }),
     source: "GET /index-prediction/forecast-replay (ledger, fan, tracks, backtest, engine, external) + live artifact overlay",
-    userValue: `${external.dailyHistoryCount ?? 0} ledger days · ${external.backtest?.daily_evaluations?.length ?? 0} backtest eval rows (the panel's own day count is in its stepper)`,
+    userValue: `${ledgerDays} · ${backtestRows} (the panel's own day count is in its stepper)`,
     feedsForecast: false,
   });
 
@@ -274,6 +285,7 @@ export function runPredictionUiAudit(
   const withSentiment = (artifact.constituent_signals ?? []).filter(
     (s) => s.sentiment_score != null && Number.isFinite(Number(s.sentiment_score)),
   ).length;
+  const hasBottomUp = bottomUpHasInputs(artifact.constituent_signals);
   rows.push({
     id: "constituents",
     component: "ConstituentDrivers",
@@ -282,12 +294,14 @@ export function runPredictionUiAudit(
     status: statusFrom({
       ok: signalCount >= 40 && withSentiment >= 30,
       warn: signalCount > 0 && withSentiment < 30,
-      empty: signalCount === 0,
+      empty: signalCount === 0 || !hasBottomUp,
     }),
     source: "batch_constituent_research → attribute_constituents",
     userValue: `${signalCount} stocks · ${withSentiment} with sentiment`,
-    feedsForecast: true,
-    detail: `Bottom-up block ${pred.bottom_up_return_pct?.toFixed(2) ?? "—"}% (70% sentiment + 30% momentum)`,
+    feedsForecast: hasBottomUp,
+    detail: hasBottomUp
+      ? `Bottom-up block ${pred.bottom_up_return_pct?.toFixed(2) ?? "—"}% (70% sentiment + 30% momentum)`
+      : "Bottom-up block has no inputs (no constituent sentiment, momentum or contribution)",
   });
 
   rows.push({
@@ -375,7 +389,7 @@ export function runPredictionUiAudit(
       empty: !pred.equation?.coefficients,
     }),
     source: "train_macro_ridge artifact + predict_nifty",
-    userValue: pred.macro_delta_pct != null ? `Macro overlay ${pred.macro_delta_pct.toFixed(2)}%` : "—",
+    userValue: pred.macro_delta_pct != null ? `Macro + overlays ${pred.macro_delta_pct.toFixed(2)}%` : "—",
     feedsForecast: false,
     detail: `R² walk-forward ${pred.equation?.r2_walk_forward?.toFixed(3) ?? "—"}`,
   });

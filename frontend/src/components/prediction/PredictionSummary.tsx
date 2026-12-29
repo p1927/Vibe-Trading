@@ -15,12 +15,12 @@ function viewTone(view: string | null | undefined): string {
   return "border-muted bg-muted/40 text-muted-foreground";
 }
 
-/** The band's provenance as the server recorded it (D401); an artifact written before D401 has none. */
+/** The band's provenance as the server recorded it (D401); an incomplete run or an old artifact has none. */
 export function bandSourceLabel(range: { half_width_pct?: number; band_source?: string } | null | undefined): string {
   if (range?.band_source === "walk_forward_oos") return "80% conformal, walk-forward OOS error";
   if (range?.band_source === "prior") return "prior width, not measured (under 20 OOS evaluations)";
   if (range?.band_source) return `band source: ${range.band_source}`; // a source this page does not know is named, not hidden
-  return "width not recorded (run predates D401): run analysis again";
+  return "width not recorded for this run";
 }
 
 interface CardProps {
@@ -301,7 +301,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           Calibrated direction confidence is modest (
           {direction.value != null ? `${Math.round(direction.value * 100)}%` : "—"}) — raw model score{" "}
           {modelDirectionScore != null ? `${Math.round(Number(modelDirectionScore) * 100)}%` : "—"} is capped to
-          walk-forward OOS hit rate ({hitRate != null ? `${Math.round(Number(hitRate) * 100)}%` : "—"}).
+          {walkForwardHit != null ? `walk-forward OOS hit rate (${Math.round(Number(walkForwardHit) * 100)}%)` : "the calibrated hit rate"}.
         </div>
       ) : null}
       {/* Columns follow this column's width, not the viewport: the activity panel narrows it. */}
@@ -337,12 +337,12 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
         value={halfWidth != null && Number.isFinite(Number(halfWidth)) ? `±${Number(halfWidth).toFixed(2)}%` : "—"}
         sub={
           pred.bottom_up_return_pct != null || pred.macro_delta_pct != null
-            ? `Bottom-up ${hasBottomUp ? formatSignedPercent(pred.bottom_up_return_pct) : "no inputs"} · Macro ${formatSignedPercent(pred.macro_delta_pct)}`
+            ? `Bottom-up ${hasBottomUp ? formatSignedPercent(pred.bottom_up_return_pct) : "no inputs"} · Macro + overlays ${formatSignedPercent(pred.macro_delta_pct)}`
             : undefined
         }
       />
       <StatCard
-        label="Direction accuracy (OOS)"
+        label={walkForwardHit != null ? "Direction accuracy (OOS)" : "Direction accuracy (live ledger)"}
         value={hitRate != null && Number.isFinite(Number(hitRate)) ? `${Math.round(Number(hitRate) * 100)}%` : "—"}
         sub={basisSplit ? `${accuracySub} · Ledger by basis: ${basisSplit}` : accuracySub}
       />

@@ -55,7 +55,7 @@ describe("decomposition chart gaps", () => {
     render(<PredictionDecompositionChart rows={rows} />);
     const option = echarts.setOption.mock.calls.at(-1)?.[0] as { series: { name: string; data: (number | null)[] }[]; xAxis: { data: string[] } };
     expect(option.series.find((s) => s.name === "Bottom-up")?.data).toEqual([null, 0.4]);
-    expect(option.series.find((s) => s.name === "Macro")?.data).toEqual([1.2, null]);
+    expect(option.series.find((s) => s.name === "Macro + overlays")?.data).toEqual([1.2, null]);
     expect(option.xAxis.data).toEqual(["1 Oct", "2 Oct"]); // the issue day itself, no timezone shift
   });
 });

@@ -91,7 +91,7 @@ export function ForecastHistorySection({
                 <th className="px-3 py-2">{horizonDays}d target</th>
                 <th className="px-3 py-2">Return</th>
                 <th className="px-3 py-2">Bottom-up</th>
-                <th className="px-3 py-2">Macro</th>
+                <th className="px-3 py-2">Macro + overlays</th>
                 <th className="px-3 py-2">Actual</th>
               </tr>
             </thead>
