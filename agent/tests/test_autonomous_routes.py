@@ -497,3 +497,25 @@ def test_approve_plan_passes_watch_warnings_to_the_caller(client: TestClient, mo
     )
     response = client.post("/autonomous-agents/a1/approve-plan", json={})
     assert response.json()["watch_activation_warnings"] == ["no watch"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "target"),
+    [
+        ("post", "/autonomous-agents/aa_x/resume", "resume_autonomous_agent"),
+        ("post", "/autonomous-agents/aa_x/stop", "stop_autonomous_agent"),
+        ("delete", "/autonomous-agents/aa_x", "delete_autonomous_agent"),
+    ],
+)
+def test_unavailable_halt_store_is_a_503_naming_why(client, monkeypatch, method, path, target) -> None:
+    from nautilus_openalgo_bridge.risk_state import HaltStateUnavailable
+    from trade_integrations.autonomous_agents import proposals
+
+    def _down(*_a, **_k):
+        raise HaltStateUnavailable("trading-halt state read failed; the shared halt state is unknown")
+
+    monkeypatch.setattr(proposals, target, _down)
+    response = getattr(client, method)(path)
+
+    assert response.status_code == 503
+    assert "halt state is unknown" in response.json()["detail"]
