@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from src.agent.tools import BaseTool
-from src.hypotheses import HypothesisRegistry
+from src.hypotheses import Hypothesis, HypothesisRegistry
 from src.tools.path_utils import safe_run_dir
 
 
@@ -19,21 +19,52 @@ def _error(exc: Exception) -> str:
     return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
 
 
-def _read_run_card(run_card_path: str, backtest_run_dir: str) -> dict[str, Any]:
-    """The linked run's own ``run_card.json``: metrics come from the run, never from the model. A missing
-    card gives ``{}`` (the link records no metrics); a card outside the run roots or unreadable raises."""
+def _read_run_card(run_card_path: str, backtest_run_dir: str) -> dict[str, Any] | None:
+    """The run's own ``run_card.json``, or ``None`` when there is none; a card outside the run roots
+    or unreadable raises."""
     if run_card_path:
         path = Path(run_card_path).expanduser()
     elif backtest_run_dir:
         path = Path(backtest_run_dir).expanduser() / "run_card.json"
     else:
-        return {}
+        return None
     if not path.is_file():
-        return {}
-    card = json.loads((safe_run_dir(str(path.parent)) / path.name).read_text(encoding="utf-8"))
+        return None
+    try:
+        card = json.loads((safe_run_dir(str(path.parent)) / path.name).read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"run_card.json parse error: {exc}") from exc
     if not isinstance(card, dict):
         raise ValueError(f"{path} is not a run card")
     return card
+
+
+def link_run_card(
+    hypothesis_id: str,
+    *,
+    run_card_path: str = "",
+    backtest_run_dir: str = "",
+    notes: str = "",
+    require_card: bool = False,
+) -> tuple[Hypothesis, dict[str, Any] | None, dict[str, Any] | None]:
+    """The one way a backtest run is linked to a hypothesis: metrics and validation come from the run's
+    card, never from the model. Returns the hypothesis, the card's metrics and its validation."""
+    card = _read_run_card(run_card_path, backtest_run_dir)
+    if card is None and require_card:
+        raise FileNotFoundError(f"run_card.json not found in {backtest_run_dir}")
+    metrics, validation = (
+        value if isinstance(value, dict) else None
+        for value in ((card or {}).get("metrics"), (card or {}).get("validation"))
+    )
+    hyp = HypothesisRegistry().link_backtest(
+        hypothesis_id,
+        run_card_path=run_card_path,
+        backtest_run_dir=backtest_run_dir,
+        metrics=metrics,
+        validation=validation,
+        notes=notes,
+    )
+    return hyp, metrics, validation
 
 
 class CreateHypothesisTool(BaseTool):
@@ -166,15 +197,10 @@ class LinkBacktestTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         """Link a backtest artifact and return the updated hypothesis."""
         try:
-            run_card_path = str(kwargs.get("run_card_path", ""))
-            backtest_run_dir = str(kwargs.get("backtest_run_dir", ""))
-            card = _read_run_card(run_card_path, backtest_run_dir)
-            hyp = HypothesisRegistry().link_backtest(
+            hyp, _, _ = link_run_card(
                 str(kwargs.get("hypothesis_id", "")),
-                run_card_path=run_card_path,
-                backtest_run_dir=backtest_run_dir,
-                metrics=card.get("metrics"),
-                validation=card.get("validation"),
+                run_card_path=str(kwargs.get("run_card_path", "")),
+                backtest_run_dir=str(kwargs.get("backtest_run_dir", "")),
                 notes=str(kwargs.get("notes", "")),
             )
             return _ok({"hypothesis": hyp.to_dict()})
