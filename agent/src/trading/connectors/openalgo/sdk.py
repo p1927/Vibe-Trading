@@ -772,6 +772,7 @@ def place_order(
         "product": "CNC",
         "pricetype": "MARKET" if type_token == "market" else "LIMIT",
         "quantity": str(qty),
+        "require_analyze": True,  # paper-only: OpenAlgo refuses rather than route it live
     }
     if type_token == "limit":
         if limit_price is None:

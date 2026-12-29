@@ -47,13 +47,14 @@ class ExecutionModeResponse(BaseModel):
     paper_env: bool
     live_allowed: bool
     switch_url: str = ""
+    live_strategy: bool | None = None  # a live strategy-module run sends real orders; None = unreadable
 
 
 def _openalgo_switch_url() -> str:
     return trade_ui_deep_link(tab="openalgo")
 
 
-def _resolve_execution_mode(analyze: bool, paper_env: bool) -> ExecutionModeResponse:
+def _resolve_execution_mode(analyze: bool, paper_env: bool, live_strategy: bool | None = None) -> ExecutionModeResponse:
     """OpenAlgo UI is authoritative; paper_env only blocks live from Vibe."""
     mode = "paper" if analyze else "live"
     live_allowed = not paper_env
@@ -68,6 +69,7 @@ def _resolve_execution_mode(analyze: bool, paper_env: bool) -> ExecutionModeResp
         paper_env=paper_env,
         live_allowed=live_allowed,
         switch_url=switch_url,
+        live_strategy=live_strategy,
     )
 
 
@@ -90,8 +92,8 @@ def _paper_mode_env_enabled() -> bool:
     return paper_mode_value_enabled(get_env_config().trade.openalgo_paper_mode)
 
 
-def _openalgo_analyzer_status(host: str, api_key: str) -> bool | None:
-    """True = analyze, False = live, None = OpenAlgo did not answer (falsy, so order paths treat it as live)."""
+def _openalgo_analyzer_data(host: str, api_key: str) -> dict:
+    """The analyzer status payload; empty when OpenAlgo did not answer."""
     try:
         from trade_integrations.openalgo.rest_client import get_rest_client
 
@@ -102,9 +104,13 @@ def _openalgo_analyzer_status(host: str, api_key: str) -> bool | None:
         )
     except RuntimeError as exc:
         logger.warning("OpenAlgo analyzer status failed: %s", exc)
-        return None
-    data = body.get("data") if isinstance(body.get("data"), dict) else body
-    mode = data.get("analyze_mode")
+        return {}
+    return body.get("data") if isinstance(body.get("data"), dict) else body
+
+
+def _openalgo_analyzer_status(host: str, api_key: str) -> bool | None:
+    """True = analyze, False = live, None = OpenAlgo did not answer (falsy, so order paths treat it as live)."""
+    mode = _openalgo_analyzer_data(host, api_key).get("analyze_mode")
     return mode if isinstance(mode, bool) else None  # an answer without the flag is unreadable, never "live"
 
 
@@ -128,10 +134,11 @@ def execution_mode(
     """Return OpenAlgo paper/live mode (toggle lives in OpenAlgo UI only)."""
     paper_env = _paper_mode_env_enabled()
     host, api_key = _openalgo_config()
-    analyze = _openalgo_analyzer_status(host, api_key)
-    if analyze is None:
+    data = _openalgo_analyzer_data(host, api_key)
+    analyze, strategy = data.get("analyze_mode"), data.get("live_strategy_running")
+    if not isinstance(analyze, bool):
         raise HTTPException(status_code=503, detail="OpenAlgo did not report its mode")
-    return _resolve_execution_mode(analyze, paper_env)
+    return _resolve_execution_mode(analyze, paper_env, strategy if isinstance(strategy, bool) else None)
 
 
 @trade_router.post("/charges", response_model=TradeChargesResponse)

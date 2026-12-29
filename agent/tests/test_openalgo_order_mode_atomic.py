@@ -82,3 +82,9 @@ def test_limit_price_must_be_finite_positive(shared: _Shared, monkeypatch, price
     monkeypatch.setattr(oa._RestClient, "analyzer_status", lambda self: True)
     result = oa.place_order(_cfg(), symbol="RELIANCE", side="buy", quantity=1, order_type="limit", limit_price=price)
     assert result["status"] == "error" and shared.calls == []
+
+
+def test_paper_connector_order_asks_openalgo_to_refuse_live(shared: _Shared, monkeypatch) -> None:
+    monkeypatch.setattr(oa._RestClient, "analyzer_status", lambda self: True)
+    oa.place_order(_cfg(), symbol="RELIANCE", side="buy", quantity=1)
+    assert shared.calls[0][1]["require_analyze"] is True
