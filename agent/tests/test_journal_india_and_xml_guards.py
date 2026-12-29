@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from src.tools import institutional_holdings_tool
-from src.tools.trade_journal_parsers import _to_float, parse_generic
+from src.tools.trade_journal_parsers import _to_float, parse_generic, records_to_dataframe
+from src.tools.trade_journal_tool import _apply_filter, _compute_profile
 
 
 def test_unparseable_numeric_cell_is_loud_but_placeholders_are_blank():
@@ -38,3 +39,13 @@ def test_information_table_rejects_entity_expansion():
 
     with pytest.raises(Exception, match="EntitiesForbidden|entit"):
         list(parse(__import__("io").BytesIO(bomb)))
+
+
+def test_opening_losses_are_drawdown_and_an_unknown_filter_is_refused():
+    rows = [("2026-01-05", "buy", 100), ("2026-01-06", "sell", 90), ("2026-01-07", "buy", 100), ("2026-01-08", "sell", 95)]
+    frame = pd.DataFrame([{"datetime": d, "symbol": "X", "side": side, "quantity": 10, "price": px} for d, side, px in rows])
+    df = records_to_dataframe(parse_generic(frame))
+
+    assert _compute_profile(df)["max_drawdown"] == -150.0
+    with pytest.raises(ValueError, match="unknown filter"):
+        _apply_filter(df, "sector=it")
