@@ -66,6 +66,9 @@ def _ingest_and_read_from_hub(
     """Ingest freshly fetched vendor articles into the Hub, then read the
     response back from the Hub (never serve vendor articles directly).
 
+    While a replay is armed (or the market-closed fallback replays, D525) the
+    read is clipped to the replay instant, as every news read is (D668).
+
     Raises:
         Exception: Any Hub-side failure (trade stack unavailable, ingest gate
             blocked, etc.) — propagated to the caller, which turns it into the
@@ -74,6 +77,10 @@ def _ingest_and_read_from_hub(
             the Hub has ingested and enriched.
     """
     from trade_integrations.dataflows import news_hub_bridge as hub
+    from trade_integrations.dataflows.news_hub_bridge.replay_gate import (
+        is_replaying,
+        resolve_current_as_of,
+    )
 
     rows = [
         _article_to_hub_row(a, vendor=vendor)
@@ -88,5 +95,10 @@ def _ingest_and_read_from_hub(
             market=market,
             collection_day=collection_day,
         )
-    items = hub.query_with_staging(ticker=ticker, market=market, limit=limit, as_of=hub.now_instant())
+    # One simulator clock for every market; "IN" because it knows no "HK".
+    as_of = resolve_current_as_of("IN").isoformat()
+    items = hub.query_with_staging(ticker=ticker, market=market, limit=limit, as_of=as_of)
+    if not items and is_replaying("IN"):
+        # An empty list would read as "no news for this stock".
+        raise RuntimeError(f"replay: no stored news for {ticker} as of {as_of}")
     return [_hub_headline_to_article(item) for item in items][:limit]

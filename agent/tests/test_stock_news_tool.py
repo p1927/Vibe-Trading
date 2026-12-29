@@ -428,3 +428,21 @@ class TestEastmoneyDegradedIndex:
             out = json.loads(StockNewsTool().execute(code="600519.SH"))
         assert out["ok"] is False
         assert "install curl_cffi" in out["error"]
+
+
+def test_chat_news_under_replay_is_read_at_the_replay_instant() -> None:
+    """A replaying chat must not see today's articles: the Hub read is clipped to the replay clock."""
+    from datetime import datetime, timezone
+
+    from src.tools.news_hub_adapter import _ingest_and_read_from_hub
+    from trade_integrations.dataflows.news_hub_bridge import replay_gate
+
+    sim_now = datetime(2026, 6, 19, 5, 0, tzinfo=timezone.utc)
+    with (
+        patch.object(replay_gate, "resolve_current_as_of", return_value=sim_now),
+        patch.object(replay_gate, "is_replaying", return_value=True),
+        patch.object(news_hub_bridge, "query_with_staging", return_value=[]) as query,
+        pytest.raises(RuntimeError, match="replay"),
+    ):
+        _ingest_and_read_from_hub([], ticker="AAPL", market="US", vendor="yahoo", limit=5)
+    assert query.call_args.kwargs["as_of"] == sim_now.isoformat()

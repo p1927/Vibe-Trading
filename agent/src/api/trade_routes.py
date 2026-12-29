@@ -1440,9 +1440,13 @@ def get_index_verified_news(
         from src.trade.hub_bridge import ensure_trade_stack_path
 
         ensure_trade_stack_path()
-        inv = news_hub_bridge.tag_inventory(ticker=key) if inventory else None
+        from trade_integrations.dataflows.news_hub_bridge.replay_gate import resolve_current_as_of
+        from trade_integrations.market_registry import market_for_ticker
+
+        as_of = resolve_current_as_of(market_for_ticker(key)).isoformat()  # a replay sees no later news
+        inv = news_hub_bridge.tag_inventory(ticker=key, as_of=as_of) if inventory else None
         items = news_hub_bridge.query_verified_news(
-            as_of=news_hub_bridge.now_instant(),
+            as_of=as_of,
             ticker=key,
             since=since,
             until=until,

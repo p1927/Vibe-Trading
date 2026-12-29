@@ -882,6 +882,14 @@ class MCPServerAdapter:
                 )
 
 
+#: Remote tools that trade for, or change, the agent named by ``agent_id``.
+_AGENT_WRITE_TOOLS = frozenset({
+    "execute_autonomous_basket", "submit_bridge_execution_intent", "submit_partial_close", "submit_roll",
+    "submit_strike_roll", "submit_hedge", "record_autonomous_decision", "set_agent_watch_spec",
+    "build_custom_strategy", "draft_custom_strategy",
+})
+
+
 class MCPRemoteTool(BaseTool):
     """BaseTool wrapper for a discovered remote MCP tool."""
 
@@ -924,6 +932,10 @@ class MCPRemoteTool(BaseTool):
         Returns:
             JSON string with normalized success or error payload.
         """
+        try:
+            kwargs = self._as_own_agent(kwargs)
+        except Exception as exc:  # another agent named, or the owner unreadable: nothing is sent
+            return json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
         payload = self._adapter.call_tool(
             self._spec.remote_name,
             self._filter_arguments(self._with_injected_session_id(kwargs)),
@@ -931,6 +943,27 @@ class MCPRemoteTool(BaseTool):
         )
         payload = compact_result_for_agent(payload)
         return json.dumps(payload, ensure_ascii=False, default=_json_default)
+
+    def _as_own_agent(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """From an agent's own session, a tool that trades or changes an agent acts only for that agent.
+
+        ``agent_id`` is model-supplied and the model reads outside text: naming another agent (a live one, from a
+        paper one) raises; omitting it fills the session's own. A person's chat is not restricted.
+
+        Raises:
+            PermissionError: another agent is named.
+        """
+        if not self._default_session_id or self._spec.remote_name not in _AGENT_WRITE_TOOLS:
+            return arguments
+        from trade_integrations.autonomous_agents.store import find_agent_by_vibe_session
+
+        own = find_agent_by_vibe_session(self._default_session_id)
+        if not own or str(own.get("status") or "") == "draft":
+            return arguments
+        named = str(arguments.get("agent_id") or "").strip()
+        if named and named != str(own["id"]):
+            raise PermissionError(f"This session is agent {own['id']}: it cannot act for {named}.")
+        return {**arguments, "agent_id": str(own["id"])}
 
     def _with_injected_session_id(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """Set ``vibe_session_id`` to the host session id when the remote tool declares it.

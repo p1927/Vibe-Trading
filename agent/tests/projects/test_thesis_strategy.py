@@ -185,3 +185,25 @@ def test_no_entries_are_evidence_but_not_decay_observations(store, project, monk
     assert trial["check"]["flags"] == ["no_fills"]
     strategy = store.get_idea(trial["result"]["strategy"])
     assert not store._bench_path(strategy).exists()
+
+
+def test_an_nse_symbol_is_valued_and_tested_in_rupees(store, project, monkeypatch):
+    def nse_quotes(**kw):
+        days, d = [], date.fromisoformat(kw["start_date"])
+        while d <= date.fromisoformat(kw["end_date"]):
+            if session("in", d):
+                price = [80, 85, 60, 94, 81, 68, 97][len(days) % 7]
+                days.append(dict(trade_date=d.isoformat(), open=price, close=price, high=price + 2,
+                                 low=price - 2, volume=200000))
+            d += timedelta(days=1)
+        return {
+            "RELIANCE.NS": days,
+            "_provenance": {"RELIANCE.NS": {"quote_currency": "INR", "adjustment": "raw", "source": "fixture"}},
+        }
+
+    monkeypatch.setattr("src.market_data.fetch_market_data", nse_quotes)
+    idea = store.create_idea(project.project_id, kind="hypothesis", title="Energy", instruments=["RELIANCE.NS"])
+    value = valuation(store, idea, Trial(**rule(symbol="RELIANCE.NS")))
+    assert (value["market"], value["currency"]) == ("in", "INR")
+    result = execute(store, idea, TEST, rule(symbol="RELIANCE.NS"), "user", FileRoots.from_config(get_env_config().api))
+    assert result["document"]["result"]["backtest"]["fills"]
