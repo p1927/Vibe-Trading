@@ -138,7 +138,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
               <p className="truncate text-xs text-muted-foreground">
                 {isDraft
                   ? "Draft · tap to continue setup"
-                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
+                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${agent.trading_halted ? " · trading halted" : ""}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
               </p>
             </div>
           </div>

@@ -55,3 +55,9 @@ describe("lifting a live-trading halt always needs the second confirmation", () 
     expect(onResume).toHaveBeenCalledTimes(1);
   });
 });
+
+it("a halted agent says so on the card face, not only inside More", () => {
+  const agent = { id: "aa_2", name: "B", status: "running", symbols: ["NIFTY"], trading_halted: true };
+  render(<AutonomousAgentCard agent={agent as AutonomousAgentInstance} onOpen={() => {}} />);
+  expect(screen.getByText(/running · trading halted/)).toBeInTheDocument();
+});
