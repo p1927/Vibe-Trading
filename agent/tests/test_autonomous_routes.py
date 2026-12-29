@@ -488,8 +488,9 @@ def test_unknown_configuration_choice_is_rejected(client: TestClient) -> None:
 
 
 def test_approve_plan_passes_watch_warnings_to_the_caller(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    from trade_integrations.autonomous_agents import plan_approval
+    from trade_integrations.autonomous_agents import plan_approval, runtime_status
 
+    monkeypatch.setattr(runtime_status, "enrich_agent", lambda agent: agent)
     monkeypatch.setattr(
         plan_approval, "approve_agent_plan",
         lambda *a, **k: {"status": "ok", "agent": {}, "watch_activation_warnings": ["no watch"]},
