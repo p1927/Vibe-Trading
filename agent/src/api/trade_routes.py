@@ -1938,19 +1938,43 @@ def get_index_prediction_backtest(
         return IndexBacktestResponse(status=status, ticker=key, report=report)
 
 
+def _refuse_other_horizon(ticker: str, horizon_days: int) -> None:
+    """422 when the stored artifact's headline is for another horizon: tracks computed at one horizon must not be
+    merged into a forecast for another."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.context.hub import load_index_research_json
+
+    doc = load_index_research_json(ticker)
+    stored = ((doc.prediction or {}).get("horizon") or {}).get("days") if doc is not None else None
+    if stored and int(stored) != horizon_days:
+        raise HTTPException(
+            status_code=422,
+            detail=f"the stored {ticker} forecast is for {int(stored)} days; lab tracks at {horizon_days} days "
+            "cannot be merged into it (send persist=false to only compute)",
+        )
+
+
 @trade_router.get("/index-prediction/forecast-lab", response_model=IndexForecastLabResponse)
 @trade_router.post("/index-prediction/forecast-lab", response_model=IndexForecastLabResponse)
 def index_prediction_forecast_lab(
+    request: Request,
     ticker: str = "NIFTY",
     horizon_days: int = 14,
     mode: str = "tracks_only",
     combiner_id: str | None = None,
-    use_hub_cache: bool = True,
     body: Dict[str, Any] | None = None,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexForecastLabResponse:
-    """Plug-and-play forecast lab — independent tracks + optional combiner."""
+    """Plug-and-play forecast lab — independent tracks + optional combiner. GET only computes; a POST also merges
+    the tracks into the stored hub artifact (unless ``persist`` is false), and only at that artifact's horizon."""
     key = _ticker_key(ticker)
+    payload = body or {}
+    hz = int(payload.get("horizon_days") or horizon_days)
+    persist = request.method == "POST" and payload.get("persist", True) is not False
+    if persist:
+        _refuse_other_horizon(key, hz)
     with bad_gateway_on_error(logger, "index-prediction forecast-lab failed for %s", key):
         from trade_integrations.dataflows.index_research.prediction_algorithms.api import run_forecast_lab
         from trade_integrations.dataflows.index_research.prediction_algorithms.config import (
@@ -1974,15 +1998,10 @@ def index_prediction_forecast_lab(
                 message="INDEX_PREDICTION_LAB_ENABLED=0",
             )
 
-        payload = body or {}
-        hz = int(payload.get("horizon_days") or horizon_days)
         run_mode = str(payload.get("mode") or mode or "tracks_only")
         combiner = payload.get("combiner_id") or combiner_id
-        use_cache = payload.get("use_hub_cache", use_hub_cache)
 
-        ctx = None
-        if use_cache:
-            ctx = context_from_hub(key, horizon_days=hz)
+        ctx = context_from_hub(key, horizon_days=hz)
         if ctx is None:
             return IndexForecastLabResponse(
                 status="error",
@@ -2010,8 +2029,7 @@ def index_prediction_forecast_lab(
         )
         lab_dict = result.to_dict()
         artifact = None
-        persist = payload.get("persist", True)
-        if persist is not False:
+        if persist:
             from trade_integrations.context.hub import load_index_research_json
             from trade_integrations.dataflows.index_research.prediction_algorithms.pipeline_lab import (
                 persist_forecast_lab_to_hub,
