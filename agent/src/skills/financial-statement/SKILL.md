@@ -1,6 +1,6 @@
 ---
 name: financial-statement
-description: 财报三表深度解读——三表勾稽关系、盈利质量(应计vs现金流)分析、杜邦分解、10+财务造假红旗指标
+description: "Financial statement analysis: three-statement links, earnings quality (accruals against cash), DuPont, fraud red flags. Use to judge the quality of reported numbers."
 category: flow
 ---
 
@@ -108,8 +108,8 @@ accrual_ratio = (net_income - cfo) / total_assets
 # accrual_ratio > 10% → 应计利润占比高，盈利质量差
 
 # 验证收入质量
-receivable_growth = accounts_receivable.pct_change()
-revenue_growth = revenue.pct_change()
+receivable_growth = accounts_receivable.pct_change(fill_method=None)
+revenue_growth = revenue.pct_change(fill_method=None)
 # receivable_growth > revenue_growth → 收入质量恶化
 
 # 验证资产负债表与现金流一致性

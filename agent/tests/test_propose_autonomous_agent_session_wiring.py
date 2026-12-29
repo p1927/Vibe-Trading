@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import pytest
 
+from src.config.accessor import get_env_config
+from src.product.tool_policy import ToolPolicy
 from src.tools import build_registry, session_injected_classes
 from src.tools.propose_autonomous_agent_tool import ProposeAutonomousAgentTool
 
@@ -24,7 +26,7 @@ def test_propose_autonomous_agent_tool_is_session_injected():
 
 @pytest.mark.unit
 def test_registry_wires_session_id_into_propose_tool():
-    registry = build_registry(session_id="sess_wiring_check")
+    registry = build_registry(policy=ToolPolicy.from_config(get_env_config()), session_id="sess_wiring_check")
     tool = registry.get("propose_autonomous_agent")
     assert tool is not None
     assert tool._default_session_id == "sess_wiring_check"
@@ -64,7 +66,7 @@ def test_propose_creates_proposal_findable_by_session_id(tmp_path, monkeypatch):
 
     monkeypatch.setattr(proposals, "build_stack_health", lambda: {"vibe_scheduler": "ok"})
 
-    registry = build_registry(session_id="sess_e2e_check")
+    registry = build_registry(policy=ToolPolicy.from_config(get_env_config()), session_id="sess_e2e_check")
     tool = registry.get("propose_autonomous_agent")
     assert tool is not None
 

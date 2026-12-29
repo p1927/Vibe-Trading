@@ -7,11 +7,16 @@ All HTTP is mocked at the client functions the tool imports
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import json
 from unittest.mock import patch
 
 import pytest
 
+from evals.grounding.ledger import GroundingLedger
 from src.trading import profiles as trading_profiles
 from src.trading import service as trading_service
 from src.tools import symbol_search_tool as ss
@@ -142,6 +147,54 @@ class TestSymbolSearchSuccess:
         # Unmappable Eastmoney market dropped; empty Yahoo symbol dropped.
         assert "BK0001" not in by_symbol
         assert data["count"] == len(data["candidates"])
+
+    def test_argentina_candidate_keeps_market_identity(self):
+        quote = {
+            "symbol": "GGAL.BA",
+            "shortname": "Grupo Financiero Galicia",
+            "exchange": "BUE",
+            "quoteType": "EQUITY",
+        }
+        candidate = ss._yahoo_candidate(quote)
+        assert candidate is not None
+        assert candidate["symbol"] == "GGAL.BA"
+        assert candidate["market"] == "ar"
+
+    def test_us_multiclass_share_maps_to_us_suffix(self):
+        # Yahoo writes Berkshire B as BRK-B. It must map to BRK-B.US (market
+        # "us"), not stay bare on "global" where the data layer cannot resolve
+        # it and an explicit BRK-B.US query finds nothing.
+        quote = {
+            "symbol": "BRK-B",
+            "shortname": "Berkshire Hathaway B",
+            "exchange": "NYQ",
+            "quoteType": "EQUITY",
+        }
+        candidate = ss._yahoo_candidate(quote)
+        assert candidate is not None
+        assert candidate["symbol"] == "BRK-B.US"
+        assert candidate["market"] == "us"
+
+    def test_eastmoney_and_yahoo_corroborate_the_same_share_class(self):
+        em = ss._eastmoney_candidate({"Code": "BRK_B", "QuoteID": "106.BRK_B"})
+        yahoo = ss._yahoo_candidate({"symbol": "BRK-B", "exchange": "NYQ", "quoteType": "EQUITY"})
+        merged = ss._merge_candidates([em, yahoo])
+        assert [c["symbol"] for c in merged] == ["BRK-B.US"]
+        assert "yahoo" in merged[0]["also_from"]
+        assert ss._eastmoney_candidate({"Code": "BWA", "QuoteID": "106.BW_A"}) is None
+
+    def test_crypto_hyphen_symbol_stays_native(self):
+        # BTC-USD must not gain a .US suffix merely because it has a hyphen.
+        quote = {
+            "symbol": "BTC-USD",
+            "shortname": "Bitcoin USD",
+            "exchange": "CCC",
+            "quoteType": "CRYPTOCURRENCY",
+        }
+        candidate = ss._yahoo_candidate(quote)
+        assert candidate is not None
+        assert candidate["symbol"] == "BTC-USD"
+        assert candidate["market"] == "global"
 
     def test_limit_clamped_and_applied(self):
         with patch.object(
@@ -796,6 +849,102 @@ class TestFxPairAlignment:
         assert ss._canonical_crypto_pair("BTC/USDT") == "BTC-USDT"
         assert ss._canonical_crypto_pair("BTCUSDT") == "BTC-USDT"
 
+    @pytest.mark.parametrize("query", ["XAUUSD", "XAU/USD", "XAUUSD=X", "XAUUSD.FX"])
+    def test_selected_mt5_profile_resolves_broker_confirmed_metal(
+        self, monkeypatch, tmp_path, query: str
+    ) -> None:
+        monkeypatch.setattr(
+            trading_profiles, "load_selected_profile_id", lambda: "mt5-paper-sdk"
+        )
+        monkeypatch.setattr(
+            trading_service,
+            "search_instruments",
+            lambda query, profile_id, *, limit: {
+                "status": "ok",
+                "instruments": [
+                    {
+                        "symbol": "XAUUSD",
+                        "native_symbol": "XAUUSDm",
+                        "market": "mt5",
+                        "type": "cfd",
+                        "exchange": "Exness-MT5Trial8",
+                    }
+                ],
+            },
+        )
+        with patch.object(
+            ss.eastmoney_client,
+            "get_json",
+            return_value={"QuotationCodeTable": {"Data": []}},
+        ), patch.object(
+            ss.yahoo_client,
+            "search",
+            return_value=[
+                {
+                    "symbol": "XAUUSD=X",
+                    "shortname": "Gold",
+                    "exchange": "CCY",
+                    "quoteType": "CURRENCY",
+                }
+            ],
+        ):
+            result = ss.SymbolSearchTool().execute(query=query)
+        data = json.loads(result)["data"]
+
+        assert data["sources"]["mt5"] == "ok"
+        assert data["count"] == 1
+        candidate = data["candidates"][0]
+        assert candidate["symbol"] == query.upper()
+        assert candidate["native_symbol"] == "XAUUSDm"
+        assert candidate["venue"] == "Exness-MT5Trial8"
+        assert candidate["profile_id"] == "mt5-paper-sdk"
+
+        ledger = GroundingLedger(roots=FileRoots.from_config(get_env_config().api), run_dir=tmp_path, user_message=f"Quote {query}")
+        ledger.ingest_tool_result(
+            tool_name="search_symbol",
+            arguments={"query": query},
+            result=result,
+            call_id="resolve-mt5-symbol",
+            success=True,
+        )
+        assert ledger.identity_status == "locked"
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"status": "ok", "instruments": []},
+            {"status": "error", "error": "terminal unavailable", "instruments": []},
+        ],
+    )
+    def test_mt5_no_match_does_not_create_candidate(
+        self, monkeypatch, response: dict
+    ) -> None:
+        monkeypatch.setattr(
+            trading_profiles, "load_selected_profile_id", lambda: "mt5-paper-sdk"
+        )
+        monkeypatch.setattr(
+            trading_service, "search_instruments", lambda *args, **kwargs: response
+        )
+        with patch.object(
+            ss.eastmoney_client,
+            "get_json",
+            return_value={"QuotationCodeTable": {"Data": []}},
+        ), patch.object(
+            ss.yahoo_client,
+            "search",
+            return_value=[
+                {
+                    "symbol": "XAUUSD=X",
+                    "shortname": "Gold",
+                    "exchange": "CCY",
+                    "quoteType": "CURRENCY",
+                }
+            ],
+        ):
+            data = json.loads(ss.SymbolSearchTool().execute(query="XAUUSD"))["data"]
+
+        assert data["candidates"] == []
+
     def test_fx_query_returns_canonical_candidate_when_yahoo_unavailable(self) -> None:
         """A throttled/failed Yahoo must not turn a canonical pair into nothing."""
         with patch.object(
@@ -830,6 +979,82 @@ class TestFxPairAlignment:
             "^FTSE",
             "index",
         )
+
+
+class TestBareUsEtfResolution:
+    """US-listed ETFs and funds resolve like equities, not as ``global``.
+
+    Yahoo carries US ETFs bare (``QQQ``, ``SPY``) while the fetch layer already
+    routes a bare ticker as ``us_equity`` and expects ``<SYM>.US``. The resolver
+    used to emit the bare symbol under market ``global``, so the two layers
+    disagreed and the identity lock rejected every ETF call (#2084).
+    """
+
+    @pytest.mark.parametrize(
+        ("yahoo_symbol", "quote"),
+        [
+            ("QQQ", {"quoteType": "ETF", "exchange": "NGM"}),
+            ("SPY", {"quoteType": "ETF", "exchange": "PCX"}),
+            ("VFIAX", {"quoteType": "MUTUALFUND", "exchange": "NAS"}),
+            # OTC Bulletin Board listings are US listings too.
+            ("ABCD", {"quoteType": "ETF", "exchange": "OBB"}),
+            # Search payloads do not always carry an exchange row.
+            ("QQQ", {"quoteType": "ETF"}),
+        ],
+    )
+    def test_bare_us_fund_gets_us_suffix(self, yahoo_symbol, quote) -> None:
+        assert ss._from_yahoo_symbol(yahoo_symbol, quote) == (
+            f"{yahoo_symbol}.US",
+            "us",
+        )
+
+    def test_bare_fund_on_foreign_venue_stays_native(self) -> None:
+        """A bare symbol Yahoo files under a non-US venue keeps its own form."""
+        assert ss._from_yahoo_symbol(
+            "XIC", {"quoteType": "ETF", "exchange": "TOR"}
+        ) == ("XIC", "global")
+
+    def test_bare_equity_on_foreign_venue_is_not_us(self) -> None:
+        """A bare non-US equity must not be relabelled as a US listing.
+
+        Before the exchange guard, every bare ``EQUITY`` became ``<SYM>.US``,
+        so ``RY`` (Toronto) was published as a US ticker.
+        """
+        assert ss._from_yahoo_symbol(
+            "RY", {"quoteType": "EQUITY", "exchange": "TOR"}
+        ) == ("RY", "global")
+
+    def test_crypto_and_index_unchanged(self) -> None:
+        assert ss._from_yahoo_symbol(
+            "BTC-USD", {"quoteType": "CRYPTOCURRENCY"}
+        ) == ("BTC-USD", "global")
+        assert ss._from_yahoo_symbol("^SPX", {"quoteType": "INDEX"}) == (
+            "^SPX",
+            "index",
+        )
+
+    def test_us_etf_candidate_row_is_fetchable(self) -> None:
+        """End to end: ``QQQ`` surfaces as ``QQQ.US`` / ``us``."""
+        quotes = [
+            {
+                "symbol": "QQQ",
+                "shortname": "Invesco QQQ Trust",
+                "exchange": "NGM",
+                "exchDisp": "NASDAQ",
+                "quoteType": "ETF",
+            }
+        ]
+        with patch.object(
+            ss.eastmoney_client,
+            "get_json",
+            return_value={"QuotationCodeTable": {"Data": []}},
+        ), patch.object(ss.yahoo_client, "search", return_value=quotes), patch.object(
+            ss.sec_edgar_client, "cik_for", return_value=None
+        ):
+            data = json.loads(ss.SymbolSearchTool().execute(query="QQQ"))["data"]
+
+        row = next(c for c in data["candidates"] if c["symbol"] == "QQQ.US")
+        assert row["market"] == "us"
 
 
 class TestCryptoUsdBaseWhitelist:
@@ -915,3 +1140,269 @@ class TestCryptoUsdBaseWhitelist:
         for base in ss._CRYPTO_USD_BASES:
             assert base.isalpha()
             assert base.isupper()
+
+class TestSpotGoldCandidateFilter:
+    """Bare gold / FX / futures queries must not lock a wrong crypto identity.
+
+    Yahoo's free-text search can return a near-string crypto pair for a
+    non-crypto query (``XAUUSD`` -> ``VALOUR-BTC-0-SEK.ST`` is a real-world
+    observation). The resolver-side ``_canonical_crypto_pair`` already
+    rejects those candidates, but the symbol-search tool itself used
+    to keep them in the candidate list, propagating the wrong instrument
+    to the identity gate. The fix: when the query is a ticker shape
+    (separator, ``=F``, or ``=X``) but NOT a crypto pair, drop any
+    candidate whose canonical form IS a crypto pair. Free-text name
+    queries (``apple``, ``tesla``) are unaffected.
+    """
+
+    def _run(self, query, yahoo_hits, eastmoney_rows=None):
+        # Default to an empty Eastmoney payload so the test isolates the
+        # Yahoo branch (the layer under test).
+        tool = ss.SymbolSearchTool()
+        em_payload = {"QuotationCodeTable": {"Data": eastmoney_rows or []}}
+        with patch.object(
+            ss.eastmoney_client, "get_json", return_value=em_payload
+        ), patch.object(ss.yahoo_client, "search", return_value=yahoo_hits), \
+             patch.object(ss, "_load_public_markets", return_value={}), \
+             patch.object(ss, "_enrich_us_cik", side_effect=lambda c, s="ok": (c, s)), \
+             patch.object(
+                 trading_profiles, "load_selected_profile_id",
+                 side_effect=OSError("no connector"),
+             ):
+            out = tool.execute(query=query, limit=10)
+        return json.loads(out)
+
+    def test_xauusdt_drops_near_string_btc_etp(self):
+        """The bug repro: Yahoo returns a Swedish Bitcoin ETP for XAUUSD."""
+        yahoo = [
+            {"symbol": "VALOUR-BTC-0-SEK.ST",
+             "shortname": "Valour Bitcoin Zero SEK",
+             "exchange": "STO", "quoteType": "EQUITY", "index": "XETR"},
+        ]
+        data = self._run("XAUUSD", yahoo)["data"]
+        assert data["count"] == 0
+        assert data["candidates"] == []
+
+    def test_xauusd_slash_drops_near_string_crypto_hits(self):
+        yahoo = [
+            {"symbol": "AETHUSDT-USD", "shortname": "Aave Ethereum USDT",
+             "exchange": "CCC", "quoteType": "CRYPTOCURRENCY", "index": "AETH"},
+        ]
+        data = self._run("XAU/USD", yahoo)["data"]
+        assert data["count"] == 0
+
+    def test_xauusd_x_drops_near_string_crypto_hits(self):
+        yahoo = [
+            {"symbol": "AETHUSDT-USD", "shortname": "Aave Ethereum USDT",
+             "exchange": "CCC", "quoteType": "CRYPTOCURRENCY", "index": "AETH"},
+        ]
+        data = self._run("XAUUSD=X", yahoo)["data"]
+        assert data["count"] == 0
+
+    def test_gold_query_keeps_the_real_gold_candidate(self):
+        """The filter must not be one-way: the right instrument survives.
+
+        Every other case here asserts a rejection, and a filter that dropped
+        everything would pass all of them. These assert the opposite
+        direction, across spellings — a candidate written ``XAUUSD=X`` or
+        ``XAU/USD`` is the same instrument as the query and must be kept.
+        """
+        yahoo = [
+            {"symbol": "XAUUSD=X", "shortname": "XAU/USD",
+             "exchange": "CCY", "quoteType": "CURRENCY", "index": "XAUUSD"},
+        ]
+        for query in ("XAUUSD", "XAU/USD", "XAU-USD", "XAUUSD=X"):
+            data = self._run(query, yahoo)["data"]
+            assert [c["symbol"] for c in data["candidates"]] == ["XAUUSD=X"], query
+
+    def test_fx_query_keeps_its_pair_across_spellings(self):
+        yahoo = [
+            {"symbol": "EURUSD=X", "shortname": "EUR/USD",
+             "exchange": "CCY", "quoteType": "CURRENCY", "index": "EURUSD"},
+        ]
+        for query in ("EURUSD", "EUR/USD", "EURUSD=X"):
+            data = self._run(query, yahoo)["data"]
+            assert [c["symbol"] for c in data["candidates"]] == ["EURUSD=X"], query
+
+    def test_gc_f_keeps_correct_futures_hit(self):
+        yahoo = [
+            {"symbol": "GC=F", "shortname": "Gold Continuous Front Month",
+             "exchange": "NYM", "quoteType": "FUTURE", "index": "GC"},
+        ]
+        data = self._run("GC=F", yahoo)["data"]
+        assert data["count"] == 1
+        assert data["candidates"][0]["symbol"] == "GC=F"
+
+    def test_xaut_usdt_keeps_tokenized_gold(self):
+        yahoo = [
+            {"symbol": "XAUT-USDT", "shortname": "Tether Gold",
+             "exchange": "CCC", "quoteType": "CRYPTOCURRENCY", "index": "XAUT"},
+        ]
+        data = self._run("XAUT-USDT", yahoo)["data"]
+        assert data["count"] == 1
+        assert data["candidates"][0]["symbol"] == "XAUT-USDT"
+
+    def test_paxg_usdt_keeps_tokenized_gold(self):
+        yahoo = [
+            {"symbol": "PAXG-USDT", "shortname": "Paxos Gold",
+             "exchange": "CCC", "quoteType": "CRYPTOCURRENCY", "index": "PAXG"},
+        ]
+        data = self._run("PAXG-USDT", yahoo)["data"]
+        assert data["count"] == 1
+        assert data["candidates"][0]["symbol"] == "PAXG-USDT"
+
+    def test_free_text_name_query_unaffected(self):
+        """A free-text company name (``apple``) is NOT a ticker shape and
+        must not have crypto candidates stripped. Yahoo's free-text
+        answer may include near-string crypto hits (``BTC-USD``) which
+        the user is allowed to see and choose from.
+        """
+        yahoo = [
+            {"symbol": "BTC-USD", "shortname": "Bitcoin USD",
+             "exchange": "CCC", "quoteType": "CRYPTOCURRENCY", "index": "BTC"},
+            {"symbol": "AAPL.US", "shortname": "Apple Inc.",
+             "exchange": "NMS", "quoteType": "EQUITY", "index": "AAPL"},
+        ]
+        data = self._run("apple", yahoo)["data"]
+        symbols = [c["symbol"] for c in data["candidates"]]
+        assert "BTC-USD" in symbols
+        assert "AAPL.US" in symbols
+
+
+@pytest.mark.parametrize("query", ["XAUUSDm", "EURUSDm", "US500.cash"])
+def test_selected_mt5_native_symbol_uses_only_terminal(monkeypatch, query):
+    monkeypatch.setattr(trading_profiles, "load_selected_profile_id", lambda: "mt5-paper-sdk")
+    monkeypatch.setattr(trading_service, "search_instruments", lambda *args, **kwargs: {
+        "status": "ok", "instruments": [{"symbol": query, "native_symbol": query, "market": "mt5", "type": "cfd"}]
+    })
+    def forbidden(*args, **kwargs):
+        raise AssertionError("MT5 identity must not use web search")
+    monkeypatch.setattr(ss, "_search_eastmoney", forbidden)
+    monkeypatch.setattr(ss, "_search_yahoo", forbidden)
+    data = json.loads(ss.SymbolSearchTool().execute(query=query))["data"]
+    assert data["count"] == 1
+    assert data["candidates"][0]["symbol"] == query
+    assert data["candidates"][0]["market"] == "mt5"
+
+
+def test_mt5_ambiguous_native_rows_are_not_deduplicated_into_identity(monkeypatch):
+    monkeypatch.setattr(trading_profiles, "load_selected_profile_id", lambda: "mt5-paper-sdk")
+    monkeypatch.setattr(trading_service, "search_instruments", lambda *args, **kwargs: {
+        "status": "ok", "instruments": [{"native_symbol": name} for name in ("XAUUSDm", "XAUUSDz")]
+    })
+    data = json.loads(ss.SymbolSearchTool().execute(query="XAUUSD"))["data"]
+    assert data["candidates"] == []
+    assert "ambiguous" in data["sources"]["mt5"]
+
+
+@pytest.mark.parametrize("query,native,market,kind", [
+    ("XAUUSDm", "XAUUSDm", "mt5", "cfd"),
+    ("EURUSDm", "EURUSDm", "fx", "forex"),
+    ("XAUUSD.FX", "XAUUSDm", "mt5", "cfd"),
+    ("EURUSD.FX", "EURUSDm", "fx", "forex"),
+])
+def test_mt5_selected_identity_reaches_grounding_without_substitution(monkeypatch, tmp_path, query, native, market, kind):
+    monkeypatch.setattr(trading_profiles, "load_selected_profile_id", lambda: "mt5-paper-sdk")
+    monkeypatch.setattr(trading_service, "search_instruments", lambda *args, **kwargs: {
+        "status": "ok", "instruments": [{"symbol": native, "native_symbol": native, "market": market, "type": kind, "venue": "MT5"}]
+    })
+    result = ss.SymbolSearchTool().execute(query=query)
+    ledger = GroundingLedger(roots=FileRoots.from_config(get_env_config().api), run_dir=tmp_path, user_message=f"Quote {query}")
+    ledger.ingest_tool_result(tool_name="search_symbol", arguments={"query": query}, result=result, call_id="mt5-identity", success=True)
+    assert json.loads(result)["data"]["candidates"][0]["native_symbol"] == native
+    assert ledger.identity_status == "locked"
+    records = [record for record in ledger.identity_summary()["records"]
+               if record["source_tool_call_id"] == "mt5-identity"]
+    assert len(records) == 1
+    assert records[0]["instrument_type"] == kind
+    assert records[0]["symbol"] == query.upper()
+
+
+def test_mt5_ambiguous_catalog_leaves_grounding_unresolved(monkeypatch, tmp_path):
+    monkeypatch.setattr(trading_profiles, "load_selected_profile_id", lambda: "mt5-paper-sdk")
+    monkeypatch.setattr(trading_service, "search_instruments", lambda *args, **kwargs: {
+        "status": "ok", "instruments": [{"native_symbol": name} for name in ("XAUUSDm", "XAUUSDz")]
+    })
+    result = ss.SymbolSearchTool().execute(query="XAUUSD")
+    ledger = GroundingLedger(roots=FileRoots.from_config(get_env_config().api), run_dir=tmp_path, user_message="Quote XAUUSD")
+    ledger.ingest_tool_result(tool_name="search_symbol", arguments={"query": "XAUUSD"}, result=result, call_id="ambiguous-mt5", success=True)
+    assert ledger.identity_status != "locked"
+    assert ledger.identity_summary()["authorized_symbols"] == []
+
+
+@pytest.mark.parametrize(
+    "quote_id, expected",
+    [
+        ("0.920002", "920002.BJ"),
+        ("0.830799", "830799.BJ"),
+        ("0.430139", "430139.BJ"),
+        ("0.000001", "000001.SZ"),
+        ("0.300750", "300750.SZ"),
+        ("1.600519", "600519.SH"),
+    ],
+)
+def test_eastmoney_market_zero_splits_beijing_from_shenzhen(quote_id: str, expected: str) -> None:
+    code = quote_id.split(".", 1)[1]
+    row = {"QuoteID": quote_id, "Code": code, "Name": "x", "SecurityTypeName": "A"}
+    candidate = ss._eastmoney_candidate(row)
+    assert candidate is not None
+    assert candidate["symbol"] == expected
+
+
+@pytest.mark.parametrize("query,expected", [("AAPL.US", "AAPL"), ("aapl.us", "AAPL"), ("BRK-B.US", "BRK-B"), ("BRK.B.US", "BRK-B")])
+def test_project_us_suffix_is_translated_only_for_provider_search(monkeypatch, query, expected):
+    calls = []
+    monkeypatch.setattr(ss, "_search_selected_connector", lambda *args: ([], None, None))
+    monkeypatch.setattr("src.tools.gildata_identity.search_candidates", lambda *args: ([], None))
+    monkeypatch.setattr(ss.sec_edgar_client, "cik_for", lambda *args: None)
+
+    def search(text):
+        calls.append(text)
+        return [
+            {"symbol": expected + ".US", "market": "us", "source": "fixture"},
+            {"symbol": expected + ".L", "market": "uk", "source": "fixture"},
+            {"symbol": "MSFT.US", "market": "us", "source": "fixture"},
+        ], "ok"
+
+    monkeypatch.setattr(ss, "_search_eastmoney", search)
+    monkeypatch.setattr(ss, "_search_yahoo", search)
+    result = json.loads(ss.SymbolSearchTool.execute.__wrapped__(ss.SymbolSearchTool(), query=query))
+    assert calls == [expected.replace("-", "_"), expected]
+    assert result["data"]["query"] == query
+    assert [c["symbol"] for c in result["data"]["candidates"]] == [query.upper()]
+
+
+def test_project_us_query_cannot_fabricate_identity_from_wrong_or_missing_hits(monkeypatch):
+    monkeypatch.setattr(ss, "_search_selected_connector", lambda *args: ([], None, None))
+    monkeypatch.setattr("src.tools.gildata_identity.search_candidates", lambda *args: ([], None))
+    monkeypatch.setattr(ss, "_search_eastmoney", lambda *args: ([], "ok"))
+    monkeypatch.setattr(ss, "_search_yahoo", lambda *args: ([{"symbol": "AAPL.L", "market": "uk", "source": "fixture"}], "ok"))
+    result = json.loads(ss.SymbolSearchTool.execute.__wrapped__(ss.SymbolSearchTool(), query="AAPL.US"))
+    assert result["data"]["query"] == "AAPL.US"
+    assert result["data"]["candidates"] == [] and result["data"]["count"] == 0
+
+
+def test_dated_futures_use_the_exact_exchange_and_existing_identity_lock(tmp_path):
+    from src.product.identity.ledger import IdentityLedger
+    from src.tools.symbol_search_tool import SymbolSearchTool
+
+    ledger = IdentityLedger(run_dir=tmp_path, user_message="")
+    for query in ("RB2505.SHFE", "RB2509", "螺纹钢2505合约", "rb2509.shf"):
+        response = SymbolSearchTool().execute(query=query)
+        ledger.ingest_tool_result(tool_name="search_symbol", arguments={"query": query},
+                                  result=response, call_id=query, success=True)
+    assert ledger.authorized_symbols == {"RB2505.SHFE", "RB2509.SHFE"}
+    for symbol in ("RB2505.SHFE", "RB2505.DCE", "RB2506.SHFE"):
+        decision = ledger.authorize_tool_call("get_market_data", {"codes": [symbol]},
+                                              batch_authorized_symbols=ledger.authorized_symbols, call_id=symbol)
+        assert decision.allowed == (symbol == "RB2505.SHFE")
+    for query in ("RB2505.DCE", "螺纹钢2513", "RB505.SHFE"):
+        assert not json.loads(SymbolSearchTool().execute(query=query))["data"]["candidates"]
+
+
+def test_retired_ticker_is_not_resolved_to_a_phonetic_hk_hit():
+    near = dict(symbol="00468.HK", name="纷美包装", market="hk", source="eastmoney")
+    with patch.object(ss, "_search_eastmoney", return_value=([near], "ok")), \
+            patch.object(ss, "_search_yahoo", return_value=([], "ok")):
+        assert not json.loads(ss.SymbolSearchTool().execute(query="ATVI"))["data"]["candidates"]
+        assert json.loads(ss.SymbolSearchTool().execute(query="纷美包装"))["data"]["count"] == 1

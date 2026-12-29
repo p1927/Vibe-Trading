@@ -35,7 +35,7 @@ def runtime_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def client(runtime_root: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 
@@ -132,13 +132,15 @@ def test_mandate_commit_does_not_block_health_while_ceilings_fetch_is_slow(
     import threading
     import time
 
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
 
-    def _slow_ceilings(broker: str):
+    def _slow_ceilings(broker: str, account_ref: str = ""):
         time.sleep(1.5)
         return None
 
     monkeypatch.setattr(api_server, "_fetch_broker_ceilings", _slow_ceilings)
+    # account selection is a separate gate; skip it so the request reaches the ceilings fetch
+    monkeypatch.setattr(trading_service, "runner_requires_account", lambda broker: False)
 
     with TestClient(api_server.app, client=("127.0.0.1", 50000)) as client:
         results: dict[str, object] = {}
@@ -189,7 +191,7 @@ def test_verify_connector_does_not_block_health_while_status_check_is_slow(
 
     import src.trading.profiles as profiles
 
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
 
     fake_profile = profiles.TradingProfile(
         id="fake-broker_sdk-readonly",
@@ -267,7 +269,7 @@ def test_runner_start_succeeds_past_all_gates_with_construction_faked(
     monkeypatch.setattr(
         api_server,
         "_active_mandate_state",
-        lambda broker: SimpleNamespace(expired=False),
+        lambda broker: SimpleNamespace(expired=False, limits=SimpleNamespace(allowed_symbols=["AAPL"])),
     )
     monkeypatch.setattr(api_server, "_build_live_runner", lambda broker: object())
 
@@ -294,7 +296,7 @@ def test_endpoints_require_auth_when_api_key_configured(runtime_root: Path, monk
     rejected — the negative control proving `require_auth` is actually wired on these routes,
     not just trivially passing because every test in this file happens to use the loopback
     bypass."""
-    monkeypatch.setattr(api_server, "_API_KEY", "a-real-key")
+    monkeypatch.setenv("API_AUTH_KEY", "a-real-key")
     client = TestClient(api_server.app, client=("203.0.113.5", 12345))
 
     response = client.get("/live/status")
@@ -309,17 +311,21 @@ def test_unparseable_mandate_expiry_reads_as_expired(monkeypatch: pytest.MonkeyP
 
     import src.live.mandate.store as store
     from src.api import live_routes
+    from src.live.mandate.model import MANDATE_SCHEMA_VERSION
 
     caps = SimpleNamespace(
         max_order_notional_usd=1.0, max_total_exposure_usd=1.0, max_leverage=1.0,
         max_trades_per_day=1, allowed_instruments=[], account_funding_usd=1.0,
     )
+    universe = SimpleNamespace(allowed_symbols=[])
     for bad in ("not-a-date", "", "2026-13-45T00:00:00Z"):
-        consent = SimpleNamespace(account_ref="a", created_at="x", expires_at=bad)
-        monkeypatch.setattr(store, "load_mandate", lambda broker, c=consent: SimpleNamespace(consent=c, hard_caps=caps))
+        consent = SimpleNamespace(account_ref="a", created_at="2020-01-01T00:00:00Z", expires_at=bad)
+        monkeypatch.setattr(store, "load_mandate", lambda broker, c=consent: SimpleNamespace(
+            schema_version=MANDATE_SCHEMA_VERSION, consent=c, hard_caps=caps, universe=universe))
         state = live_routes._active_mandate_state("robinhood")
         assert state is not None and state.expired is True and state.expires_in_seconds is None, bad
 
-    future = SimpleNamespace(account_ref="a", created_at="x", expires_at="2999-01-01T00:00:00Z")
-    monkeypatch.setattr(store, "load_mandate", lambda broker: SimpleNamespace(consent=future, hard_caps=caps))
+    future = SimpleNamespace(account_ref="a", created_at="2020-01-01T00:00:00Z", expires_at="2999-01-01T00:00:00Z")
+    monkeypatch.setattr(store, "load_mandate", lambda broker: SimpleNamespace(
+        schema_version=MANDATE_SCHEMA_VERSION, consent=future, hard_caps=caps, universe=universe))
     assert live_routes._active_mandate_state("robinhood").expired is False

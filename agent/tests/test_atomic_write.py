@@ -277,15 +277,13 @@ def test_scheduled_store_refuses_a_nan_job_config_and_keeps_the_store(tmp_path: 
     bad.config = {"threshold": float("nan")}
     with pytest.raises(NonFiniteJSONError, match="threshold"):
         store.save({"a": good, "b": bad})
-    assert set(store.load()) == {"a"} and (tmp_path / "jobs.json").stat().st_mode & 0o777 == 0o600
+    assert set(store.load()) == {"a"} and store.path.stat().st_mode & 0o777 == 0o600
 
 
 def test_session_message_append_refuses_a_nan(tmp_path: Path) -> None:
-    from src.session.models import Message
     from src.session.store import SessionStore
 
     store = SessionStore(base_dir=tmp_path)
-    msg = Message(session_id="s1", role="assistant", content="x", metadata={"conf": float("nan")})
     with pytest.raises(NonFiniteJSONError, match="conf"):
-        store.append_message(msg)
+        store.thread_log("s1").append("state", "t1", conf=float("nan"))
     assert not any(p.read_text().strip() for p in tmp_path.rglob("*.jsonl"))

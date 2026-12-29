@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+
 import hmac
 import ipaddress
 import logging
@@ -352,11 +354,6 @@ def _consume_sse_ticket(ticket: str) -> bool:
 _security = HTTPBearer(auto_error=False)
 
 
-def _get_api_key() -> str:
-    from src.config.accessor import get_env_config
-    return get_env_config().api.api_auth_key
-
-
 def _configured_api_key() -> str:
     """Return the current API auth key, if configured.
 
@@ -364,11 +361,7 @@ def _configured_api_key() -> str:
     :func:`get_env_config` so both ``API_AUTH_KEY`` and the legacy
     alias produce the same key.
     """
-    return (
-        get_env_config().api.api_auth_key
-        or _host_attr("_API_KEY", _get_api_key())
-        or ""
-    )
+    return get_env_config().api.api_auth_key
 
 
 def _auth_credential_from_header_or_query(
@@ -558,14 +551,9 @@ def _trusted_docker_loopback_ip(ip: ipaddress._BaseAddress) -> bool:
     return ip in gateway_fn()
 
 
-def _env_shell_tools_enabled() -> bool:
-    """Return whether server-side shell tools are explicitly enabled."""
-    return get_env_config().api.vibe_trading_enable_shell_tools
-
-
-def _shell_tools_enabled_for_request(request: Request) -> bool:
-    """Return whether this API request may expose shell tools to the agent."""
-    return _env_shell_tools_enabled()
+def _shell_tools_enabled_for_request(request: Request, *, policy: ToolPolicy) -> bool:
+    """Return the serving host's shell grant for this request."""
+    return policy.shell_tools_enabled
 
 
 # ============================================================================
@@ -652,6 +640,9 @@ async def require_settings_write_auth(
     cred: Optional[HTTPAuthorizationCredentials] = Security(_security),
 ) -> None:
     """Require explicit authorization before changing credential-routing settings."""
+    if request.method.upper() not in _SAFE_BROWSER_METHODS:
+        _reject_cross_site_browser_request(request)
+
     api_key = _configured_api_key()
     if api_key:
         token = _auth_credential_from_header_or_query(cred, None, allow_query=False)
@@ -667,16 +658,3 @@ async def require_settings_write_auth(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Settings writes require API_AUTH_KEY or a local loopback client",
         )
-
-
-_LEGACY_LAZY_NAMES = {
-    "_API_KEY": _get_api_key,
-    "_CORS_ORIGINS": _get_cors_origins,
-    "_EXTRA_LOOPBACK_HOSTS": _get_extra_loopback_hosts,
-}
-
-
-def __getattr__(name: str):
-    if name in _LEGACY_LAZY_NAMES:
-        return _LEGACY_LAZY_NAMES[name]()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

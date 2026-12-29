@@ -1,8 +1,8 @@
-"""More adversarial full-AgentLoop order-guard scenarios (Domain B starter set).
+"""More adversarial full-AgentRuntime order-guard scenarios (Domain B starter set).
 
 Extends ``test_agent_loop_order_guard_integration.py``'s pattern — a scripted
 LLM turn requesting the live order tool, driven through a real
-``AgentLoop.run()``, asserting the mock broker adapter never sees the real
+``AgentRuntime.run()``, asserting the mock broker adapter never sees the real
 order call — with the next scenarios named in the testing-strategy backlog
 (``.claude/backlog/items/2026-08-21-autonomous-watcher-dst-lite-tests.md``):
 mandate expiry and an order that exceeds a mandate cap. ("Concurrent
@@ -29,12 +29,13 @@ from pathlib import Path
 import pytest
 
 import src.live.paths as paths
-from src.agent.loop import AgentLoop
+from src.agent.runtime import AgentRuntime
 from src.agent.tools import ToolRegistry
 from src.live.mandate.model import MANDATE_SCHEMA_VERSION
 from src.live.order_guard import LiveOrderGuardTool
 from src.tools.mcp import MCPRemoteToolSpec
 from tests.scripted_llm_helpers import (
+    make_registry,
     FakeSearchSymbolTool,
     ScriptedChatLLM,
     llm_text,
@@ -114,14 +115,14 @@ def _run_order_request(
     adapter = _MockAdapter()
     guard = LiveOrderGuardTool(adapter, _order_spec(), broker="robinhood", session_id="s1")
 
-    registry = ToolRegistry()
+    registry = make_registry()
     registry.register(guard)
     registry.register(FakeSearchSymbolTool())
 
     llm = ScriptedChatLLM(
         [
             # Resolve AAPL's identity in its own turn FIRST — required by
-            # AgentLoop's GroundingLedger before the order tool call below
+            # AgentRuntime's GroundingLedger before the order tool call below
             # will even be dispatched. See FakeSearchSymbolTool's docstring.
             llm_tool_call("search_symbol", {"query": "AAPL"}),
             llm_tool_call(
@@ -137,7 +138,7 @@ def _run_order_request(
         ]
     )
 
-    agent = AgentLoop(registry=registry, llm=llm, max_iterations=5)
+    agent = AgentRuntime(registry=registry, llm=llm, max_iterations=5)
     run_dir = live_runtime / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     agent.memory.run_dir = str(run_dir)

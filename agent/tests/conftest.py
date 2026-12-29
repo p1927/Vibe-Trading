@@ -28,10 +28,9 @@ if str(AGENT_DIR) not in sys.path:
 #     i.e. during collection): loop.RUNS_DIR/SESSIONS_DIR, goal/session
 #     _DB_PATH, helpers.ENV_PATH, memory MEMORY_BASE, skills USER_SKILLS_DIR,
 #     strategy_store _DEFAULT_DB_PATH, swarm presets USER_PRESETS_DIR,
-#     qveris QVERIS_CONFIG_PATH.
 #   * Runtime Path.home() call sites: redaction's internal-root anchors
 #     (_internal_roots_for_cwd), alpha_bench report output (_default_output_dir),
-#     autopilot run dirs, uploads shadow_reports.
+#     uploads shadow_reports.
 #
 # Because the import-time constants are baked during test-module collection, the
 # sandbox cannot be a pytest fixture (fixtures run AFTER collection); it has to
@@ -350,6 +349,48 @@ def _isolate_nautilus_watch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
 
 @pytest.fixture(autouse=True)
+def _isolated_data_gateway(tmp_path, monkeypatch):
+    """Keep each test's source patches and snapshots out of other tests."""
+    import src.data_gateway as gateway_module
+
+    prior = gateway_module._instance
+    monkeypatch.setattr(gateway_module, "_instance", None)
+    monkeypatch.setenv("VIBE_GATEWAY_CACHE_DIR", str(tmp_path / "gateway-cache"))
+    yield
+    instance = gateway_module._instance
+    if instance is not None and instance is not prior:
+        instance.close()
+        atexit.unregister(instance.close)
+
+
+@pytest.fixture
+def registry_goal_db(tmp_path, monkeypatch):
+    """Give registry-assembly tests a private database for their real goal tools."""
+    monkeypatch.setenv("VIBE_TRADING_GOAL_DB_PATH", str(tmp_path / "goals.db"))
+
+
+#: Upstream suites that compare stored tool results byte for byte; the Trade provenance citation is off there.
+_EXACT_TOOL_RESULT_SUITES = ("test_session_conversation_kernel", "test_readonly_replay_after_microcompact", "test_cli_conversation")
+
+
+@pytest.fixture(autouse=True)
+def _no_provenance_cite_in_exact_result_suites(request, monkeypatch):
+    if request.module.__name__.rsplit(".", 1)[-1] in _EXACT_TOOL_RESULT_SUITES:
+        monkeypatch.setattr("src.provenance.hook.record_tool_result", lambda *a, **k: None)
+
+
+#: Upstream suites that expect no LLM configured in the process; the hermetic config above would override their values.
+_UNCONFIGURED_LLM_SUITES = ("test_copilot_provider", "test_security_auth_api", "test_claude_cli_provider")
+
+
+@pytest.fixture(autouse=True)
+def _no_sandbox_llm_in_unconfigured_suites(request, monkeypatch):
+    if request.module.__name__.rsplit(".", 1)[-1] in _UNCONFIGURED_LLM_SUITES:
+        for name in ("LANGCHAIN_PROVIDER", "LANGCHAIN_MODEL_NAME", "OPENAI_API_KEY", "OPENAI_BASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _upstream_providers_callable(monkeypatch):
     """Switch Trade's provider allow-list off so upstream's multi-vendor tests stay meaningful.
 
@@ -358,3 +399,10 @@ def _upstream_providers_callable(monkeypatch):
     from src.providers import provider_gate
 
     monkeypatch.setattr(provider_gate, "ENFORCE", False)
+
+
+@pytest.fixture(autouse=True)
+def _upstream_token_calibration(request, monkeypatch):
+    """Upstream's budget suite is calibrated on len//4; the fork's digit weighting is off there only."""
+    if request.module.__name__.rsplit(".", 1)[-1] == "test_context_budget":
+        monkeypatch.setattr("src.session.context_budget.DIGIT_EXTRA_CHARS", 0)

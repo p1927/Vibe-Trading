@@ -27,6 +27,8 @@ import { RunnerStatus, type ConnectorCheckSnapshot } from "@/components/chat/Run
 
 function liveActionStyle(kind: string): { icon: typeof Activity; tone: string } {
   switch (kind) {
+    case "order_submit_unconfirmed":
+    case "order_cancel_unconfirmed":
     case "order_rejected":
     case "breach":
       return { icon: Ban, tone: "border-amber-500/40 bg-amber-500/5 text-amber-600 dark:text-amber-400" };
@@ -40,13 +42,14 @@ function liveActionStyle(kind: string): { icon: typeof Activity; tone: string } 
   }
 }
 
-function liveActionLabel(action: LiveAction): string {
-  return action.kind.replace(/_/g, " ");
-}
-
 export const LiveActionChip = memo(function LiveActionChip({ action }: { action: LiveAction }) {
   const { t } = useTranslation();
   const { icon: Icon, tone } = liveActionStyle(action.kind);
+  const label = action.kind === "order_submit_unconfirmed"
+    ? t("agent.submitUnconfirmed")
+    : action.kind === "order_cancel_unconfirmed"
+      ? t("agent.cancelUnconfirmed")
+      : action.kind.replace(/_/g, " ");
   return (
     <div className="flex gap-3">
       <AgentAvatar />
@@ -54,7 +57,7 @@ export const LiveActionChip = memo(function LiveActionChip({ action }: { action:
         <div className={["inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs", tone].join(" ")}>
           <Icon className="h-3 w-3 shrink-0" />
           <span className="shrink-0 font-medium uppercase tracking-wide text-[10px]">{t("agent.runtimeBadge")}</span>
-          <span className="shrink-0 font-medium">{liveActionLabel(action)}</span>
+          <span className="shrink-0 font-medium">{label}</span>
           {action.intent_normalized && (
             <span className="truncate text-foreground/80">· {action.intent_normalized}</span>
           )}
@@ -125,14 +128,12 @@ export const LiveRuntimePanel = memo(forwardRef<LiveRuntimePanelHandle, Props>(
     const [liveHalted, setLiveHalted] = useState<LiveHalted | null>(null);
     const [halting, setHalting] = useState(false);
     const [resuming, setResuming] = useState(false);
-    const [liveStatusRefresh, setLiveStatusRefresh] = useState(0);
     const {
       liveStatus,
       unavailable: liveStatusUnavailable,
       error: liveStatusError,
       refresh: refreshLiveStatus,
     } = useLiveStatus({
-      refreshKey: liveStatusRefresh,
       alongside,
       onSnapshot: (next) => setLiveHalted((current) => (
         current && !haltScopeStillActive(current, next) ? null : current
@@ -143,19 +144,19 @@ export const LiveRuntimePanel = memo(forwardRef<LiveRuntimePanelHandle, Props>(
       resetSession() {
         setHasCommittedMandate(false);
         setLiveHalted(null);
-        setLiveStatusRefresh((value) => value + 1);
+        void refreshLiveStatus();
       },
       handleMandateCommitted() {
         setHasCommittedMandate(true);
-        setLiveStatusRefresh((value) => value + 1);
+        void refreshLiveStatus();
       },
       handleHalted(halted: LiveHalted) {
         setLiveHalted(halted);
-        setLiveStatusRefresh((value) => value + 1);
+        void refreshLiveStatus();
       },
       handleResumed() {
         setLiveHalted(null);
-        setLiveStatusRefresh((value) => value + 1);
+        void refreshLiveStatus();
       },
       handleLiveAction(action: LiveAction) {
         if (action.kind === "mandate_committed") setHasCommittedMandate(true);
@@ -164,10 +165,10 @@ export const LiveRuntimePanel = memo(forwardRef<LiveRuntimePanelHandle, Props>(
         }
         if (action.kind === "halt_cleared") setLiveHalted(null);
         if (["mandate_committed", "halt_tripped", "halt_cleared"].includes(action.kind)) {
-          setLiveStatusRefresh((value) => value + 1);
+          void refreshLiveStatus();
         }
       },
-    }), []);
+    }), [refreshLiveStatus]);
 
     const haltLive = useCallback(async () => {
       if (halting) return;
@@ -179,14 +180,14 @@ export const LiveRuntimePanel = memo(forwardRef<LiveRuntimePanelHandle, Props>(
           by: "frontend",
           tripped_at: new Date().toISOString(),
         });
-        setLiveStatusRefresh((value) => value + 1);
+        void refreshLiveStatus();
         toast.success(t("agent.connectorHalted"));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : t("agent.failedToHaltConnector"));
       } finally {
         setHalting(false);
       }
-    }, [halting, sessionId, t]);
+    }, [halting, sessionId, t, refreshLiveStatus]);
 
     const resumeLive = useCallback(async () => {
       if (resuming) return;
@@ -194,14 +195,14 @@ export const LiveRuntimePanel = memo(forwardRef<LiveRuntimePanelHandle, Props>(
       try {
         await api.resumeLive(sessionId ?? undefined);
         setLiveHalted(null);
-        setLiveStatusRefresh((value) => value + 1);
+        void refreshLiveStatus();
         toast.success(t("agent.connectorResumed"));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : t("agent.failedToResumeConnector"));
       } finally {
         setResuming(false);
       }
-    }, [resuming, sessionId, t]);
+    }, [resuming, sessionId, t, refreshLiveStatus]);
 
     const oauthRuntimeEngaged = liveStatus != null && liveStatus.brokers.some((broker) => (
       broker.auth.oauth_token_present || broker.runner?.alive || broker.mandate != null
@@ -264,8 +265,16 @@ export const LiveRuntimePanel = memo(forwardRef<LiveRuntimePanelHandle, Props>(
 ));
 
 export function LiveRuntimeStatus() {
+  const { t } = useTranslation();
   const runtime = useContext(RuntimeContext);
   if (!runtime) return null;
+  if (runtime.liveStatusError && !runtime.connectors?.profiles.some((profile) => profile.selected)
+    && (runtime.liveActive || runtime.liveStatus)) {
+    return <div role="status" className="flex items-center gap-2 text-xs text-warning">
+      {t("runtime.statusUnavailable")}
+      <button type="button" className="underline" onClick={runtime.refreshLiveStatus}>{t("runtime.retry")}</button>
+    </div>;
+  }
   return (
     <RunnerStatus
       status={runtime.liveStatus}
@@ -287,7 +296,10 @@ export function LiveRuntimeStatus() {
 export function LiveRuntimeControl() {
   const { t } = useTranslation();
   const runtime = useContext(RuntimeContext);
-  if (!runtime || !(runtime.liveIsHalted || (runtime.liveActive && runtime.showOAuthRuntime))) return null;
+  if (!runtime) return null;
+  // A failed status read with no selected connector cannot prove there is nothing to halt: keep the button.
+  const unreadable = runtime.liveStatusError != null && !runtime.connectors?.profiles.some((profile) => profile.selected);
+  if (!(runtime.liveIsHalted || (runtime.liveActive && (runtime.showOAuthRuntime || unreadable)))) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2">
       {runtime.liveIsHalted ? (

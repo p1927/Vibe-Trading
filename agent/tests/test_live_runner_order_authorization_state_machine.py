@@ -11,7 +11,7 @@ work built separately:
 
 - `LiveRunner.run_once()` (`src/live/runtime/runner.py`) — the real fail-closed
   tick order: halt → mandate/expiry → reconcile → agent invocation → audit.
-- A fake `AgentCaller` that runs a REAL `AgentLoop` per tick, scripted (via
+- A fake `AgentCaller` that runs a REAL `AgentRuntime` per tick, scripted (via
   `ScriptedChatLLM` + `FakeSearchSymbolTool`, both from `scripted_llm_helpers.py`)
   to always attempt one small, in-cap order through a real `LiveOrderGuardTool`
   — the same pattern `test_agent_loop_order_guard_scenarios.py` uses directly,
@@ -47,7 +47,7 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from hypothesis import strategies as st
 
 import src.live.paths as paths
-from src.agent.loop import AgentLoop
+from src.agent.runtime import AgentRuntime
 from src.agent.tools import ToolRegistry
 from src.live.halt import clear_halt, halt_flag_set, trip_halt
 from src.live.mandate.model import MANDATE_SCHEMA_VERSION
@@ -56,6 +56,7 @@ from src.live.order_guard import LiveOrderGuardTool
 from src.live.runtime.runner import LiveRunner, _mandate_is_expired
 from src.tools.mcp import MCPRemoteToolSpec
 from tests.scripted_llm_helpers import (
+    make_registry,
     FakeSearchSymbolTool,
     ScriptedChatLLM,
     llm_text,
@@ -163,7 +164,7 @@ class LiveRunnerOrderAuthorizationStateMachine(RuleBasedStateMachine):
     async def _agent_caller(self, session_id: str, prompt: str) -> dict[str, Any]:
         """One tick's agent turn: resolve AAPL, then request one in-cap order."""
         guard = LiveOrderGuardTool(self.adapter, _order_spec(), broker=_BROKER, session_id=session_id)
-        registry = ToolRegistry()
+        registry = make_registry()
         registry.register(guard)
         registry.register(FakeSearchSymbolTool())
 
@@ -182,7 +183,7 @@ class LiveRunnerOrderAuthorizationStateMachine(RuleBasedStateMachine):
                 llm_text("Tick complete."),
             ]
         )
-        agent = AgentLoop(registry=registry, llm=llm, max_iterations=5)
+        agent = AgentRuntime(registry=registry, llm=llm, max_iterations=5)
         self._tick_counter += 1
         run_dir = self._tmp / "run" / f"tick-{self._tick_counter}"
         run_dir.mkdir(parents=True, exist_ok=True)

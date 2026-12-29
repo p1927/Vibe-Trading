@@ -14,13 +14,16 @@ reuse). No credentials are required; the endpoint is read-only public data.
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
 from backtest.loaders import eastmoney_client
+from src.tools.tool_errors import tool_error as _err
 from src.agent.tools import BaseTool
+from src.data_gateway.reads import public_data_read
+from src.utils.json_values import dump_market_result
 from src.tools import tushare_fallbacks
+from src.utils.numeric import optional_float as _to_float
 
 logger = logging.getLogger(__name__)
 
@@ -90,16 +93,6 @@ def _clamp_days(days: Any) -> int:
     return min(value, _MAX_DAYS)
 
 
-def _to_float(value: Any) -> float | None:
-    """Convert a raw cell to ``float``, returning ``None`` on missing/garbage."""
-    if value is None or value == "":
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _normalize_row(raw: dict[str, Any]) -> dict[str, Any]:
     """Project one datacenter row onto our headline-balance schema.
 
@@ -120,23 +113,19 @@ def _normalize_row(raw: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-def _err(message: str) -> str:
-    """Serialize a failure envelope."""
-    return json.dumps({"ok": False, "error": message}, ensure_ascii=False)
-
-
 class MarginTradingTool(BaseTool):
     """Fetch daily A-share margin-financing / short-selling balances."""
 
     name = "get_margin_trading"
     description = (
-        "Fetch an A-share stock's daily margin-trading (融资融券) balances from "
+        "Fetch an A-share stock's daily margin-trading (financing and short-selling) balances from "
         "Eastmoney's public datacenter: outstanding financing balance, financing "
         "buy amount, securities-lending balance, and combined RZRQ balance, one "
         "row per trading day (most recent first). Read-only, no credentials, "
         "Mainland China A-shares only (SH/SZ). "
         'Example: get_margin_trading(code="600519.SH", days=30).'
     )
+    catalog_summary = "Daily margin-financing and short-selling balances for one A-share stock (Eastmoney); SH/SZ only."
     parameters = {
         "type": "object",
         "properties": {
@@ -160,6 +149,7 @@ class MarginTradingTool(BaseTool):
         "required": ["code"],
     }
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Fetch margin-trading rows and return a JSON envelope string.
 
@@ -203,7 +193,7 @@ class MarginTradingTool(BaseTool):
                     f"Eastmoney margin request failed: {exc}; "
                     f"tushare fallback failed: {fallback_exc}"
                 )
-            return json.dumps(
+            return dump_market_result(
                 {
                     "ok": True,
                     "market": "a_share",
@@ -211,39 +201,43 @@ class MarginTradingTool(BaseTool):
                     "warnings": [f"eastmoney failed ({exc}); used tushare fallback"],
                     "data": fallback_data,
                 },
-                ensure_ascii=False,
             )
 
+        rejection = eastmoney_client.datacenter_rejection(payload)
         result = payload.get("result") if isinstance(payload, dict) else None
         data = result.get("data") if isinstance(result, dict) else None
-        if not isinstance(data, list) or not data:
+        if rejection is not None or not isinstance(data, list) or not data:
+            # A rejected query is named as one, not read as "no rows" (#1502).
+            eastmoney_said = (
+                f"eastmoney rejected the request ({rejection})"
+                if rejection is not None
+                else "eastmoney returned no rows"
+            )
             try:
                 fallback_data = tushare_fallbacks.fetch_margin_trading(code, days=days)
             except Exception as fallback_exc:  # noqa: BLE001 - preserve the original empty-data error
                 return _err(
-                    f"No margin-trading data returned for {code}. "
+                    f"No margin-trading data returned for {code}: {eastmoney_said}. "
                     f"Tushare fallback failed: {fallback_exc}"
                 )
-            return json.dumps(
+            return dump_market_result(
                 {
                     "ok": True,
                     "market": "a_share",
                     "source": "tushare",
-                    "warnings": ["eastmoney returned no rows; used tushare fallback"],
+                    "warnings": [f"{eastmoney_said}; used tushare fallback"],
                     "data": fallback_data,
                 },
-                ensure_ascii=False,
             )
 
         rows = [_normalize_row(item) for item in data if isinstance(item, dict)]
         rows = rows[:days]
 
-        return json.dumps(
+        return dump_market_result(
             {
                 "ok": True,
                 "market": "a_share",
                 "source": "eastmoney",
                 "data": {"code": code, "rows": rows},
             },
-            ensure_ascii=False,
         )

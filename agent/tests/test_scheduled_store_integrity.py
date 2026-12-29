@@ -2,9 +2,7 @@
 
 Two verified defects, one runnable check each:
 
-* ``load()`` quarantined (renamed away) a perfectly good store on any ``OSError`` from the read,
-  e.g. ``EMFILE`` under the load-60 conditions the release host runs at, and the next registration
-  then recreated a store holding only the default jobs.
+* A store that cannot be read must stay on disk and fail loud, never be replaced by an empty one.
 * ``upsert``/``update_run_state``/``delete`` are read-modify-write with no lock, and the routes call
   them from ``asyncio.to_thread`` workers while the executor writes on the loop thread, so a write
   from one thread was silently overwritten by another's.
@@ -12,6 +10,7 @@ Two verified defects, one runnable check each:
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from pathlib import Path
@@ -20,7 +19,7 @@ import pytest
 
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.pause_control import cancel_running_job, set_job_enabled, trigger_job_now
-from src.scheduled_research.store import CorruptStoreError, ScheduledResearchJobStore
+from src.scheduled_research.store import LegacyImportError, ScheduledResearchJobStore
 
 
 def _job(job_id: str, **kw) -> ScheduledResearchJob:
@@ -30,34 +29,21 @@ def _job(job_id: str, **kw) -> ScheduledResearchJob:
     )
 
 
-def test_a_read_oserror_never_quarantines_a_healthy_store(tmp_path: Path, monkeypatch) -> None:
-    store = ScheduledResearchJobStore(tmp_path / "jobs.json")
-    store.upsert(_job("a"))
-
-    real_read_text = Path.read_text
-
-    def flaky(self, *args, **kwargs):
-        if self == store.path:
-            raise OSError(24, "Too many open files")
-        return real_read_text(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", flaky)
-    with pytest.raises(OSError):
+def test_an_unreadable_legacy_file_fails_the_import_and_stays(tmp_path: Path) -> None:
+    source = tmp_path / "jobs.json"
+    source.write_text('{"jobs": [', encoding="utf-8")
+    store = ScheduledResearchJobStore(source)
+    with pytest.raises(LegacyImportError):
         store.load()
-    monkeypatch.undo()
-
-    assert store.path.exists(), "a transient read error moved the real store aside"
-    assert not list(tmp_path.glob("*.corrupt-*"))
-    assert set(store.load()) == {"a"}
+    assert source.read_text(encoding="utf-8") == '{"jobs": ['
 
 
-def test_a_truncated_store_is_still_quarantined(tmp_path: Path) -> None:
-    store = ScheduledResearchJobStore(tmp_path / "jobs.json")
-    store.upsert(_job("a"))
-    store.path.write_text('{"jobs": [', encoding="utf-8")
-    with pytest.raises(CorruptStoreError):
-        store.load()
-    assert list(tmp_path.glob("*.corrupt-*"))
+def test_import_pauses_user_prompts_but_not_code_registered_jobs(tmp_path: Path) -> None:
+    source = tmp_path / "jobs.json"
+    rows = [_job("mine").to_dict(), _job("collect", config={"job_type": "hub_news_ingest"}).to_dict()]
+    source.write_text(json.dumps({"jobs": rows}), encoding="utf-8")
+    jobs = ScheduledResearchJobStore(source).load()
+    assert jobs["mine"].paused and not jobs["collect"].paused
 
 
 def test_concurrent_writers_lose_nothing(tmp_path: Path) -> None:

@@ -13,7 +13,10 @@ import math
 from datetime import date
 from typing import Any
 
-from src.agent.tools import BaseTool
+from src.agent.tools import BaseTool, FileBoundTool
+from src.config.accessor import get_env_config
+from src.tools._arguments import boolean_argument
+from src.tools.path_utils import FileRoots, safe_user_path
 from src.entities.cashflow import CashFlow, CashFlowSeries
 from src.entities.ingest import load_cashflows
 from src.quantlib.performance import (
@@ -37,21 +40,22 @@ _MAX_INLINE_FLOWS = 4000
 _ROUNDING = 6
 
 
-class CashFlowPerformanceTool(BaseTool):
+class CashFlowPerformanceTool(FileBoundTool, BaseTool):
     """Report TWR, Modified Dietz, and money-weighted return for a client account."""
 
     name = "cashflow_performance"
     description = (
-        "Measure the return of an account that received client contributions "
-        "or paid out withdrawals mid-period. Takes a dated valuation series "
-        "plus irregular cash flows (inline records or a CSV path) and returns "
-        "the true time-weighted return (manager skill, immune to flow timing), "
-        "the Modified Dietz day-weighted approximation, and the money-weighted "
-        "XIRR (client experience). External flows are contributions, capital "
-        "calls, subscriptions, transfers, distributions, redemptions and "
-        "withdrawals; dividends, coupons, interest and fees are internal and "
-        "already inside the valuations. Research only; places no orders."
+        "Measure an account's return when clients contributed or withdrew "
+        "mid-period, from a dated valuation series plus irregular cash flows "
+        "(inline records or a CSV path). Returns the true time-weighted return "
+        "(manager skill, immune to flow timing), the Modified Dietz day-weighted "
+        "approximation, and the money-weighted XIRR (client experience). External "
+        "flows: contributions, capital calls, subscriptions, transfers, "
+        "distributions, redemptions, withdrawals; dividends, coupons, interest and "
+        "fees are internal, already inside the valuations. Research only; places "
+        "no orders."
     )
+    catalog_summary = "Compute time-weighted return, Modified Dietz and XIRR for an account with mid-period contributions or withdrawals."
     repeatable = True
     is_readonly = True
     parameters = {
@@ -62,9 +66,8 @@ class CashFlowPerformanceTool(BaseTool):
                 "minItems": 2,
                 "maxItems": _MAX_VALUATIONS,
                 "description": (
-                    "Portfolio value on each valuation date, earliest first. "
-                    "Two entries give a single-period answer; add interim "
-                    "marks to make the time-weighted return exact."
+                    "Portfolio value per date, earliest first. Two entries give one "
+                    "period; interim marks make the time-weighted return exact."
                 ),
                 "items": {
                     "type": "object",
@@ -73,7 +76,7 @@ class CashFlowPerformanceTool(BaseTool):
                             "type": "string",
                             "description": "ISO-8601 date, e.g. 2024-06-30.",
                         },
-                        "value": {"type": "number"},
+                        "value": {"type": "number", "description": "Portfolio value on that date."},
                     },
                     "required": ["date", "value"],
                 },
@@ -82,16 +85,15 @@ class CashFlowPerformanceTool(BaseTool):
                 "type": "array",
                 "maxItems": _MAX_INLINE_FLOWS,
                 "description": (
-                    "Inline cash flows. Amounts are from the client's point of "
-                    "view: a contribution is NEGATIVE (cash leaves the client) "
-                    "and a distribution is POSITIVE. Mutually exclusive with "
-                    "flows_path."
+                    "Inline flows, signed from the client's view: contributions and "
+                    "transfers in NEGATIVE (cash leaves the client); distributions and "
+                    "transfers out POSITIVE. Exclusive with flows_path."
                 ),
                 "items": {
                     "type": "object",
                     "properties": {
-                        "date": {"type": "string"},
-                        "amount": {"type": "number"},
+                        "date": {"type": "string", "description": "ISO-8601 date of the flow."},
+                        "amount": {"type": "number", "description": "Signed amount, sign as described above."},
                         "kind": {
                             "type": "string",
                             "description": (
@@ -101,7 +103,7 @@ class CashFlowPerformanceTool(BaseTool):
                         },
                         "currency": {
                             "type": "string",
-                            "description": "Overrides the top-level currency.",
+                            "description": "Overrides top-level currency.",
                         },
                     },
                     "required": ["date", "amount", "kind"],
@@ -109,65 +111,55 @@ class CashFlowPerformanceTool(BaseTool):
             },
             "flows_path": {
                 "type": "string",
-                "description": (
-                    "Path to a delimited cash-flow file (.csv/.tsv/.txt). "
-                    "Mutually exclusive with flows."
-                ),
+                "description": "Delimited cash-flow file (.csv/.tsv/.txt). Exclusive with flows.",
             },
             "currency": {
                 "type": "string",
                 "description": (
-                    "Reporting currency. Required for inline flows that do not "
-                    "carry their own, and for a file with no currency column."
+                    "Reporting currency; required for inline flows lacking their "
+                    "own and for a file with no currency column."
                 ),
             },
             "flows_default_kind": {
                 "type": "string",
-                "description": "Kind for file rows whose kind column is absent or blank.",
+                "description": "Kind when a file row's kind is missing or blank.",
             },
             "flows_date_format": {
                 "type": "string",
-                "description": "strptime format for the file's date column, if not ISO-8601.",
+                "description": "strptime format of the file's date column if not ISO-8601.",
             },
             "flows_columns": {
                 "type": "object",
-                "description": (
-                    "Map canonical field to file column name, e.g. "
-                    '{"date": "Payment Date", "amount": "Net"}.'
-                ),
+                "description": 'Canonical field to file column, e.g. {"date": "Payment Date", "amount": "Net"}.',
                 "additionalProperties": {"type": "string"},
             },
             "flows_invert_sign": {
                 "type": "boolean",
                 "default": False,
-                "description": (
-                    "Negate every file amount, for exports that report "
-                    "contributions as positive."
-                ),
+                "description": "Negate every file amount, for exports reporting contributions as positive.",
             },
             "flow_timing": {
                 "type": "string",
                 "enum": [FLOW_TIMING_END, FLOW_TIMING_START],
                 "default": FLOW_TIMING_END,
-                "description": (
-                    "Whether a flow dated on a valuation date settles after "
-                    "that valuation ('end') or before the next interval "
-                    "('start'). Affects the time-weighted return only."
-                ),
+                "description": "A flow dated on a valuation date settles after it ('end') or before the next interval ('start'); time-weighted return only.",
             },
             "external_kinds": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Override the default set of boundary-crossing kinds.",
+                "description": "Override boundary-crossing kinds.",
             },
             "internal_kinds": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Override the default set of inside-the-portfolio kinds.",
+                "description": "Override inside-the-portfolio kinds.",
             },
         },
         "required": ["valuations"],
     }
+
+    def __init__(self, *, roots: FileRoots | None = None) -> None:
+        self.roots = roots
 
     def execute(self, **kwargs: Any) -> str:
         """Compute the three returns and package them in one envelope.
@@ -184,7 +176,7 @@ class CashFlowPerformanceTool(BaseTool):
         notes: list[str] = []
         try:
             valuations = _coerce_valuations(kwargs.get("valuations"))
-            series = _resolve_flows(kwargs)
+            series = _resolve_flows(kwargs, self.roots)
             flow_timing = _coerce_flow_timing(kwargs.get("flow_timing"))
             external_kinds = _coerce_kinds(kwargs.get("external_kinds"), "external_kinds")
             internal_kinds = _coerce_kinds(kwargs.get("internal_kinds"), "internal_kinds")
@@ -334,11 +326,13 @@ def _coerce_valuations(raw: Any) -> list[tuple[date, float]]:
     return pairs
 
 
-def _resolve_flows(kwargs: dict[str, Any]) -> CashFlowSeries | None:
+def _resolve_flows(kwargs: dict[str, Any], roots: FileRoots | None) -> CashFlowSeries | None:
     """Build the cash-flow series from inline records or from a file.
 
     Args:
         kwargs: The tool's raw inputs.
+        roots: Host file roots confining ``flows_path``; ``None`` reads the
+            configured ones.
 
     Returns:
         A ``CashFlowSeries``, or ``None`` when no flows were supplied.
@@ -358,15 +352,15 @@ def _resolve_flows(kwargs: dict[str, Any]) -> CashFlowSeries | None:
         columns = kwargs.get("flows_columns")
         if columns is not None and not isinstance(columns, dict):
             raise ValueError("flows_columns must be an object mapping field to column name")
-        from src.tools.path_utils import safe_user_path
-
+        roots = roots or FileRoots.from_config(get_env_config().api)
+        invert_sign = boolean_argument(kwargs.get("flows_invert_sign", False), field="flows_invert_sign")
         return load_cashflows(
-            str(safe_user_path(str(path))),
+            str(safe_user_path(str(path), roots=roots)),
             columns=columns,
             currency=currency,
             default_kind=kwargs.get("flows_default_kind"),
             date_format=kwargs.get("flows_date_format"),
-            invert_sign=bool(kwargs.get("flows_invert_sign", False)),
+            invert_sign=invert_sign,
         )
 
     if not inline:
@@ -399,7 +393,7 @@ def _resolve_flows(kwargs: dict[str, Any]) -> CashFlowSeries | None:
             raise ValueError(f"flows[{index}] is missing {exc.args[0]!r}") from exc
         except ValueError as exc:
             raise ValueError(f"flows[{index}]: {exc}") from exc
-    return CashFlowSeries(tuple(records))
+    return CashFlowSeries(tuple(records), currency=currency)
 
 
 def _coerce_flow_timing(raw: Any) -> str:

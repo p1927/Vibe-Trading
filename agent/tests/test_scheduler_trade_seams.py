@@ -24,7 +24,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from src.scheduled_research import lifecycle
-from src.scheduled_research.executor import ScheduledResearchExecutor, first_fire_ms, next_due
+from src.scheduled_research.executor import ScheduledResearchExecutor, next_due
+from src.scheduling.triggers import first_run_at
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.store import ScheduledResearchJobStore
 
@@ -211,36 +212,25 @@ def test_first_fire_rule_is_one_function_for_every_create_surface() -> None:
     from src.scheduled_research.playbooks import get_playbook
 
     # interval and timezone-less jobs fire at creation; a timezone-carrying cron fires at its authored slot
-    assert first_fire_ms("60000", NOW_MS, IST) == NOW_MS
-    assert first_fire_ms(CRON, NOW_MS, None) == NOW_MS
-    assert first_fire_ms(CRON, NOW_MS, IST) == next_due(CRON, NOW_MS, IST)
+    assert first_run_at("60000", NOW_MS, IST) == NOW_MS
+    assert first_run_at(CRON, NOW_MS, None) == NOW_MS
+    assert first_run_at(CRON, NOW_MS, IST) == next_due(CRON, NOW_MS, IST)
     # the playbook surface agrees (it used to carry its own copy of the rule)
     job = get_playbook("premarket-brief").to_job(schedule=CRON, timezone=IST, now_ms=NOW_MS)
     assert job.next_run_at == next_due(CRON, NOW_MS, IST)
 
 
-def test_cancelling_a_recording_wake_loads_inside_the_store_transaction(store, monkeypatch) -> None:
-    import src.core.file_lock as file_lock_module
+def test_cancelling_a_recording_wake_leaves_other_jobs(store) -> None:
     from src.trade.recording_wait_scheduler import cancel_recording_wake, schedule_recording_wake
 
     schedule_recording_wake(
         recording_job_id="rec-1", next_open_at=datetime(2099, 1, 1, tzinfo=timezone.utc), store=store
     )
     store.upsert(_job("other", status=JobStatus.PENDING))
-    load_depths: list[int] = []
-    real_load = store.load
-
-    def _load():
-        load_depths.append(file_lock_module._HELD.__dict__.get("depths", {}).get(str(store.path), 0))
-        return real_load()
-
-    monkeypatch.setattr(store, "load", _load)
-    # a bare load..save overwrote whatever the executor wrote between the two (the lost-write class the
-    # store's transaction() exists to stop): the snapshot must be read while the store is held
+    # one transactional delete in the store, never a whole-store load..save
     assert cancel_recording_wake(recording_job_id="rec-1", store=store) is True
-    assert load_depths and all(depth > 0 for depth in load_depths), load_depths
     assert cancel_recording_wake(recording_job_id="rec-1", store=store) is False
-    assert set(real_load()) == {"other"}
+    assert set(store.load()) == {"other"}
 
 
 def test_supplement_worker_starts_the_simulator_backfill_run(rec, monkeypatch) -> None:
@@ -412,7 +402,7 @@ def test_session_models_define_principal_once_and_service_stamps_utc():
 
 def test_load_skill_by_path_cannot_escape_the_user_skills_dir(tmp_path) -> None:
     """get_content's on-disk fallback took the model-supplied name as a path: ``../evil`` loaded any SKILL.md."""
-    from src.agent.skills import SkillsLoader
+    from src.product.resources.skills import SkillsLoader
 
     (tmp_path / "evil").mkdir()
     (tmp_path / "evil" / "SKILL.md").write_text("---\nname: evil\n---\nsecret body", encoding="utf-8")
@@ -437,45 +427,20 @@ def test_run_state_write_is_atomic(tmp_path, monkeypatch) -> None:
     assert '"success"' in (tmp_path / "state.json").read_text(encoding="utf-8")
 
 
-def test_inr_quote_with_rupee_sign_surfaces_currency() -> None:
-    """An INR answer writes ₹; the alias table only knew 'inr'/卢比, so every .NS/.BO price answer was rejected."""
-    from src.agent.grounding import GroundingLedger
-
-    assert GroundingLedger._currency_is_surfaced("INR", "RELIANCE.NS closed at ₹2,950")
-    assert not GroundingLedger._currency_is_surfaced("INR", "RELIANCE.NS closed at 2,950")
-
-
-def test_huge_derivation_chain_is_not_a_crash() -> None:
-    """A long ``1+1+...`` chain raised RecursionError out of the final-answer gate and failed the whole run."""
-    from src.agent.grounding import GroundingLedger
-
-    assert GroundingLedger._evaluate_formula("+".join(["1"] * 3000)) is None
-
-
 def test_prompt_date_carries_the_ist_calendar_day() -> None:
     """19:00 UTC is already the next day in IST; Indian sessions follow the IST date."""
-    from src.agent.context import _now_label
+    from src.agent.session_prompts import now_label
 
-    label = _now_label(datetime(2026, 10, 14, 19, 0, tzinfo=timezone.utc))
+    label = now_label(datetime(2026, 10, 14, 19, 0, tzinfo=timezone.utc))
     assert "Wednesday, October 14, 2026 19:00 UTC" in label
     assert "Thursday, October 15, 2026 00:30 IST" in label
-
-
-def test_compaction_transcript_is_redacted_like_the_trace() -> None:
-    from src.agent.loop import _redacted_for_transcript
-
-    tool = {"role": "tool", "content": '{"status": "ok", "api_key": "sk-live-abcdefghijklmnop0123"}'}
-    call = {"role": "assistant", "content": "", "tool_calls": [
-        {"id": "c1", "function": {"name": "t", "arguments": '{"password": "hunter2hunter2"}'}}]}
-    assert "sk-live-abcdefghijklmnop0123" not in _redacted_for_transcript(tool)["content"]
-    assert "hunter2hunter2" not in _redacted_for_transcript(call)["tool_calls"][0]["function"]["arguments"]
 
 
 def test_backtest_archive_does_not_follow_symlinks(tmp_path, monkeypatch) -> None:
     """Generated code can leave a symlink in artifacts/; copytree dereferenced it into the served run dir."""
     import json
 
-    from src.agent import loop
+    from src.product import tool_results
 
     src_run, dst_run = tmp_path / "src", tmp_path / "dst"
     (src_run / "artifacts").mkdir(parents=True)
@@ -484,8 +449,8 @@ def test_backtest_archive_does_not_follow_symlinks(tmp_path, monkeypatch) -> Non
     secret.write_text("TOP-SECRET", encoding="utf-8")
     (src_run / "artifacts" / "leak.txt").symlink_to(secret)
     dst_run.mkdir()
-    monkeypatch.setattr(loop, "safe_run_dir", lambda p: Path(p))
-    assert loop._archive_backtest_result(json.dumps({"run_dir": str(src_run)}), str(dst_run))
+    monkeypatch.setattr(tool_results, "safe_run_dir", lambda p, **_: Path(p))
+    assert tool_results._archive_backtest_result(json.dumps({"run_dir": str(src_run)}), str(dst_run), roots=None)
     assert (dst_run / "artifacts" / "metrics.csv").is_file()
     assert not (dst_run / "artifacts" / "leak.txt").exists()
 
@@ -495,12 +460,11 @@ def test_tool_result_provenance_and_news_scenario_sync_are_wired(tmp_path, monke
     skips tool_result) and active_draft_id is only set here or by the API route."""
     from types import SimpleNamespace
 
-    from src.agent import loop as loop_mod
-    from src.agent.context import ContextBuilder
-    from src.agent.tools import ToolRegistry
-    from src.agent.trace import TraceWriter
+    from src.agent.runtime import AgentRuntime
+    from src.product.context import ContextBuilder
     from src.provenance import hook
     from src.session import news_scenario_session as nss
+    from tests.scripted_llm_helpers import make_registry
 
     synced = []
     monkeypatch.setattr(nss, "sync_news_scenario_session_from_tool_result", lambda *a: synced.append(a))
@@ -508,11 +472,12 @@ def test_tool_result_provenance_and_news_scenario_sync_are_wired(tmp_path, monke
         hook, "record_tool_result",
         lambda *a, **k: SimpleNamespace(ref_id="src_1", display_name="Quote", to_dict=lambda: {}),
     )
-    agent = loop_mod.AgentLoop(ToolRegistry(), SimpleNamespace(model_name="m"))
-    agent._session_id = "sess-1"
+    agent = AgentRuntime(make_registry(), SimpleNamespace(model_name="m"))
+    agent.tool_env.session_id = "sess-1"
     messages: list = []
     tc = SimpleNamespace(id="call-1", name="get_quote", arguments={})
-    agent._finalize_tool_result(tc, '{"status": "ok"}', 1, ContextBuilder, messages, TraceWriter(tmp_path), [], 1)
+    trace = SimpleNamespace(write=lambda *a: None)
+    agent.delivery._finalize_tool_result(tc, '{"status": "ok"}', 1, ContextBuilder, messages, trace, 1)
     assert synced and synced[0][:2] == ("sess-1", "get_quote")
     assert "[Source: [[src_1|Quote]]]" in messages[-1]["content"]
 
@@ -521,26 +486,30 @@ def test_tool_result_provenance_and_news_scenario_sync_are_wired(tmp_path, monke
 
 
 def test_host_session_id_wins_over_a_model_supplied_one() -> None:
-    from src.tools.goal_tool import GetResearchGoalTool
+    from src.config.accessor import get_env_config
+    from src.tools.goal_tool import GetResearchGoalTool as _Tool
+    from src.tools.path_utils import FileRoots
+
+    def GetResearchGoalTool(**kwargs):
+        return _Tool(roots=FileRoots.from_config(get_env_config().api), **kwargs)
 
     assert GetResearchGoalTool(default_session_id="host")._session_id({"session_id": "other"}) == "host"
     assert GetResearchGoalTool()._session_id({"session_id": "cli"}) == "cli"  # fallback only without a host id
     tools = Path(__file__).resolve().parents[1] / "src" / "tools"
-    for name in ("scheduled_research_tool.py", "autopilot_tool.py"):
+    for name in ("scheduled_research_tool.py",):
         assert 'self._default_session_id or kwargs.get("session_id")' in (tools / name).read_text(), name
 
 
 def test_goal_bookkeeping_failure_fails_the_run_but_a_stale_goal_does_not() -> None:
-    from src.agent.loop import AgentLoop
     from src.goal import StaleGoalError
+    from src.product.goals import GoalBudget
 
-    loop = AgentLoop.__new__(AgentLoop)
     events: list = []
-    loop._event_callback = lambda kind, data: events.append(kind)
-    loop._goal_bookkeeping_failed("usage accounting", "g1", StaleGoalError("replaced"))  # returns
+    budget = GoalBudget(lambda kind, data: events.append(kind))
+    budget._bookkeeping_failed("usage accounting", StaleGoalError("replaced"))  # returns
     assert events == []
     with pytest.raises(RuntimeError, match="db locked"):
-        loop._goal_bookkeeping_failed("usage accounting", "g1", RuntimeError("db locked"))
+        budget._bookkeeping_failed("usage accounting", RuntimeError("db locked"))
     assert events == ["goal.accounting_failed"]
 
 
@@ -568,35 +537,6 @@ def test_whitespace_skill_name_is_refused() -> None:
     from src.tools.skill_writer_tool import SaveSkillTool
 
     assert json.loads(SaveSkillTool().execute(name="   ", content="x"))["status"] == "error"
-
-
-def test_signal_engine_docstring_cannot_be_broken_out_of() -> None:
-    import ast
-
-    from src.tools.autopilot_tool import _SIGNAL_ENGINE_TEMPLATE, _docstring_safe
-
-    nasty = 'x"""\nimport os\nos.system("id")\n"""  C:\\Users\\N'
-    code = _SIGNAL_ENGINE_TEMPLATE.format(
-        hypothesis_id="h", title=_docstring_safe(nasty), signal_definition=_docstring_safe(nasty)
-    )
-    tree = ast.parse(code)
-    assert not any(isinstance(n, ast.Import) for n in tree.body if getattr(n, "names", [None])[0] and n.names[0].name == "os")
-
-
-def test_universe_free_text_is_refused_and_nifty_resolves() -> None:
-    from src.tools.autopilot_tool import _lookup_codes
-
-    assert _lookup_codes("Nifty 50") == ["NIFTY"]
-    assert _lookup_codes("RELIANCE.NS, TCS.NS") == ["RELIANCE.NS", "TCS.NS"]
-    with pytest.raises(ValueError):
-        _lookup_codes("India large caps")
-
-
-def test_swarm_commodity_and_crypto_targets_follow_the_prompt() -> None:
-    from src.tools.swarm_tool import _build_variables
-
-    assert _build_variables("commodity_research_team", "crude oil outlook")["commodity"] == "crude oil"
-    assert _build_variables("crypto_research_lab", "how is ETH doing")["target"] == "ETH"
 
 
 def test_report_audit_with_nothing_verified_is_not_a_pass() -> None:

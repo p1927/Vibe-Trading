@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,6 +74,17 @@ def _job(
 async def _noop_dispatch(job: ScheduledResearchJob) -> None:
     """Dispatch that does nothing — for tests about executor state, not job behaviour."""
     return None
+def test_pause_upgrade_preserves_existing_jobs(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.upsert(_job(next_run_at=1000))
+    with sqlite3.connect(store.path) as db:
+        db.execute("DROP TABLE research_pause")
+        db.execute("PRAGMA user_version=1")
+    assert not store.research_paused
+    store.set_research_paused(True)
+    reopened = _store(tmp_path)
+    assert reopened.research_paused
+    assert reopened.load()["job-001"].next_run_at == 1000
 
 
 def test_interval_job_fires_and_persists_completion(tmp_path: Path) -> None:
@@ -442,7 +454,7 @@ def test_persisted_dispatch_error_is_redacted_and_bounded(tmp_path: Path) -> Non
     assert saved.last_error.endswith("...")
 
 
-def test_stale_running_job_recovers_to_pending_and_fires_on_next_tick(tmp_path: Path) -> None:
+def test_stale_running_job_is_paused_until_resumed(tmp_path: Path) -> None:
     store = _store(tmp_path)
     store.upsert(_job("stale", schedule="1000", next_run_at=10, status=JobStatus.RUNNING))
     calls: list[tuple[str, JobStatus]] = []
@@ -456,10 +468,12 @@ def test_stale_running_job_recovers_to_pending_and_fires_on_next_tick(tmp_path: 
         recovered = store.get("stale")
         assert recovered is not None
         assert recovered.status == JobStatus.PENDING
-        assert recovered.next_run_at == 1000
+        assert recovered.paused and recovered.execution_result == "interrupted"
         await executor.tick(100)
-        assert calls == []
-        await executor.tick(1000)
+        assert not calls
+        recovered.paused = False
+        assert store.update_current(recovered)
+        await executor.tick(100)
 
     asyncio.run(scenario())
 
@@ -467,8 +481,8 @@ def test_stale_running_job_recovers_to_pending_and_fires_on_next_tick(tmp_path: 
     assert saved is not None
     assert calls == [("stale", JobStatus.RUNNING)]
     assert saved.status == JobStatus.COMPLETED
-    assert saved.last_run_at == 1000
-    assert saved.next_run_at == 2000
+    assert saved.last_run_at == 100
+    assert saved.next_run_at == 1100
 
 
 def test_recover_all_running_on_shutdown_resets_running_jobs(tmp_path: Path) -> None:
@@ -517,15 +531,15 @@ def test_recover_all_running_on_shutdown_does_not_clobber_concurrent_completion(
 
         def load(self):  # type: ignore[override]
             self._load_count += 1
-            if self._load_count == 2:
-                # Simulate the in-flight dispatch's own completion write
-                # landing between recovery's initial listing (load #1) and
-                # its per-job re-read (load #2) — before recovery's own
-                # save() call for this job.
+            if self._load_count == 1:
+                # The dispatch's own completion lands right after recovery took its snapshot:
+                # the compare-and-swap on recovery's write must refuse the stale record.
+                snapshot = super().load()
                 jobs = super().load()
                 jobs[self._job_id].status = JobStatus.COMPLETED
                 jobs[self._job_id].last_error = None
                 self.save(jobs)
+                return snapshot
             return super().load()
 
     store = _StoreWithLateCompletion(tmp_path / "jobs.json", "job-001")
@@ -544,8 +558,8 @@ def test_recover_all_running_on_shutdown_does_not_clobber_concurrent_completion(
 def test_impossible_cron_marks_failed_and_tick_continues(tmp_path: Path) -> None:
     store = _store(tmp_path)
     now = _ms(2026, 2, 1, 0, 0)
-    store.upsert(_job("bad", schedule="0 0 31 2 *", next_run_at=10))
-    store.upsert(_job("good", schedule="1000", next_run_at=20))
+    store.upsert(_job("bad", schedule="0 0 31 2 *", next_run_at=now-1))
+    store.upsert(_job("good", schedule="1000", next_run_at=now))
     calls: list[str] = []
 
     with pytest.raises(ValueError):
@@ -569,7 +583,7 @@ def test_impossible_cron_marks_failed_and_tick_continues(tmp_path: Path) -> None
     assert sorted(calls) == ["bad", "good"]
     assert bad.status == JobStatus.FAILED
     assert bad.last_run_at == now
-    assert bad.next_run_at == 10
+    assert bad.next_run_at == now-1
     assert bad.failure_kind == "schedule"
     assert "cron schedule has no matching time" in (bad.last_error or "")
     assert good.status == JobStatus.COMPLETED
@@ -898,7 +912,8 @@ def test_dispatch_timeout_marks_completed_and_unblocks_next_job(
     assert fast_saved.status == JobStatus.COMPLETED
 
 
-def test_due_jobs_dispatch_concurrently_up_to_the_configured_bound(tmp_path: Path) -> None:
+def test_due_jobs_dispatch_concurrently_up_to_the_configured_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VIBE_TRADING_RESEARCH_CONCURRENCY", "10")  # the paid-run cap is not under test
     store = _store(tmp_path)
     for i in range(3):
         store.upsert(_job(f"job-{i}", schedule="1000", next_run_at=10, created_at=i))
@@ -930,7 +945,8 @@ def test_due_jobs_dispatch_concurrently_up_to_the_configured_bound(tmp_path: Pat
         assert saved.last_run_at == 100
 
 
-def test_concurrent_dispatch_does_not_corrupt_other_jobs_store_state(tmp_path: Path) -> None:
+def test_concurrent_dispatch_does_not_corrupt_other_jobs_store_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VIBE_TRADING_RESEARCH_CONCURRENCY", "10")  # the paid-run cap is not under test
     store = _store(tmp_path)
     for i in range(5):
         store.upsert(_job(f"job-{i}", schedule="1000", next_run_at=10, created_at=i))
@@ -1714,15 +1730,16 @@ def test_executor_marks_job_failed_when_timezone_unresolvable(tmp_path: Path) ->
 
 
 def test_tick_continues_past_a_job_whose_lifecycle_write_raises(tmp_path: Path) -> None:
-    class ExplodingLifecycleWriteStore(ScheduledResearchJobStore):
-        def update_run_state(self, job_id: str, **state_fields):
-            if job_id == "bad":
+    class ExplodingClaimStore(ScheduledResearchJobStore):
+        def update_current(self, job: ScheduledResearchJob, *, validate: bool = True, dispatch: bool = False) -> bool:
+            if job.id == "bad":
                 raise RuntimeError("disk full")
-            return super().update_run_state(job_id, **state_fields)
+            return super().update_current(job, validate=validate, dispatch=dispatch)
 
-    store = ExplodingLifecycleWriteStore(path=tmp_path / "jobs.json")
+    store = ExplodingClaimStore(path=tmp_path / "jobs.json")
     good_store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
-    good_store.save({j.id: j for j in (_job("bad", next_run_at=10), _job("good", next_run_at=20))})
+    good_store.create(_job("bad", next_run_at=10))
+    good_store.create(_job("good", next_run_at=20))
     calls: list[str] = []
 
     async def dispatch(job: ScheduledResearchJob) -> None:
@@ -1745,7 +1762,7 @@ def test_job_with_invalid_persisted_schedule_fails_visibly_once(tmp_path: Path) 
     # A 16-digit interval was accepted by an earlier grammar; it must surface
     # as a failed job rather than retry forever.
     store = _store(tmp_path)
-    store.save({"legacy": _job("legacy", schedule="9" * 16, next_run_at=10)})
+    store.upsert(_job("legacy", schedule="9" * 16, next_run_at=10), validate=False)
     calls: list[str] = []
 
     async def dispatch(job: ScheduledResearchJob) -> None:
@@ -1770,7 +1787,7 @@ def test_job_with_invalid_persisted_schedule_fails_visibly_once(tmp_path: Path) 
 def test_lifecycle_writes_survive_a_schedule_the_grammar_now_rejects(tmp_path: Path) -> None:
     store = _store(tmp_path)
     job = _job("legacy", schedule="9" * 16, next_run_at=10)
-    store.save({job.id: job})
+    store.upsert(job, validate=False)
 
     with pytest.raises(ValueError):
         store.upsert(job)  # creation-style write still validates
@@ -2268,6 +2285,39 @@ def test_start_stop_manages_both_loops(tmp_path: Path) -> None:
         assert executor.is_operational_running is False
 
     asyncio.run(scenario())
+def test_global_pause_survives_restart_and_precedes_overdue_skip(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    now = 1_700_000_000_000
+    store.create(_job("old", next_run_at=1))
+    store.create(_job("due", next_run_at=now))
+    store.set_research_paused(True)
+    calls = []
+
+    async def dispatch(job):
+        calls.append(job.id)
+
+    async def scenario():
+        executor = ScheduledResearchExecutor(_store(tmp_path), dispatch)
+        await executor.tick(now)
+        assert calls == []
+        assert store.get("old").next_run_at == 1
+        assert store.get("old").execution_result is None
+        store.set_research_paused(False)
+        await executor.tick(now)
+        assert calls == ["due"]
+        assert store.get("old").execution_result == "skipped"
+
+    asyncio.run(scenario())
+
+
+def test_pause_between_read_and_claim_blocks_dispatch_write(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.create(_job())
+    job = store.get("job-001")
+    _store(tmp_path).set_research_paused(True)
+    job.status = JobStatus.RUNNING
+    assert not store.update_current(job, validate=False, dispatch=True)
+    assert store.get(job.id).status == JobStatus.PENDING
 
 
 def test_failed_dispatch_emits_no_second_error_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

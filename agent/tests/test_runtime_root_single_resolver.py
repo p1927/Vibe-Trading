@@ -30,8 +30,8 @@ def test_no_literal_runtime_root_outside_the_resolver() -> None:
 
 
 def test_evidence_store_default_db_follows_the_tier(monkeypatch, tmp_path: Path) -> None:
-    from src.strategy_discovery.evidence_store import _default_db_path
+    from src.projects.evidence_store import default_db_path
 
     monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path / "rel"))
-    assert _default_db_path() == get_runtime_root() / "strategy_discovery.db"
-    assert _default_db_path().parent == tmp_path / "rel"
+    assert default_db_path() == get_runtime_root() / "projects" / "_evidence" / "evidence.db"
+    assert default_db_path().is_relative_to(tmp_path / "rel")

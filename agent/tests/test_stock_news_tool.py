@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from unittest.mock import ANY, patch
 
 import pytest
+from unittest.mock import ANY, patch
+
 
 from backtest.loaders import eastmoney_client, yahoo_client
 from src.tools.stock_news_tool import (
@@ -165,6 +166,7 @@ class TestExecuteSuccess:
         http.assert_called_once()
         _, kwargs = http.call_args
         assert kwargs["host_key"] == "eastmoney"
+        assert json.loads(kwargs["params"]["param"])["param"]["cmsArticleWebOld"]["sort"] == "default"
 
         # Fetched vendor rows are ingested into the Hub, tagged with the
         # A-share market — never handed straight back to the caller.
@@ -190,11 +192,9 @@ class TestExecuteSuccess:
         with (
             patch.object(
                 eastmoney_client, "throttled_get_json", return_value=_em_news_payload()
-            ),
+            ) as http,
             patch.object(news_hub_bridge, "ingest_rows_to_hub") as ingest,
-            patch.object(
-                news_hub_bridge, "query_with_staging", return_value=[]
-            ) as query,
+            patch.object(news_hub_bridge, "query_with_staging", return_value=[]) as query,
         ):
             out = json.loads(tool.execute(scope="global"))
 
@@ -202,6 +202,8 @@ class TestExecuteSuccess:
         assert ingest_kwargs["ticker"] == "CN_MARKET"
         assert ingest_kwargs["market"] == "CN"
         query.assert_called_once_with(ticker="CN_MARKET", market="CN", limit=20, as_of=ANY)
+        params = http.call_args.kwargs["params"]
+        assert json.loads(params["param"])["param"]["cmsArticleWebOld"]["sort"] == "time"
 
         assert out["ok"] is True
         assert out["market"] == "global"
@@ -279,6 +281,17 @@ class TestExecuteSuccess:
         assert out["source"] == "yahoo"
         assert out["data"]["articles"][0]["title"] == "Apple unveils new products"
 
+    def test_dotted_us_share_classes_keep_their_class_on_yahoo(self) -> None:
+        """#2560: BRK.A.US and BRK.B.US are two listings, never one ``BRK`` query."""
+        cases = {"BRK.A.US": "BRK-A", "BRK.B.US": "BRK-B", "BRK-B.US": "BRK-B", "BF.B.US": "BF-B"}
+        for code, ticker in cases.items():
+            with patch.object(yahoo_client, "search_news", return_value=[]) as srch:
+                out = json.loads(StockNewsTool().execute(code=code))
+            srch.assert_called_once_with(ticker, 20)
+            assert out["ok"] is True
+            assert out["market"] == "us"
+            assert out["data"]["code"] == code
+
     def test_yahoo_empty_news_returns_empty_articles(self) -> None:
         with (
             patch.object(yahoo_client, "search_news", return_value=[]),
@@ -345,3 +358,73 @@ class TestExecuteError:
         assert out["ok"] is False
         assert "yahoo 429" in out["error"]
         assert "yahoo news fetch failed" in out["error"]
+
+
+class TestEastmoneyDegradedIndex:
+    """A degraded Eastmoney answer must not read as "this stock has no news".
+
+    Eastmoney serves its Guba user index (``passportWeb``) instead of the CMS
+    article index when it distrusts the caller, and that degraded answer is
+    shaped like a valid but empty one (see issue #2081).
+    """
+
+    @pytest.fixture(autouse=True)
+    def _hub_passthrough(self, monkeypatch):
+        """These cases are about the vendor fetch; keep the fork's Hub round trip out of them."""
+        monkeypatch.setattr(
+            "src.tools.news_hub_adapter._ingest_and_read_from_hub", lambda fetched, **_kw: fetched
+        )
+
+    def test_degraded_user_index_raises_instead_of_empty(self) -> None:
+        payload = {"code": 0, "result": {"passportWeb": [], "userWeb": []}}
+        with patch.object(eastmoney_client, "throttled_get_json", return_value=payload), patch.object(
+            eastmoney_client, "throttled_browser_get_json", return_value=payload
+        ):
+            out = json.loads(StockNewsTool().execute(code="600519.SH"))
+
+        assert out["ok"] is False
+        assert "degraded" in out["error"]
+
+    def test_empty_cms_section_is_a_clean_empty_result(self) -> None:
+        payload = {"code": 0, "result": {"cmsArticleWebOld": []}}
+        with patch.object(eastmoney_client, "throttled_get_json", return_value=payload):
+            out = json.loads(StockNewsTool().execute(code="600519.SH"))
+
+        assert out["ok"] is True
+        assert out["data"]["articles"] == []
+
+    def test_jsonp_enveloped_body_is_parsed_into_articles(self) -> None:
+        body = "jQuery3700123_456(" + json.dumps(_em_news_payload(), ensure_ascii=False) + ")"
+        with patch.object(eastmoney_client, "throttled_get_json", return_value=body):
+            out = json.loads(StockNewsTool().execute(code="600519.SH"))
+
+        assert out["ok"] is True
+        assert len(out["data"]["articles"]) == 2
+
+    def test_filtered_plain_client_recovers_through_one_browser_retry(self) -> None:
+        filtered = {"result": {"passportWeb": []}}
+        with patch.object(eastmoney_client, "throttled_get_json", return_value=filtered), patch.object(
+            eastmoney_client, "throttled_browser_get_json", return_value=_em_news_payload()
+        ) as browser:
+            out = json.loads(StockNewsTool().execute(code="600519.SH"))
+        assert out["ok"] is True
+        assert len(out["data"]["articles"]) == 2
+        browser.assert_called_once()
+        assert browser.call_args.kwargs["host_key"] == eastmoney_client._HOST_KEY
+
+    def test_genuine_empty_news_does_not_invoke_browser_transport(self) -> None:
+        with patch.object(eastmoney_client, "throttled_get_json", return_value={"result": {"cmsArticleWebOld": []}}), patch.object(
+            eastmoney_client, "throttled_browser_get_json"
+        ) as browser:
+            out = json.loads(StockNewsTool().execute(code="600519.SH"))
+        assert out["ok"] is True
+        assert out["data"]["articles"] == []
+        browser.assert_not_called()
+
+    def test_unavailable_browser_retry_is_an_error_not_empty_news(self) -> None:
+        with patch.object(eastmoney_client, "throttled_get_json", return_value={"result": {"passportWeb": []}}), patch.object(
+            eastmoney_client, "throttled_browser_get_json", side_effect=RuntimeError("install curl_cffi")
+        ):
+            out = json.loads(StockNewsTool().execute(code="600519.SH"))
+        assert out["ok"] is False
+        assert "install curl_cffi" in out["error"]

@@ -77,7 +77,7 @@ class SignalEngine:
         """
         close = df["close"]
         volume = df["volume"]
-        returns = close.pct_change()
+        returns = close.pct_change(fill_method=None)
 
         factors = pd.DataFrame(index=df.index)
         # 动量：过去 N 日累计收益（正向）
@@ -128,6 +128,7 @@ class SignalEngine:
 
             # 调仓日：截面排名
             composite_scores: Dict[str, float] = {}
+            observed_factors = {code: 0 for code in codes}
             for factor_name in factor_names:
                 raw_vals = {}
                 for code in codes:
@@ -135,13 +136,23 @@ class SignalEngine:
                         raw_vals[code] = factor_map[code].at[dt, factor_name]
                     else:
                         raw_vals[code] = np.nan
+                    if not np.isnan(raw_vals[code]):
+                        observed_factors[code] += 1
                 z_vals = zscore_cross_section(raw_vals)
                 for code in codes:
                     composite_scores[code] = composite_scores.get(code, 0.0) + z_vals.get(code, 0.0)
 
             # 排名取 TopN
-            ranked = sorted(composite_scores.items(), key=lambda x: x[1], reverse=True)
-            effective_n = min(self.top_n, len([s for _, s in ranked if not np.isnan(s)]))
+            ranked = sorted(
+                (
+                    (code, score)
+                    for code, score in composite_scores.items()
+                    if observed_factors[code] > 0
+                ),
+                key=lambda x: x[1],
+                reverse=True,
+            )
+            effective_n = min(self.top_n, len(ranked))
             selected = [code for code, _ in ranked[:effective_n]]
             last_selected = selected
 
@@ -158,38 +169,13 @@ class SignalEngine:
 
 
 if __name__ == "__main__":
-    import requests
-
-    def _fetch_okx(inst_id: str, bar: str = "1D", limit: int = 300) -> pd.DataFrame:
-        """从 OKX API 获取 K 线数据。
-
-        Args:
-            inst_id: 交易对标识，如 "BTC-USDT"。
-            bar: K 线周期。
-            limit: 获取根数。
-
-        Returns:
-            OHLCV DataFrame。
-        """
-        resp = requests.get(
-            "https://www.okx.com/api/v5/market/candles",
-            params={"instId": inst_id, "bar": bar, "limit": str(limit)},
-        )
-        candles = resp.json()["data"]
-        columns = ["ts", "open", "high", "low", "close", "vol", "volCcy", "volCcyQuote", "confirm"]
-        df = pd.DataFrame(reversed(candles), columns=columns)
-        df["ts"] = pd.to_datetime(df["ts"].astype("int64"), unit="ms")
-        df = df.set_index("ts")
-        for col in ["open", "high", "low", "close"]:
-            df[col] = df[col].astype(float)
-        df["volume"] = df["vol"].astype(float)
-        return df
+    from src.data_gateway.example_bars import fetch_okx
 
     symbols = ["BTC-USDT", "ETH-USDT", "SOL-USDT", "DOGE-USDT"]
     data_map = {}
     for sym in symbols:
         print(f"Fetching {sym} ...")
-        data_map[sym] = _fetch_okx(sym, bar="1D", limit=300)
+        data_map[sym] = fetch_okx(sym, bar="1D", limit=300)
 
     engine = SignalEngine(top_n=2, rebalance_freq=20)
     signals = engine.generate(data_map)

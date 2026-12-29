@@ -15,6 +15,7 @@ import pytest
 
 import src.live.paths as paths
 from src.live import pending_action
+from tests import robinhood_mcp_helpers as rh
 from src.live.daily_count import read_daily_count
 from src.live.mandate.model import MANDATE_SCHEMA_VERSION
 from src.live.order_guard import LiveOrderGuardTool
@@ -34,7 +35,7 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "hard_caps": {"account_funding_usd": 5000.0, "max_order_notional_usd": 750.0,
                       "max_total_exposure_usd": 5000.0, "max_leverage": 1.0,
                       "allowed_instruments": ["equity", "etf"], "max_trades_per_day": 5},
-        "universe": {"asset_classes": ["us_equity", "us_etf"], "min_market_cap_usd": None,
+        "universe": {"allowed_symbols": ["AAPL"], "asset_classes": ["us_equity", "us_etf"], "min_market_cap_usd": None,
                      "min_avg_daily_volume_usd": None, "exclude_symbols": []},
         "consent": {"created_at": created.isoformat(), "consent_token_sha256": "deadbeef",
                     "broker": "robinhood", "account_ref": "acct_ref",
@@ -54,7 +55,9 @@ class _Adapter:
         if remote_name == "place_equity_order":
             self.orders += 1
             return self.order_reply
-        return {"status": "ok", "positions": [], "buying_power": 5000.0, "equity": 5000.0}
+        if remote_name == "get_portfolio":
+            return rh.portfolio(total_value="5000.00", cash="5000.00", buying_power="5000.00")
+        return rh.positions([])
 
 
 def _guard(order_reply: dict) -> tuple[LiveOrderGuardTool, _Adapter]:
@@ -73,7 +76,7 @@ def _kind(out: str) -> str | None:
 def test_timeout_after_send_is_unresolved_counted_and_blocks_a_repeat(runtime: Path) -> None:
     guard, adapter = _guard({"status": "error", "error": "timeout"})
     out = guard.execute(**_ORDER)
-    assert _kind(out) == "order_unresolved"
+    assert _kind(out) == "order_submit_unconfirmed", out
     assert pending_action.load_pending_action("robinhood") is not None
     assert read_daily_count("robinhood") == 1
     repeat = guard.execute(**_ORDER)
@@ -82,15 +85,15 @@ def test_timeout_after_send_is_unresolved_counted_and_blocks_a_repeat(runtime: P
 
 
 def test_definite_rejection_clears_the_marker_and_spends_nothing(runtime: Path) -> None:
-    guard, _ = _guard({"status": "error", "error": "insufficient buying power"})
+    guard, _ = _guard({"status": "error", "error": "insufficient buying power", "state": "rejected"})
     assert _kind(guard.execute(**_ORDER)) == "order_rejected"
     assert pending_action.load_pending_action("robinhood") is None
     assert read_daily_count("robinhood") == 0
 
 
 def test_accepted_order_counts_once_and_clears_the_marker(runtime: Path) -> None:
-    guard, adapter = _guard({"status": "ok", "order_id": "rh_1"})
-    assert _kind(guard.execute(**_ORDER)) == "order_placed"
+    guard, adapter = _guard({"status": "ok", "order_id": "rh_1", "state": "accepted"})
+    out = guard.execute(**_ORDER); assert _kind(out) == "order_placed", out
     assert pending_action.load_pending_action("robinhood") is None
     assert read_daily_count("robinhood") == 1
     assert _kind(guard.execute(**_ORDER)) == "order_placed"  # a clean first order does not block the next

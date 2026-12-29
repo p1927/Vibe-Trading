@@ -1,10 +1,13 @@
 ---
 name: etf-analysis
-description: "ETF分析：产品筛选、费率对比、跟踪误差、流动性评估、策略应用与中国市场ETF量化配置框架。"
+description: "ETF selection, mainly China: fees, tracking error, liquidity, ETF strategies and portfolios. Use to pick or compare ETFs; for US ETF flows use us-etf-flow."
 category: asset-class
+tools: [portfolio_risk_xray]
 ---
 
 # ETF 分析 Skill
+
+两只 ETF 是否分散风险、等权波动或相关性，直接用 `portfolio_risk_xray(symbols=["510300.SH","518880.SH"], start_date="2025-01-01", end_date="2025-12-31")`。替换为实际区间，核对共同收益数和有符号的相关系数。如要做均线回测，先读 strategy-generate 开头的境内 ETF 配置。
 
 ## 定位
 
@@ -525,10 +528,17 @@ A股：沪深300ETF 510300 / 中证500ETF 510500
 ### 7.1 用 Tushare 获取 ETF 数据
 
 ```python
+from src.data_gateway.skill_sources import tushare_client
+
+pro = tushare_client()
+
 import tushare as ts
 import pandas as pd
 
-def get_etf_list(pro: ts.pro_api) -> pd.DataFrame:
+from src.data_gateway.reads import managed_reader
+
+@managed_reader
+def get_etf_list(pro) -> pd.DataFrame:
     """
     获取全市场ETF列表。
 
@@ -542,7 +552,10 @@ def get_etf_list(pro: ts.pro_api) -> pd.DataFrame:
     return df[['ts_code', 'name', 'management', 'found_date', 'issue_date']]
 
 
-def get_etf_nav(pro: ts.pro_api, ts_code: str, start_date: str, end_date: str) -> pd.DataFrame:
+from src.data_gateway.reads import managed_reader
+
+@managed_reader
+def get_etf_nav(pro, ts_code: str, start_date: str, end_date: str) -> pd.DataFrame:
     """
     获取ETF净值数据（IOPV）。
 
@@ -559,7 +572,10 @@ def get_etf_nav(pro: ts.pro_api, ts_code: str, start_date: str, end_date: str) -
     return df.sort_values('end_date').reset_index(drop=True)
 
 
-def get_etf_daily(pro: ts.pro_api, ts_code: str, start_date: str, end_date: str) -> pd.DataFrame:
+from src.data_gateway.reads import managed_reader
+
+@managed_reader
+def get_etf_daily(pro, ts_code: str, start_date: str, end_date: str) -> pd.DataFrame:
     """
     获取ETF场内日行情（市价）。
 
@@ -576,7 +592,10 @@ def get_etf_daily(pro: ts.pro_api, ts_code: str, start_date: str, end_date: str)
     return df.sort_values('trade_date').reset_index(drop=True)
 
 
-def get_index_daily(pro: ts.pro_api, index_code: str, start_date: str, end_date: str) -> pd.DataFrame:
+from src.data_gateway.reads import managed_reader
+
+@managed_reader
+def get_index_daily(pro, index_code: str, start_date: str, end_date: str) -> pd.DataFrame:
     """
     获取基准指数日行情（用于计算跟踪误差）。
 
@@ -621,8 +640,8 @@ def calc_tracking_error(
     aligned.columns = ['etf', 'index']
 
     # 计算日收益率差值
-    etf_ret = aligned['etf'].pct_change().dropna()
-    idx_ret = aligned['index'].pct_change().dropna()
+    etf_ret = aligned['etf'].pct_change(fill_method=None).dropna()
+    idx_ret = aligned['index'].pct_change(fill_method=None).dropna()
     daily_diff = etf_ret - idx_ret
 
     # 跟踪误差 = 差值的标准差
@@ -674,6 +693,10 @@ def compare_etfs_same_index(
 ### 7.3 折溢价率监控
 
 ```python
+from src.data_gateway.skill_sources import tushare_client
+
+pro = tushare_client()
+
 def calc_premium_discount(
     market_price: float,
     iopv: float
@@ -707,6 +730,9 @@ def calc_premium_discount(
     }
 
 
+from src.data_gateway.reads import managed_reader
+
+@managed_reader
 def monitor_qdii_premium(pro, qdii_codes: list[str], date: str) -> pd.DataFrame:
     """
     监控QDII ETF溢价率（溢价过高时发出预警）。
@@ -775,7 +801,7 @@ def etf_fund_flow_analysis(
     nav_df['scale'] = nav_df['unit_nav'] * nav_df['fund_share'] / 1e8
 
     # 净值变动引起的规模变化（被动）
-    nav_df['nav_return'] = nav_df['unit_nav'].pct_change()
+    nav_df['nav_return'] = nav_df['unit_nav'].pct_change(fill_method=None)
     nav_df['passive_change'] = nav_df['scale'].shift(1) * nav_df['nav_return']
 
     # 资金净流入 ≈ 规模变化 - 净值带来的被动变化

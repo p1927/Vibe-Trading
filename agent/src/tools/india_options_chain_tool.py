@@ -50,6 +50,7 @@ class IndiaOptionsChainTool(BaseTool):
     """Fetch an NSE/BSE options chain (calls + puts), source-selectable."""
 
     name = "get_india_options_chain"
+    catalog_summary = "Fetch the Indian (NSE) option chain for an underlying and expiry."
     description = (
         "Fetch the India-listed options chain (calls and puts) for one "
         "underlying, e.g. NIFTY, BANKNIFTY, or an NSE stock like RELIANCE.NS: "

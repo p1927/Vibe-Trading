@@ -31,9 +31,7 @@ from src.preflight import (
     _check_ccxt,
     _check_content_filter_threshold,
     _check_llm_provider,
-    _check_okx,
     _check_tushare,
-    _check_yfinance,
     print_preflight,
 )
 from src.preflight_checks import check_environment, check_prediction_ml, check_prediction_ml_installed
@@ -60,7 +58,7 @@ def run_boot_gate(console: Console) -> List[CheckResult]:
 def _run_probes(console: Console) -> List[CheckResult]:
     try:
         results = run_checks_concurrently(
-            [_check_llm_provider, check_prediction_ml, _check_okx, _check_yfinance, _check_ccxt]
+            [_check_llm_provider, check_prediction_ml, _check_ccxt]
         )
     except Exception:
         logger.exception("background preflight probes crashed")

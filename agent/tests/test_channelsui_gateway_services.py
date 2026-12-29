@@ -13,7 +13,6 @@ from src.channelsui.gateway_services import (
     GatewaySessionManagerAdapter,
     MediaService,
     SimpleHttpRouter,
-    TranscriptService,
     WebSocketTokenIssuer,
     WorkspaceScope,
     WorkspaceService,
@@ -89,40 +88,6 @@ def test_default_scope_uses_workspace_path(tmp_path):
     assert scope.restrict_to_workspace is True
 
 
-def test_scope_for_new_chat_falls_back_to_default(tmp_path):
-    service = WorkspaceService(workspace_path=tmp_path)
-    scope = service.scope_for_new_chat({}, controls_available=True)
-    assert scope.root == str(tmp_path.resolve())
-
-
-def test_scope_for_new_chat_uses_envelope_root(tmp_path):
-    sub = tmp_path / "sub"
-    sub.mkdir()
-    service = WorkspaceService(workspace_path=tmp_path)
-    scope = service.scope_for_new_chat(
-        {"workspace_scope": {"root": str(sub)}}, controls_available=True
-    )
-    assert scope.root == str(sub.resolve())
-
-
-def test_scope_for_set_request_prefers_persisted_scope_over_default(tmp_path):
-    service = WorkspaceService(workspace_path=tmp_path)
-    persisted = WorkspaceScope(root=str(tmp_path / "other"), restrict_to_workspace=False)
-    service.persist_scope("chat-1", persisted)
-    scope = service.scope_for_set_request(
-        {}, chat_id="chat-1", controls_available=True
-    )
-    assert scope == persisted
-
-
-def test_scope_for_message_returns_default_for_unknown_chat(tmp_path):
-    service = WorkspaceService(workspace_path=tmp_path)
-    scope = service.scope_for_message(
-        {}, chat_id="unknown", controls_available=True
-    )
-    assert scope.root == str(tmp_path.resolve())
-
-
 def test_scope_from_envelope_rejects_non_dict_or_blank_root(tmp_path):
     service = WorkspaceService(workspace_path=tmp_path)
     assert service._scope_from_envelope({"workspace_scope": "nope"}) is None
@@ -158,11 +123,6 @@ def test_scope_from_envelope_honors_explicit_restrict_flag(tmp_path):
 # --- SimpleHttpRouter --------------------------------------------------------
 
 
-def test_workspace_controls_available_is_always_true():
-    router = SimpleHttpRouter()
-    assert router.workspace_controls_available(connection=None) is True
-
-
 @pytest.mark.asyncio
 async def test_dispatch_returns_404_json():
     router = SimpleHttpRouter()
@@ -177,11 +137,6 @@ async def test_dispatch_returns_404_json():
 
 
 # --- MediaService -------------------------------------------------------------
-
-
-def test_rewrite_local_markdown_images_is_identity():
-    media = MediaService()
-    assert media.rewrite_local_markdown_images("hello ![x](y.png)") == "hello ![x](y.png)"
 
 
 def test_sign_or_stage_media_path_for_existing_file(tmp_path):
@@ -200,75 +155,6 @@ def test_sign_or_stage_media_path_for_missing_file(tmp_path):
 def test_sign_or_stage_media_path_for_directory(tmp_path):
     media = MediaService()
     assert media.sign_or_stage_media_path(tmp_path) is None
-
-
-# --- TranscriptService --------------------------------------------------------
-
-
-def test_client_turn_metadata_for_string_and_non_string():
-    service = TranscriptService()
-    assert service.client_turn_metadata("turn-1") == {"turn_id": "turn-1"}
-    assert service.client_turn_metadata(None) == {}
-    assert service.client_turn_metadata(123) == {}
-    assert service.client_turn_metadata("") == {}
-
-
-def test_append_user_message_defaults():
-    service = TranscriptService()
-    service.append_user_message("chat-1", "hi")
-    assert service.events == [
-        {
-            "phase": "user",
-            "chat_id": "chat-1",
-            "content": "hi",
-            "metadata": {},
-            "media_paths": [],
-            "cli_apps": [],
-            "mcp_presets": [],
-        }
-    ]
-
-
-def test_append_user_message_explicit_fields():
-    service = TranscriptService()
-    service.append_user_message(
-        "chat-1",
-        "hi",
-        metadata={"a": 1},
-        media_paths=["p"],
-        cli_apps=["c"],
-        mcp_presets=["m"],
-    )
-    event = service.events[0]
-    assert event["metadata"] == {"a": 1}
-    assert event["media_paths"] == ["p"]
-    assert event["cli_apps"] == ["c"]
-    assert event["mcp_presets"] == ["m"]
-
-
-def test_prepare_and_append_defaults_and_overrides():
-    service = TranscriptService()
-    service.prepare_and_append("chat-1", {"k": "v"})
-    service.prepare_and_append(
-        "chat-1",
-        {"k": "v2"},
-        metadata={"m": 1},
-        phase="assistant",
-        include_source=True,
-        transcript_overrides={"o": 1},
-    )
-    first, second = service.events
-    assert first == {
-        "phase": "",
-        "chat_id": "chat-1",
-        "payload": {"k": "v"},
-        "metadata": {},
-        "include_source": False,
-        "transcript_overrides": {},
-    }
-    assert second["phase"] == "assistant"
-    assert second["include_source"] is True
-    assert second["transcript_overrides"] == {"o": 1}
 
 
 # --- GatewaySessionManagerAdapter ---------------------------------------------
@@ -360,13 +246,6 @@ def test_read_session_file_defaults_metadata_to_empty_dict_when_absent():
 # --- build_gateway_services ----------------------------------------------------
 
 
-def test_build_gateway_services_filters_unknown_kwargs():
-    services = build_gateway_services(unknown_field="x", runtime_surface="cli")
-    assert isinstance(services, GatewayServices)
-    assert services.runtime_surface == "cli"
-    assert not hasattr(services, "unknown_field")
-
-
 def test_build_gateway_services_wraps_bare_session_manager():
     class _Service:
         def get_session(self, session_id):
@@ -387,13 +266,17 @@ def test_build_gateway_services_leaves_adapter_shaped_session_manager_untouched(
 
 
 def test_build_gateway_services_derives_workspaces_from_workspace_path(tmp_path):
-    built = build_gateway_services(workspace_path=tmp_path, default_restrict_to_workspace=False)
+    built = build_gateway_services(workspace_path=tmp_path)
     assert isinstance(built.workspaces, WorkspaceService)
     assert built.workspaces.workspace_path == Path(tmp_path)
-    assert built.workspaces.default_restrict_to_workspace is False
 
 
-def test_build_gateway_services_respects_explicit_workspaces_override(tmp_path):
-    explicit = WorkspaceService(workspace_path=tmp_path)
-    built = build_gateway_services(workspace_path=tmp_path, workspaces=explicit)
-    assert built.workspaces is explicit
+def test_resolve_prefers_envelope_then_persisted_then_default(tmp_path):
+    service = WorkspaceService(workspace_path=tmp_path)
+    persisted = WorkspaceScope(root=str(tmp_path / "other"), restrict_to_workspace=False)
+    service.persist_scope("chat-1", persisted)
+    envelope = {"workspace_scope": {"root": str(tmp_path / "sub")}}
+
+    assert service.resolve(envelope, "chat-1").root == str((tmp_path / "sub").resolve())
+    assert service.resolve({}, "chat-1") == persisted
+    assert service.resolve({}, "unknown").root == str(tmp_path.resolve())

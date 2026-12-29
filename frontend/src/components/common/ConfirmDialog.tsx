@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 interface ConfirmDialogProps {
@@ -12,6 +12,9 @@ interface ConfirmDialogProps {
   /** An async handler keeps the confirm button disabled until it settles, so a double click cannot fire the action twice. */
   onConfirm: () => void | Promise<unknown>;
   onCancel: () => void;
+  /** Keeps the confirm button disabled until the dialog's content is complete. */
+  confirmDisabled?: boolean;
+  initialFocus?: "confirm" | "cancel";
   /** Extra summary content rendered between the description and the action buttons. */
   children?: ReactNode;
 }
@@ -30,9 +33,13 @@ export function ConfirmDialog({
   tone = "primary",
   onConfirm,
   onCancel,
+  confirmDisabled = false,
+  initialFocus = "confirm",
   children,
 }: ConfirmDialogProps) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const inFlight = useRef(false);
   // A running action cannot be cancelled: closing here would look like it was, while it still goes out.
@@ -66,7 +73,7 @@ export function ConfirmDialog({
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
-    confirmRef.current?.focus();
+    (initialFocus === "cancel" ? cancelRef : confirmRef).current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -101,31 +108,33 @@ export function ConfirmDialog({
       document.removeEventListener("keydown", onKeyDown);
       if (previouslyFocused?.isConnected) previouslyFocused.focus();
     };
-  }, [open]);
+  }, [open, initialFocus]);
 
   if (!open) return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4"
       onClick={cancel}
     >
       <div
         ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
-        aria-labelledby="confirm-dialog-title"
+        aria-labelledby={id}
+        aria-describedby={description ? `${id}-description` : undefined}
         className="w-full max-w-sm rounded-2xl border bg-background p-4 shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="confirm-dialog-title" className="text-sm font-semibold text-foreground">
+        <h2 id={id} className="text-sm font-semibold text-foreground">
           {title}
         </h2>
-        {description && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>}
+        {description && <p id={`${id}-description`} className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>}
         {children && <div className="mt-3">{children}</div>}
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             type="button"
+            ref={cancelRef}
             onClick={cancel}
             disabled={busy}
             className="rounded-lg border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
@@ -136,10 +145,10 @@ export function ConfirmDialog({
             ref={confirmRef}
             type="button"
             onClick={confirm}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             aria-busy={busy || undefined}
             className={[
-              "rounded-lg px-3 py-1.5 text-xs font-medium transition-opacity hover:opacity-90 disabled:opacity-50",
+              "rounded-lg px-3 py-1.5 text-xs font-medium transition-opacity hover:opacity-90 disabled:opacity-40",
               tone === "destructive"
                 ? "bg-destructive text-destructive-foreground"
                 : "bg-primary text-primary-foreground",

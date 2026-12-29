@@ -28,13 +28,18 @@ error envelope; the tool never raises out of :meth:`StockNewsTool.execute`.
 
 from __future__ import annotations
 
+
 import json
 import logging
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any
 
 from backtest.loaders import eastmoney_client, yahoo_client
 
+from src.tools._result_paging import clamp_limit
+from src.tools.tool_errors import tool_error
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
 from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
 
@@ -54,7 +59,7 @@ _EM_NEWS_URL = "https://search-api-web.eastmoney.com/search/jsonp"
 # A-share / China-market suffixes that route to the Eastmoney news surface.
 _EM_SUFFIXES = ("SH", "SZ", "BJ")
 # Suffixes that route to Yahoo's search-news surface.
-_YAHOO_SUFFIXES = ("US", "HK")
+_YAHOO_SUFFIXES = ("US", "HK", "SA")
 
 # Default broad-market query used when ``scope='global'`` carries no code.
 _GLOBAL_QUERY = "财经"
@@ -62,27 +67,9 @@ _GLOBAL_QUERY = "财经"
 # Bounds so a noisy upstream can never return an unbounded payload.
 _DEFAULT_LIMIT = 20
 _MAX_LIMIT = 50
+_clamp_limit = partial(clamp_limit, default=_DEFAULT_LIMIT, maximum=_MAX_LIMIT)
 # Per-article body trim so the envelope stays compact for the LLM.
 _SNIPPET_CHARS = 280
-
-
-def _clamp_limit(raw: Any) -> int:
-    """Coerce a caller-supplied ``limit`` into the supported ``1.._MAX_LIMIT`` range.
-
-    Args:
-        raw: The raw ``limit`` value from the tool arguments (any type).
-
-    Returns:
-        An integer in ``[1, _MAX_LIMIT]``, falling back to ``_DEFAULT_LIMIT``
-        when ``raw`` is missing or non-numeric.
-    """
-    try:
-        value = int(raw)
-    except (TypeError, ValueError, OverflowError):
-        return _DEFAULT_LIMIT
-    if value < 1:
-        return 1
-    return min(value, _MAX_LIMIT)
 
 
 def _suffix_of(code: str) -> str:
@@ -160,12 +147,13 @@ def _em_article(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _fetch_eastmoney_news(query: str, limit: int) -> list[dict[str, Any]]:
+def _fetch_eastmoney_news(query: str, limit: int, *, newest_first: bool = False) -> list[dict[str, Any]]:
     """Fetch China-market news headlines for a query from Eastmoney.
 
     Args:
         query: Free-text search term (bare code or keyword).
         limit: Maximum number of articles to return.
+        newest_first: Order by publication time before the provider limits results.
 
     Returns:
         A capped list of compact article records; empty when none.
@@ -173,7 +161,8 @@ def _fetch_eastmoney_news(query: str, limit: int) -> list[dict[str, Any]]:
     Raises:
         requests.RequestException: Network failure, propagated to the caller.
         requests.HTTPError: Non-2xx response status.
-        ValueError: Body is not valid JSON.
+        ValueError: Body is not valid JSON, or Eastmoney answered with its
+            degraded user index instead of the CMS article index.
     """
     param = json.dumps(
         {
@@ -185,7 +174,7 @@ def _fetch_eastmoney_news(query: str, limit: int) -> list[dict[str, Any]]:
             "param": {
                 "cmsArticleWebOld": {
                     "searchScope": "default",
-                    "sort": "default",
+                    "sort": "time" if newest_first else "default",
                     "pageIndex": 1,
                     "pageSize": limit,
                 }
@@ -193,9 +182,10 @@ def _fetch_eastmoney_news(query: str, limit: int) -> list[dict[str, Any]]:
         },
         ensure_ascii=False,
     )
+    params = {"cb": "", "param": param, "_": "0"}
     payload = eastmoney_client.get_json(
         _EM_NEWS_URL,
-        params={"cb": "", "param": param, "_": "0"},
+        params=params,
     )
     decoded = _decode_jsonp(payload)
     if not isinstance(decoded, dict):
@@ -205,6 +195,23 @@ def _fetch_eastmoney_news(query: str, limit: int) -> list[dict[str, Any]]:
         return []
     articles = result.get("cmsArticleWebOld")
     if not isinstance(articles, list):
+        # Eastmoney swaps the CMS article index for its Guba user index
+        # ("passportWeb") when it distrusts the caller, so a degraded answer is
+        # shaped like a valid but empty one. Reading it as ``[]`` would turn a
+        # blocked upstream into a silent "no news for this stock" (#2081).
+        if result:
+            # Retry once with a browser TLS fingerprint, through the SAME
+            # provider throttle. A genuine empty CMS list never reaches here.
+            retry = eastmoney_client.get_json(_EM_NEWS_URL, params=params, browser=True)
+            retry = _decode_jsonp(retry)
+            result = retry.get("result", {}) if isinstance(retry, dict) else {}
+            if isinstance(result, dict) and isinstance(result.get("cmsArticleWebOld"), list):
+                return [_em_article(a) for a in result["cmsArticleWebOld"] if isinstance(a, dict)][:limit]
+            raise ValueError(
+                "eastmoney returned no cmsArticleWebOld section "
+                f"(result keys: {sorted(result) if isinstance(result, dict) else []}):"
+                " the search index remained degraded after the browser TLS retry"
+            )
         return []
     return [_em_article(a) for a in articles if isinstance(a, dict)][:limit]
 
@@ -261,11 +268,16 @@ class StockNewsTool(BaseTool):
     description = (
         "Fetch recent financial news headlines, read-only and no auth. Markets: "
         "China A-share (SH/SZ/BJ) returns Eastmoney news ARTICLES "
-        "(title/url/source/published/snippet) under 'articles'. US (.US) and Hong "
-        "Kong (.HK) return Yahoo Finance news articles with the same fields. Use "
+        "(title/url/source/published/snippet) under 'articles'. US (.US), Hong "
+        "Kong (.HK) and Brazil (B3 .SA) return Yahoo Finance news articles with "
+        "the same fields. Use "
         "scope 'stock' with a 'code', or scope 'global' (no code) for broad "
         "China-market finance articles. "
         'Example: {"code": "600519.SH", "scope": "stock", "limit": 10}.'
+    )
+    catalog_summary = (
+        "Fetch recent news headlines for one stock (A-share, US, HK, Brazil) or broad "
+        "China-market finance news."
     )
     parameters = {
         "type": "object",
@@ -299,6 +311,7 @@ class StockNewsTool(BaseTool):
         "required": [],
     }
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Fetch news headlines for one stock or the broad market.
 
@@ -335,7 +348,7 @@ class StockNewsTool(BaseTool):
         try:
             from src.tools.news_hub_adapter import _ingest_and_read_from_hub
 
-            fetched = _fetch_eastmoney_news(_GLOBAL_QUERY, limit)
+            fetched = _fetch_eastmoney_news(_GLOBAL_QUERY, limit, newest_first=True)
             articles = _ingest_and_read_from_hub(
                 fetched,
                 ticker=_CN_GLOBAL_TICKER,
@@ -374,6 +387,14 @@ class StockNewsTool(BaseTool):
         if suffix in _EM_SUFFIXES:
             return self._stock_via_eastmoney(code, query, limit)
         if suffix in _YAHOO_SUFFIXES:
+            # A bare B3 code (PETR4) is ambiguous on Yahoo search; its own
+            # spelling (PETR4.SA) is the listing.
+            if suffix == "SA":
+                query = code.upper()
+            # A dotted US share class (BRK.B.US) is hyphenated on Yahoo
+            # (BRK-B); the bare-query split would collapse it to BRK.
+            elif suffix == "US":
+                query = yahoo_client.map_symbol(code)
             return self._stock_via_yahoo(code, query, limit)
         return self._error(
             f"unsupported market for code {code!r}; expected suffix in "
@@ -400,9 +421,9 @@ class StockNewsTool(BaseTool):
 
     def _stock_via_yahoo(self, code: str, query: str, limit: int) -> str:
         """Fetch US/HK news articles from Yahoo for one code."""
-        is_hk = _suffix_of(code) == "HK"
-        market_label = "hk" if is_hk else "us"
-        hub_market = "HK" if is_hk else "US"
+        suffix = _suffix_of(code)
+        market_label = {"HK": "hk", "SA": "br"}.get(suffix, "us")
+        hub_market = {"HK": "HK", "SA": "BR"}.get(suffix, "US")
         try:
             from src.tools.news_hub_adapter import _ingest_and_read_from_hub
 
@@ -436,14 +457,4 @@ class StockNewsTool(BaseTool):
             ensure_ascii=False,
         )
 
-    @staticmethod
-    def _error(message: str) -> str:
-        """Render a failure envelope as a JSON string.
-
-        Args:
-            message: Human-readable error text.
-
-        Returns:
-            ``{"ok": false, "error": message}`` as a JSON string.
-        """
-        return json.dumps({"ok": False, "error": message}, ensure_ascii=False)
+    _error = staticmethod(tool_error)

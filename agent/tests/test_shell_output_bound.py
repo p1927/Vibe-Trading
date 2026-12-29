@@ -8,7 +8,9 @@ import subprocess
 import sys
 import tracemalloc
 
+from src.config.accessor import get_env_config
 from src.tools import background_tools, bash_tool
+from src.product.tool_policy import ToolPolicy
 
 # 64 MiB on each stream: far above the cap, quick to produce.
 _FLOOD = "import sys\nfor _ in range(1024):\n sys.stdout.write('o'*65536); sys.stderr.write('e'*65536)"
@@ -25,7 +27,7 @@ def _peak_bytes(call):
 
 
 def test_bash_tool_output_is_capped_as_it_arrives() -> None:
-    raw, peak = _peak_bytes(lambda: bash_tool.BashTool().execute(command=_COMMAND))
+    raw, peak = _peak_bytes(lambda: bash_tool.BashTool(sandbox=ToolPolicy.from_config(get_env_config()).sandbox).execute(command=_COMMAND))
     result = json.loads(raw)
     assert result["status"] == "ok"
     assert result["stdout"] == "o" * 50_000 and result["stderr"] == "e" * 50_000

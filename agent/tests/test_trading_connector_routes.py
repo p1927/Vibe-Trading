@@ -23,7 +23,7 @@ import src.trading.service as trading_service
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     tmp = Path(tempfile.mkdtemp(prefix="trading_connector_routes_test_"))
     monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp))
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 

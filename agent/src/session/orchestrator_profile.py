@@ -39,7 +39,7 @@ def is_orchestrator_session(session_config: dict[str, Any] | None) -> bool:
 
 def filter_registry_for_orchestrator(registry: ToolRegistry) -> ToolRegistry:
     """Keep only tools needed to propose autonomous agents (no execution/mandate paths)."""
-    filtered = ToolRegistry()
+    filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
         if name in _ORCHESTRATOR_LOCAL_TOOLS:
             filtered.register(tool)

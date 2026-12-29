@@ -29,7 +29,6 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.delenv("QVERIS_API_KEY", raising=False)
     monkeypatch.delenv("QVERIS_BASE_URL", raising=False)
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 
@@ -166,7 +165,6 @@ def test_status_does_not_block_health_while_qveris_is_slow(
     monkeypatch.delenv("QVERIS_API_KEY", raising=False)
     monkeypatch.delenv("QVERIS_BASE_URL", raising=False)
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
 
     qt.save_qveris_config(qt.QVerisConfig(enabled=True, api_key="sk-live", mode="paid"))
 
@@ -194,7 +192,7 @@ def test_status_does_not_block_health_while_qveris_is_slow(
         time.sleep(0.3)  # let the slow status request actually start first
 
         started = time.monotonic()
-        health_resp = client.get("/health")
+        health_resp = client.get("/live")
         health_elapsed = time.monotonic() - started
 
         thread.join(timeout=5)

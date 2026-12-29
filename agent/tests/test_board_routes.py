@@ -38,7 +38,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # the three proposal tests fail with a misleading "out-of-date schema" error. Note
     # `mlflow db upgrade` is not the fix — that revision does not exist in this mlflow.
     monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp / 'mlflow.db'}")
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 

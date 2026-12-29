@@ -12,12 +12,14 @@ failed-jobs check (``.claude/check_dev_ports.py``) reads exactly ``failure_kind`
 this, four such paths existed. See ``.claude/backlog/items/2026-09-11-job-errors-recorded-as-success.md``.
 
 **Why recovery records ``"dispatch"`` rather than a new kind.** ``ScheduledResearchJob.from_dict``
-rejects any ``failure_kind`` outside its known set, and the store quarantines the whole file when a
-single record fails to load. A new kind written here would make the store unloadable for any older
+rejects any ``failure_kind`` outside its known set. A new kind written here would make the store unloadable for any older
 pin a ``trade release update`` rollback lands on. The distinction lives in ``last_error`` instead.
 """
 
 from __future__ import annotations
+
+import json
+import os
 
 from typing import Any
 
@@ -42,6 +44,101 @@ class JobRunHadErrorsError(RuntimeError):
     ``index_jobs``' factor-snapshot branch already used. It stops only this job, never the
     scheduler.
     """
+
+
+#: Largest ``last_result_summary`` persisted per run (bytes of JSON). It is served whole in every
+#: ``/scheduled-runs`` list call, so one handler's 995 KB step result made the list unreadable.
+RESULT_SUMMARY_MAX_BYTES = int(os.environ.get("SCHEDULED_RESEARCH_RESULT_SUMMARY_MAX_BYTES", "49152"))
+
+
+def cap_result_summary(summary: dict[str, Any], max_bytes: int | None = None) -> dict[str, Any]:
+    """*summary* unchanged when small; otherwise a bounded stand-in that keeps the scalar fields
+    and names each dropped field with its size."""
+    limit = RESULT_SUMMARY_MAX_BYTES if max_bytes is None else max_bytes
+    size = _json_size(summary)
+    if size <= limit:
+        return summary
+    capped = {**_shrink(summary, limit), "truncated": True, "original_bytes": size}
+    if _json_size(capped) <= limit:
+        return capped
+    # So many parts failed that their causes alone pass the cap: keep the flags and one line of them.
+    flags = {k: v for k, v in summary.items() if isinstance(v, (bool, int, float))}
+    if isinstance(summary.get("status"), str):
+        flags["status"] = summary["status"][:100]
+    return {**flags, "error": run_error_detail(capped), "truncated": True, "original_bytes": size}
+
+
+def _json_size(value: Any) -> int:
+    try:
+        return len(json.dumps(value, default=str))
+    except (TypeError, ValueError):
+        return 10**9  # unserialisable: treated as oversized, replaced by a marker
+
+
+#: What says why a part failed or declined: never cut away with the bulk around it.
+_WHY_KEYS = ("error", "errors", "reason", "refused")
+
+
+def _bounded(value: Any, depth: int = 0) -> Any:
+    """A short copy: first items of a list or dict, long strings clipped."""
+    if isinstance(value, str):
+        return value if len(value) <= 500 else value[:500] + "…[truncated]"
+    if not isinstance(value, (dict, list, tuple)):
+        return value
+    if depth >= 2:
+        return "…[truncated]"
+    if isinstance(value, dict):
+        return {k: _bounded(v, depth + 1) for k, v in list(value.items())[:8]}
+    return [_bounded(v, depth + 1) for v in value[:3]]
+
+
+def _diagnostics(node: dict[str, Any], depth: int = 0) -> dict[str, Any]:
+    """The parts of a dropped dict that explain it: its why-keys and status flags, and the same for
+    nested parts that carry a why-key (to the depth ``run_error_detail`` reads)."""
+    out: dict[str, Any] = {k: _bounded(node[k]) for k in _WHY_KEYS if node.get(k)}
+    if depth < 4:
+        nested = ((k, _diagnostics(v, depth + 1)) for k, v in node.items() if isinstance(v, dict))
+        out.update(list((k, found) for k, found in nested if found)[:20])
+    if out:
+        out.update({k: _bounded(node[k]) for k in ("status", "had_errors", "ok", "synced", "skipped") if k in node})
+    return out
+
+
+def _shrink(node: dict[str, Any], limit: int) -> dict[str, Any]:
+    """Largest fields first: a nested dict keeps its small siblings (per-step statuses, counts) and
+    loses only what does not fit; anything else too big becomes `{"truncated": True, "bytes": n}`, which
+    still carries a dict's diagnostics and a list's count and first items."""
+    out = dict(node)
+    for key in sorted(out, key=lambda k: -_json_size(out[k])):
+        if _json_size(out) <= limit:
+            break
+        child = out[key]
+        if key in _WHY_KEYS:
+            out[key] = _bounded(child)
+            continue
+        if isinstance(child, str):  # an error text stays readable, just bounded
+            out[key] = child[:500] + "…[truncated]"
+            continue
+        if isinstance(child, dict) and len(child) > 1:
+            out[key] = _shrink(child, max(limit // 2, 256))
+        if _json_size(out) > limit or _json_size(out[key]) > limit:
+            marker: dict[str, Any] = {"truncated": True, "bytes": _json_size(child)}
+            if isinstance(child, dict):
+                marker.update(_diagnostics(child))
+            elif isinstance(child, (list, tuple)):
+                sample = _bounded(child)
+                marker["count"] = len(child)
+                if _json_size(sample) <= limit // 8:
+                    marker["first"] = sample
+            out[key] = marker
+    return out
+
+
+def store_result_summary(job: ScheduledResearchJob) -> None:
+    """The one place a handler's ``_last_result_summary`` scratch key becomes ``last_result_summary``."""
+    raw = job.config.pop(LAST_RESULT_CONFIG_KEY, None)
+    if isinstance(raw, dict):
+        job.last_result_summary = cap_result_summary(raw)
 
 
 def record_interrupted_run(job: ScheduledResearchJob, reason: str, *, restart_artifact: bool = False) -> None:

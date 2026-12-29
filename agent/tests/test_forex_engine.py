@@ -57,6 +57,11 @@ class TestNormalize:
             ("EURUSD.FX", "EUR/USD"),
             ("gbpjpy", "GBP/JPY"),
             ("usd/jpy", "USD/JPY"),
+            ("EURUSD=X", "EUR/USD"),
+            ("usdjpy=x", "USD/JPY"),
+            ("XAUUSD=X", "XAU/USD"),
+            ("JPY=X", "USD/JPY"),
+            ("  eurusd.fx  ", "EUR/USD"),
         ],
     )
     def test_normalize(self, raw: str, expected: str) -> None:
@@ -171,6 +176,12 @@ class TestSlippage:
         expected = 150.00 + 0.5 * pip  # half of 1.0 pip spread
         assert slipped == pytest.approx(expected)
 
+    def test_yahoo_notation_uses_pair_spread(self) -> None:
+        """USDJPY=X is USD/JPY: it gets the 1.0 pip spread, not the 2.0 default."""
+        engine = _make_engine(slippage_pips=0.0)
+        slipped = engine.apply_slippage_for_symbol("USDJPY=X", 150.00, 1)
+        assert slipped == pytest.approx(150.00 + 0.5 * 0.01)
+
 
 # ---------------------------------------------------------------------------
 # Swap (overnight rollover)
@@ -191,6 +202,20 @@ class TestSwap:
         swap = _SWAP_LONG.get("EUR/USD", 0)
         expected = initial_capital + 1.0 * swap  # 1 standard lot
         assert engine.capital == pytest.approx(expected, abs=0.1)
+
+    def test_swap_uses_pair_rate_for_yahoo_notation(self) -> None:
+        """EURUSD=X is charged the EUR/USD swap rate, not the -1.0 fallback."""
+        engine = _make_engine()
+        engine.positions["EURUSD=X"] = Position(
+            symbol="EURUSD=X",
+            direction=1,
+            entry_price=1.1050,
+            entry_time=pd.Timestamp("2025-06-10"),
+            size=100000,
+        )
+        initial_capital = engine.capital
+        engine.on_bar("EURUSD=X", _make_bar(), pd.Timestamp("2025-06-10 17:00"))
+        assert engine.capital == pytest.approx(initial_capital + _SWAP_LONG["EUR/USD"])
 
     def test_swap_not_applied_twice_same_day(self) -> None:
         engine = _make_engine()
@@ -332,3 +357,86 @@ class TestMetals:
         engine = _make_engine()
         engine._active_symbol = "EURUSD"
         assert engine.round_size(5500.0, 1.10) == 5000.0
+
+
+# ---------------------------------------------------------------------------
+# Margin stop-out (#2516)
+# ---------------------------------------------------------------------------
+
+
+def _run_stop_out(closes, weight=1.0, **config):
+    import contextlib
+    import io
+    import tempfile
+    from pathlib import Path
+
+    import numpy as np
+
+    dates = pd.bdate_range("2025-01-06", periods=len(closes))
+    close = np.asarray(closes, dtype=float)
+    bars = pd.DataFrame(
+        {"open": close, "high": close + 0.001, "low": close - 0.001, "close": close, "volume": 1e6},
+        index=dates,
+    )
+
+    class Loader:
+        def fetch(self, *a, **k):
+            return {"EURUSD=X": bars.copy()}
+
+    class Signal:
+        def generate(self, dm):
+            return {"EURUSD=X": pd.Series(weight, index=dates)}
+
+    cfg = {
+        "codes": ["EURUSD=X"], "start_date": str(dates[0].date()), "end_date": str(dates[-1].date()),
+        "source": "yfinance", "initial_cash": 100_000.0, "swap_enabled": False, **config,
+    }
+    engine = ForexEngine(cfg)
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+        metrics = engine.run_backtest(cfg, Loader(), Signal(), Path(d))
+    return engine, metrics
+
+
+_SLIDE = [1.1000, 1.0950, 1.0900, 1.0850, 1.0800, 1.0750, 1.0800, 1.0850, 1.0900, 1.0950]
+
+
+class TestStopOut:
+    def test_leveraged_loss_is_stopped_out_before_equity_goes_negative(self) -> None:
+        engine, metrics = _run_stop_out(_SLIDE)
+        equity = [round(s.equity) for s in engine.equity_snapshots]
+        assert equity == [100000, 99270, 43753, 43430, 18916, 18775, 27570, 36365, 45160, 53814]
+        assert min(equity) > 0
+        assert metrics["total_return"] == pytest.approx(-0.4619, abs=1e-4)
+        assert metrics["stop_outs"][0]["timestamp"].startswith("2025-01-08")
+        assert engine.trades[0].exit_reason == "stop_out"
+
+    def test_stop_out_fills_at_the_adverse_extreme(self) -> None:
+        engine, _ = _run_stop_out(_SLIDE)
+        trade = engine.trades[0]
+        expected = engine.apply_slippage_for_symbol("EURUSD=X", 1.0900 - 0.001, -1)
+        assert trade.exit_price == pytest.approx(expected)
+
+    def test_book_within_margin_is_not_stopped_out(self) -> None:
+        # 10x effective exposure: a 5% slide costs half the account, and the
+        # margin level (about 4.9) stays far above 0.5.
+        closes = [1.10 * (1 - 0.05 * i / 9) for i in range(10)]
+        engine, metrics = _run_stop_out(closes, weight=0.1)
+        assert metrics["max_drawdown"] < -0.4
+        assert "stop_outs" not in metrics
+        assert all(t.exit_reason != "stop_out" for t in engine.trades)
+
+    def test_short_is_marked_at_the_bar_high(self) -> None:
+        rising = [1.1000, 1.1050, 1.1100, 1.1150, 1.1200, 1.1250]
+        engine, metrics = _run_stop_out(rising, weight=-1.0)
+        assert metrics["stop_outs"]
+        trade = engine.trades[0]
+        assert trade.exit_reason == "stop_out"
+        bar_high = rising[2] + 0.001
+        assert trade.exit_price == pytest.approx(
+            engine.apply_slippage_for_symbol("EURUSD=X", bar_high, 1)
+        )
+
+    @pytest.mark.parametrize("level", [-0.1, float("nan"), float("inf"), True, "0.5"])
+    def test_invalid_stop_out_level_is_rejected(self, level) -> None:
+        with pytest.raises(ValueError, match="stop_out_level"):
+            ForexEngine({"codes": ["EURUSD=X"], "initial_cash": 100_000.0, "stop_out_level": level})

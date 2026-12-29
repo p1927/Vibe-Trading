@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.trading.connectors.openalgo import sdk as oa
+from src.trading.connectors.openalgo import trade_sdk as oa
 
 
 @pytest.fixture(autouse=True)

@@ -1,4 +1,6 @@
+import { formatUsd } from "@/lib/formatters";
 import i18n from '@/i18n';
+import { RunnerBudgetControls } from "./RunnerBudgetControls";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -54,11 +56,6 @@ interface Props {
   halted?: boolean;
   /** Forces the parent to re-poll immediately (e.g. after a runner start/stop). */
   onRefresh: () => void;
-}
-
-function formatUsd(value: number | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return `$${value.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 }
 
 function formatRelative(value: string | number | null | undefined): string {
@@ -426,7 +423,7 @@ function BrokerRow({
             <button
               type="button"
               onClick={toggleRunner}
-              disabled={busy || halted || !mandate}
+              disabled={busy || (!runnerAlive && (halted || !mandate || countdown.expired || !!broker.decision_budget?.error))}
               className={[
                 "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-40",
                 runnerAlive
@@ -441,6 +438,7 @@ function BrokerRow({
           </div>
         </>
       ) : null}
+      {isOAuthLiveBroker(auth) && <RunnerBudgetControls broker={brokerKey} budget={broker.decision_budget} running={runnerAlive} onRefresh={onRefresh} />}
     </div>
   );
 }
@@ -470,17 +468,6 @@ export const RunnerStatus = memo(function RunnerStatus({
   const [open, setOpen] = useState(false);
   const [, setVisibilityRefresh] = useState(0);
 
-  // A restored tab re-reads status at once and re-renders the relative timestamps.
-  useEffect(() => {
-    const refreshOnTabRestore = () => {
-      if (document.visibilityState !== "visible") return;
-      setVisibilityRefresh(Date.now());
-      onRefresh();
-    };
-    document.addEventListener("visibilitychange", refreshOnTabRestore);
-    return () => document.removeEventListener("visibilitychange", refreshOnTabRestore);
-  }, [onRefresh]);
-
   const selectedProfile = connectors?.profiles.find((p) => p.selected) ?? null;
   const sdkReady = connectorCheck?.status === "ok";
   const brokers = status?.brokers ?? [];
@@ -499,6 +486,16 @@ export const RunnerStatus = memo(function RunnerStatus({
     (b) => b.auth.oauth_token_present || b.auth.connection_state === "connected",
   ).length;
   const anyRunning = visibleBrokers.some((b) => b.runner?.alive);
+
+  useEffect(() => {
+    const refreshOnTabRestore = () => {
+      if (document.visibilityState !== "visible") return;
+      setVisibilityRefresh(Date.now());
+      onRefresh();
+    };
+    document.addEventListener("visibilitychange", refreshOnTabRestore);
+    return () => document.removeEventListener("visibilitychange", refreshOnTabRestore);
+  }, [onRefresh]);
 
   if (!selectedProfile && visibleBrokers.length === 0) return null;
 

@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from src.providers.capabilities import get_provider_capabilities
+from langchain_core.messages import AIMessage
+
+from src.providers.registry import get_provider_capabilities
+from src.config.accessor import get_env_config
+from src.product.tool_policy import ToolPolicy
 from src.providers.chat import ChatLLM
 from src.providers.llm import build_llm
 from src.providers.minimax_content import ThinkBlockStreamFilter, split_minimax_think_blocks
+
+
+def _policy() -> ToolPolicy:
+    return ToolPolicy.from_config(get_env_config())
 
 
 def test_split_minimax_think_blocks() -> None:
@@ -41,7 +50,6 @@ def test_minimax_capabilities_capture_reasoning() -> None:
 def test_minimax_build_llm_requests_reasoning_split() -> None:
     import src.providers.llm as llm_mod
 
-    llm_mod._dotenv_loaded = True
     captured: dict = {}
 
     class _FakeChatOpenAI:
@@ -55,8 +63,8 @@ def test_minimax_build_llm_requests_reasoning_split() -> None:
         "LANGCHAIN_MODEL_NAME": "MiniMax-M3",
     }
     with patch.dict(os.environ, env, clear=True):
-        with patch.object(llm_mod, "ChatOpenAIWithReasoning", _FakeChatOpenAI):
-            build_llm()
+        with patch.object(llm_mod.openai_adapter, "ChatOpenAIWithReasoning", _FakeChatOpenAI):
+            build_llm(policy=_policy())
 
     assert captured["extra_body"] == {
         "reasoning_split": True,
@@ -94,15 +102,20 @@ class _FakeStreamingLLM:
         yield from self.chunks
 
 
-def test_parse_response_strips_embedded_think_blocks() -> None:
-    chunk = _FakeChunk(
-        content=(
-            "<think>internal reasoning</think>"
-            "Visible answer"
-        )
-    )
-    with patch.dict(os.environ, {"LANGCHAIN_PROVIDER": "minimax"}, clear=False):
-        response = ChatLLM._parse_response(chunk)
+def _client(fake) -> ChatLLM:
+    client = ChatLLM.__new__(ChatLLM)
+    client.model_name = "MiniMax-M3"
+    client._llm = fake
+    client.policy = _policy()
+    client.config = SimpleNamespace(api_key="", auth_token="", options=None)
+    client.runtime_snapshot = SimpleNamespace(provider="minimax")
+    client._prepare_call = lambda messages, tools: (fake, messages, {})
+    return client
+
+
+def test_chat_strips_embedded_think_blocks() -> None:
+    message = AIMessage(content="<think>internal reasoning</think>Visible answer")
+    response = _client(SimpleNamespace(invoke=lambda *a, **k: message)).chat([{"role": "user", "content": "hi"}])
     assert response.content == "Visible answer"
     assert response.reasoning_content == "internal reasoning"
 
@@ -112,18 +125,15 @@ def test_stream_chat_routes_embedded_think_blocks_to_reasoning_callback() -> Non
         _FakeChunk(content="<think>thinking</think>"),
         _FakeChunk(content="Final answer"),
     ])
-    client = ChatLLM.__new__(ChatLLM)
-    client.model_name = "MiniMax-M3"
-    client._llm = fake
+    client = _client(fake)
     text_chunks: list[str] = []
     reasoning_chunks: list[str] = []
 
-    with patch.dict(os.environ, {"LANGCHAIN_PROVIDER": "minimax"}, clear=False):
-        response = client.stream_chat(
-            [{"role": "user", "content": "hi"}],
-            on_text_chunk=text_chunks.append,
-            on_reasoning_chunk=reasoning_chunks.append,
-        )
+    response = client.stream_chat(
+        [{"role": "user", "content": "hi"}],
+        on_text_chunk=text_chunks.append,
+        on_reasoning_chunk=reasoning_chunks.append,
+    )
 
     assert text_chunks == ["Final answer"]
     assert reasoning_chunks == ["thinking"]

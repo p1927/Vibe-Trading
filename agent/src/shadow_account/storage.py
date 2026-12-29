@@ -8,15 +8,11 @@ Layout:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from src.core.atomic_write import write_json_atomic
 from src.config.paths import get_runtime_root
 from src.shadow_account.models import ShadowProfile, ShadowRule
 
@@ -25,7 +21,7 @@ _SHADOW_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def _checked_id(shadow_id: str) -> str:
-    """Reject an id that could leave its directory (the id is a path component and tool-supplied)."""
+    """Reject an id that could leave its directory (the id is a path component)."""
     if not isinstance(shadow_id, str) or not _SHADOW_ID_RE.fullmatch(shadow_id):
         raise ValueError(f"invalid shadow_id: {shadow_id!r}")
     return shadow_id
@@ -54,33 +50,6 @@ def reports_dir() -> Path:
     d = _root() / "shadow_reports"
     d.mkdir(parents=True, exist_ok=True)
     return d
-
-
-def new_shadow_id() -> str:
-    """Mint a fresh shadow_id."""
-    return f"shadow_{uuid.uuid4().hex[:8]}"
-
-
-def hash_journal(journal_path: Path | str) -> str:
-    """SHA1 over the raw journal bytes for idempotent extraction."""
-    p = Path(journal_path)
-    h = hashlib.sha1()
-    with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def now_iso() -> str:
-    """UTC ISO8601 timestamp (seconds precision)."""
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def save_profile(profile: ShadowProfile) -> Path:
-    """Persist a ShadowProfile to disk as JSON."""
-    path = profiles_dir() / f"{_checked_id(profile.shadow_id)}.json"
-    write_json_atomic(path, profile.to_dict(), default=str)
-    return path
 
 
 def load_profile(shadow_id: str) -> ShadowProfile:
@@ -120,19 +89,3 @@ def load_profile(shadow_id: str) -> ShadowProfile:
         preferred_markets=tuple(data["preferred_markets"]),
         typical_holding_days=tuple(data["typical_holding_days"]),
     )
-
-
-def find_by_journal_hash(journal_hash: str) -> ShadowProfile | None:
-    """Return the most recent profile sharing this journal_hash, else None."""
-    latest: ShadowProfile | None = None
-    for path in profiles_dir().glob("*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if data.get("journal_hash") != journal_hash:
-            continue
-        candidate = load_profile(data["shadow_id"])
-        if latest is None or candidate.created_at > latest.created_at:
-            latest = candidate
-    return latest

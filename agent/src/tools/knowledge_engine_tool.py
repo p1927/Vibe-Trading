@@ -105,6 +105,7 @@ class KnowledgeEngineTool(BaseTool):
     """Query the financial knowledge engine: strategies, factor theory, track record."""
 
     name = "knowledge_engine"
+    catalog_summary = "Query the knowledge engine: strategies, factors, track record and the finance wiki."
     description = (
         "Query the platform's knowledge engine. action=query_strategies ranks strategy/"
         "options-structure catalog entries by market_view/risk_profile/horizon/tags match; "

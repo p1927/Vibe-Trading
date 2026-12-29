@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-import os
+from src.goal.store import get_goal_store as _get_goal_store
+from src.tools.path_utils import FileRoots
+
+from src.config.accessor import get_env_config
+
 from typing import Any
 
 from rich import box
-from rich.console import Console
 from rich.console import Group
 from rich.panel import Panel
 from rich.table import Table
@@ -15,22 +18,8 @@ from rich.text import Text
 from cli.theme import get_console
 from src.goal.context import default_goal_criteria
 
-_goal_store = None
 
 
-def _resolve_console() -> Console:
-    """Return the shared CLI console."""
-    return get_console()
-
-
-def _get_goal_store():
-    """Return the shared goal store, lazily initialized."""
-    global _goal_store
-    if _goal_store is None:
-        from src.goal import GoalStore
-
-        _goal_store = GoalStore()
-    return _goal_store
 
 
 def _default_criteria() -> list[str]:
@@ -50,7 +39,7 @@ def _criterion_is_covered(criterion: dict, evidence: list[dict]) -> bool:
 def _create_cli_session(ctx: Any, title: str) -> str | None:
     """Create a normal CLI session when /goal is used before the first turn."""
     try:
-        from cli._legacy import SESSIONS_DIR
+        from cli.commands.common import SESSIONS_DIR
         from src.session.models import Session, SessionStatus
         from src.session.search import get_shared_index
         from src.session.store import SessionStore
@@ -88,7 +77,7 @@ def _session_id(ctx: Any, *, title: str = "Goal research", create: bool) -> str 
 
 def _render_snapshot(snapshot: dict, *, title: str = "/goal") -> None:
     """Render a compact goal card."""
-    console = _resolve_console()
+    console = get_console()
     goal = snapshot["goal"]
     criteria = snapshot.get("criteria") or []
     evidence = snapshot.get("evidence") or []
@@ -152,29 +141,46 @@ def _render_snapshot(snapshot: dict, *, title: str = "/goal") -> None:
 
 
 def cmd_status(ctx: Any = None, *args: str) -> int:  # noqa: ARG001
-    """Show the current goal snapshot."""
+    """Show the current goal snapshot.
+
+    Args:
+        ctx: Interactive context supplying the current session.
+        *args: Unused slash-command arguments.
+
+    Returns:
+        Zero after printing the goal snapshot or a notice that no goal exists.
+    """
     session_id = _session_id(ctx, create=False)
     if session_id is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> to start one.", style="dim"))
+        get_console().print(Text("No current goal. Use /goal <objective> to start one.", style="dim"))
         return 0
     snapshot = _get_goal_store().get_current_snapshot(session_id)
     if snapshot is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> to start one.", style="dim"))
+        get_console().print(Text("No current goal. Use /goal <objective> to start one.", style="dim"))
         return 0
     _render_snapshot(snapshot)
     return 0
 
 
 def cmd_start(ctx: Any = None, *args: str) -> int:
-    """Start or replace the current research goal."""
+    """Start or replace the current research goal.
+
+    Args:
+        ctx: Interactive context used to resolve or create the session.
+        *args: Words of the research objective, joined with spaces.
+
+    Returns:
+        Zero after creating and displaying the goal, or one if its objective or session is invalid
+        or the goal cannot be loaded.
+    """
     objective = " ".join(args).strip()
     if not objective:
-        _resolve_console().print(Text("Usage: /goal <research objective>", style="bold red"))
+        get_console().print(Text("Usage: /goal <research objective>", style="bold red"))
         return 1
 
     session_id = _session_id(ctx, title=objective, create=True)
     if session_id is None:
-        _resolve_console().print(Text("Could not create or resolve a session for /goal.", style="bold red"))
+        get_console().print(Text("Could not create or resolve a session for /goal.", style="bold red"))
         return 1
     try:
         goal = _get_goal_store().replace_goal(
@@ -185,11 +191,11 @@ def cmd_start(ctx: Any = None, *args: str) -> int:
             protocol="thesis_review",
         )
     except ValueError as exc:
-        _resolve_console().print(Text(f"/goal failed: {exc}", style="bold red"))
+        get_console().print(Text(f"/goal failed: {exc}", style="bold red"))
         return 1
     snapshot = _get_goal_store().get_goal_snapshot(goal.goal_id)
     if snapshot is None:
-        _resolve_console().print(Text("Goal created but could not be reloaded.", style="bold red"))
+        get_console().print(Text("Goal created but could not be reloaded.", style="bold red"))
         return 1
     _render_snapshot(snapshot, title="/goal started")
     return 0
@@ -217,24 +223,32 @@ def _resolve_criterion_id(snapshot: dict, token: str) -> str:
 
 
 def cmd_evidence(ctx: Any = None, *args: str) -> int:
-    """Append a manual evidence note to the current goal."""
+    """Append a manual evidence note to the current goal.
+
+    Args:
+        ctx: Interactive context supplying the current session.
+        *args: Criterion index or ID followed by words of the evidence note.
+
+    Returns:
+        Zero after recording the note, or one if the input, session, goal, or evidence update fails.
+    """
     if len(args) < 2:
-        _resolve_console().print(Text("Usage: /goal evidence <criterion-index-or-id> <note>", style="bold red"))
+        get_console().print(Text("Usage: /goal evidence <criterion-index-or-id> <note>", style="bold red"))
         return 1
 
     session_id = _session_id(ctx, create=False)
     if session_id is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> first.", style="bold red"))
+        get_console().print(Text("No current goal. Use /goal <objective> first.", style="bold red"))
         return 1
     snapshot = _get_goal_store().get_current_snapshot(session_id)
     if snapshot is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> first.", style="bold red"))
+        get_console().print(Text("No current goal. Use /goal <objective> first.", style="bold red"))
         return 1
 
     criterion_token, *text_parts = args
     text = " ".join(text_parts).strip()
     if not text:
-        _resolve_console().print(Text("Evidence note cannot be empty.", style="bold red"))
+        get_console().print(Text("Evidence note cannot be empty.", style="bold red"))
         return 1
 
     try:
@@ -242,6 +256,7 @@ def cmd_evidence(ctx: Any = None, *args: str) -> int:
         from src.goal import EvidenceInput
 
         _get_goal_store().append_evidence(
+            roots=FileRoots.from_config(get_env_config().api),
             session_id=session_id,
             goal_id=snapshot["goal"]["goal_id"],
             expected_goal_id=snapshot["goal"]["goal_id"],
@@ -253,7 +268,7 @@ def cmd_evidence(ctx: Any = None, *args: str) -> int:
             ),
         )
     except Exception as exc:  # noqa: BLE001
-        _resolve_console().print(Text(f"/goal evidence failed: {exc}", style="bold red"))
+        get_console().print(Text(f"/goal evidence failed: {exc}", style="bold red"))
         return 1
 
     updated = _get_goal_store().get_goal_snapshot(snapshot["goal"]["goal_id"])
@@ -263,14 +278,22 @@ def cmd_evidence(ctx: Any = None, *args: str) -> int:
 
 
 def cmd_cancel(ctx: Any = None, *args: str) -> int:
-    """Cancel the current research goal."""
+    """Cancel the current research goal.
+
+    Args:
+        ctx: Interactive context supplying the current session.
+        *args: Optional recap words joined with spaces.
+
+    Returns:
+        Zero after cancellation or if no goal exists, or one if the status update fails.
+    """
     session_id = _session_id(ctx, create=False)
     if session_id is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
+        get_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
         return 0
     snapshot = _get_goal_store().get_current_snapshot(session_id)
     if snapshot is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
+        get_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
         return 0
 
     recap = " ".join(args).strip() or "Cancelled from CLI."
@@ -285,7 +308,7 @@ def cmd_cancel(ctx: Any = None, *args: str) -> int:
             recap=recap,
         )
     except Exception as exc:  # noqa: BLE001
-        _resolve_console().print(Text(f"/goal cancel failed: {exc}", style="bold red"))
+        get_console().print(Text(f"/goal cancel failed: {exc}", style="bold red"))
         return 1
 
     terminal_snapshot = _get_goal_store().get_goal_snapshot(updated.goal_id)
@@ -295,14 +318,23 @@ def cmd_cancel(ctx: Any = None, *args: str) -> int:
 
 
 def cmd_complete(ctx: Any = None, *args: str) -> int:  # noqa: ARG001
-    """Complete the current research goal after auditing verified evidence."""
+    """Complete the current research goal after auditing verified evidence.
+
+    Args:
+        ctx: Interactive context supplying the current session.
+        *args: Optional recap words joined with spaces.
+
+    Returns:
+        Zero after completion or if no goal exists, or one if a criterion lacks verified evidence or
+        the status update fails.
+    """
     session_id = _session_id(ctx, create=False)
     if session_id is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
+        get_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
         return 0
     snapshot = _get_goal_store().get_current_snapshot(session_id)
     if snapshot is None:
-        _resolve_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
+        get_console().print(Text("No current goal. Use /goal <objective> first.", style="dim"))
         return 0
 
     evidence = snapshot.get("evidence") or []
@@ -315,7 +347,7 @@ def cmd_complete(ctx: Any = None, *args: str) -> int:  # noqa: ARG001
             and item.get("verification_status") == "verified"
         ]
         if not criterion_evidence:
-            _resolve_console().print(
+            get_console().print(
                 Text(
                     "Cannot complete: every criterion needs verified run/artifact evidence.",
                     style="bold red",
@@ -345,7 +377,7 @@ def cmd_complete(ctx: Any = None, *args: str) -> int:  # noqa: ARG001
             recap=" ".join(args).strip() or "Completed from CLI audit.",
         )
     except Exception as exc:  # noqa: BLE001
-        _resolve_console().print(Text(f"/goal complete failed: {exc}", style="bold red"))
+        get_console().print(Text(f"/goal complete failed: {exc}", style="bold red"))
         return 1
 
     terminal_snapshot = _get_goal_store().get_goal_snapshot(updated.goal_id)
@@ -355,7 +387,11 @@ def cmd_complete(ctx: Any = None, *args: str) -> int:  # noqa: ARG001
 
 
 def cmd_help() -> int:
-    """Render /goal usage."""
+    """Print usage for the goal slash command.
+
+    Returns:
+        Zero after printing the available subcommands.
+    """
     body = Text()
     body.append("/goal <objective>", style="bold")
     body.append("  start or replace the current research goal\n", style="dim")
@@ -367,12 +403,20 @@ def cmd_help() -> int:
     body.append("  complete after verified evidence audit\n", style="dim")
     body.append("/goal cancel [recap]", style="bold")
     body.append("  cancel the current goal\n", style="dim")
-    _resolve_console().print(Panel(body, title="/goal", border_style="dim", padding=(1, 2)))
+    get_console().print(Panel(body, title="/goal", border_style="dim", padding=(1, 2)))
     return 0
 
 
 def run(ctx: Any = None, *args: str) -> int:
-    """Dispatch /goal subcommands."""
+    """Dispatch the goal slash command.
+
+    Args:
+        ctx: Interactive context passed to the handler.
+        *args: Subcommand tokens or a research objective. No arguments request the current status.
+
+    Returns:
+        Exit status of the selected handler.
+    """
     if not args:
         return cmd_status(ctx)
 

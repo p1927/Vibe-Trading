@@ -8,10 +8,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import sys as _sys
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -19,7 +18,11 @@ from pydantic import BaseModel, Field
 from starlette.responses import Response
 
 from src.api.helpers import redacted_error_detail
+from src.api._compat import _api_host, _host_validate_path_param
 from src.config.accessor import get_env_config
+from src.notifications.briefings import active as active_briefing
+from src.scheduled_research.models import contains_pdf_password
+from src.scheduled_research.store import DuplicateJobError, _job_revision, default_store as _get_scheduled_research_store
 
 if TYPE_CHECKING:
     from src.scheduled_research.models import ScheduledResearchJob
@@ -29,28 +32,27 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
-_SCHEDULED_RESEARCH_SCHEDULER_ENV = "VIBE_TRADING_ENABLE_SCHEDULER"
-_SCHEDULED_RESEARCH_TRUE_VALUES = {"1", "true", "yes", "on"}
-
-# Deliberately broader than ``_SAFE_PATH_PARAM_RE`` in src/api/helpers.py (which
-# every *other* route module's path params are validated against): internally
-# generated job ids can contain a colon (e.g. recording_wait_scheduler's namespaced
-# ``recording_wake:<uuid>``), so job-id path params in this module validate
-# against this pattern instead of the generic cross-module helper. Every
-# ``{job_id}`` route below (delete/pause/resume/cancel/trigger/stream) must use
-# ``_validate_job_id_path_param``, not ``_host_validate_path_param``, so a job
-# can never be created under an id one of those routes would then refuse.
+# Path params of *existing* jobs may carry a colon: internally generated ids are
+# namespaced (e.g. ``recording_wake:<uuid>``). ``system:`` ids stay unaddressable.
 _SAFE_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_:-]{1,128}$")
+
+
+def _validate_job_id_path_param(job_id: str) -> None:
+    """Validate a ``{job_id}`` path param; every per-job route uses this one rule."""
+    from src.scheduling.system_jobs import is_system_job_id
+
+    if not _SAFE_JOB_ID_RE.fullmatch(job_id or "") or is_system_job_id(job_id):
+        raise HTTPException(status_code=400, detail="invalid job_id")
 
 
 # ---------------------------------------------------------------------------
 # Module-level state
 # ---------------------------------------------------------------------------
 
-_scheduled_research_store: Any = None
 _scheduled_research_executor: Any = None
 
 
@@ -59,14 +61,14 @@ def _scheduled_research_scheduler_enabled() -> bool:
     return get_env_config().agent_tuning.vibe_trading_enable_scheduler
 
 
-def _get_scheduled_research_store():
-    """Return the singleton ScheduledResearchJobStore, creating it on first call."""
-    global _scheduled_research_store
-    if _scheduled_research_store is None:
-        from src.scheduled_research.store import ScheduledResearchJobStore
-
-        _scheduled_research_store = ScheduledResearchJobStore()
-    return _scheduled_research_store
+def _create_job(job: "ScheduledResearchJob") -> None:
+    store = _get_scheduled_research_store()
+    try:
+        store.create(job)
+    except DuplicateJobError as exc:
+        existing = store.get(job.id)
+        state = f" (status: {existing.status.value})" if existing else ""
+        raise HTTPException(status_code=409, detail=f"{exc}{state}") from exc
 
 
 async def _dispatch_scheduled_research_job(job) -> Optional[str]:
@@ -92,21 +94,38 @@ async def _dispatch_scheduled_research_job(job) -> Optional[str]:
     if await try_dispatch_pipeline_job(job):
         return
 
-    host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
+    host = _api_host()
     svc = host._get_session_service()
     if not svc:
         raise RuntimeError("Session runtime not enabled")
     # Pass a copy so the session runtime's internal config writes (e.g.
     # include_shell_tools) do not mutate the persisted scheduled-run config.
-    session = svc.create_session(
-        title=f"scheduled-research:{job.id}", config=dict(job.config)
-    )
+    config = dict(job.config)
+    if job.project_id:
+        config["attach_policy"] = "explicit"
+    # Reuse the question as a readable conversation title. A saved project
+    # reference and its private instructions don't belong in the sidebar.
+    question = job.prompt.strip()
+    if question.startswith(("review:note_", "watch:note_")):
+        question = ""
+    title = " ".join((job.title or question).split())[:60]
+    session = svc.create_session(title=title or "Scheduled research", config=config)
+    if job.project_id:
+        # The run works in the job's project, pinned like a user's attach
+        # (#2518). A project deleted since the job was saved must not stop the
+        # research: the run goes ahead unattached and the miss is logged.
+        try:
+            svc.set_project(session.session_id, job.project_id)
+        except Exception:  # noqa: BLE001 - the job's research run matters more than the attach
+            job.project_attachment_failed = True
+            logger.warning("Scheduled job %s could not attach project %s", job.id, job.project_id, exc_info=True)
     logger.info(
         "dispatching scheduled research job %s via session %s",
         job.id,
         session.session_id,
     )
-    await svc.send_message(session.session_id, job.prompt)
+    from src.projects.watch import watch_prompt
+    await svc.send_message(session.session_id, watch_prompt(job))
     return session.session_id
 
 
@@ -123,26 +142,43 @@ def _read_scheduled_briefing(session_id: str) -> Optional[tuple[str, str]]:
     Returns:
         The status and text, or ``None`` while the run is still in flight.
     """
-    host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
+    host = _api_host()
     svc = host._get_session_service() if host else None
     if not svc:
         return None
-    for message in reversed(svc.get_messages(session_id, limit=50)):
-        if message.role != "assistant":
-            continue
-        status = (message.metadata or {}).get("status")
-        if isinstance(status, str) and status:
-            return status, message.content or ""
-    return None
+    # Every firing creates a fresh session. A retry must never forward a
+    # later private follow-up or a background wake to the scheduled channel.
+    thread_log = getattr(getattr(svc, "store", None), "thread_log", None)
+    if not callable(thread_log):
+        # Message lists cannot distinguish scheduled output from private follow-ups.
+        return None
+    from src.session.replay import project_turn
+
+    items = thread_log(session_id).read()
+    first = next((item for item in items if item.type == "turn_start"), None)
+    if first is None or first.get("origin") == "background":
+        return None
+    reply = project_turn(items, first.turn_id)
+    if not reply.status or reply.content is None:
+        return None
+    return reply.status, reply.content
 
 
-async def _send_scheduled_briefing(channel: str, target: Optional[str], text: str):
+async def _send_scheduled_briefing(
+    channel: str,
+    target: Optional[str],
+    text: str,
+    delivery_format: Optional[str] = None,
+    protect_pdf: bool = False,
+):
     """Deliver one briefing through the configured IM channel.
 
     Args:
         channel: Channel id as configured in the channel runtime.
-        target: Address within that channel, or ``None`` for its default.
+        target: Explicit destination within that channel; missing targets fail.
         text: The briefing to deliver.
+        delivery_format: Optional presentation hint for channels that support it.
+        protect_pdf: Whether the generated PDF must be password protected.
 
     Raises:
         RuntimeError: If the channel runtime is unavailable or has no such
@@ -151,7 +187,7 @@ async def _send_scheduled_briefing(channel: str, target: Optional[str], text: st
     """
     from src.channels.bus.events import OutboundMessage
 
-    host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
+    host = _api_host()
     manager = getattr(host, "_channel_manager", None) if host else None
     if manager is None:
         raise RuntimeError("channel runtime is not running")
@@ -160,9 +196,27 @@ async def _send_scheduled_briefing(channel: str, target: Optional[str], text: st
         raise RuntimeError(f"channel {channel!r} is not configured")
     if not target:
         raise RuntimeError(f"channel {channel!r} has no delivery target configured")
+    metadata = {"force_send": True}
+    if delivery_format:
+        metadata["delivery_format"] = delivery_format
+    if protect_pdf:
+        metadata["protect_pdf"] = True
     return await adapter.send_with_receipt(
-        OutboundMessage(channel=channel, chat_id=target, content=text)
+        OutboundMessage(channel=channel, chat_id=target, content=text, metadata=metadata)
     )
+
+
+def _research_tokens(session_id: str) -> int | None:
+    host = _api_host()
+    service = host._get_session_service()
+    # Each firing creates a fresh session. Later interactive follow-ups do
+    # not count against that firing.
+    for event in service.runtime(session_id).thread.read():
+        if event.type == "turn_end":
+            usage = event.get("usage") or {}
+            count = usage.get("totals", usage).get("total_tokens")
+            return count if type(count) is int and count > 0 else None
+    return None
 
 
 def _get_scheduled_research_executor():
@@ -170,22 +224,49 @@ def _get_scheduled_research_executor():
     global _scheduled_research_executor
     if _scheduled_research_executor is None:
         from src.scheduled_research.executor import ScheduledResearchExecutor
+        from src.scheduled_research.internal_dispatch import resolve_scheduled_internal_callable
 
         _scheduled_research_executor = ScheduledResearchExecutor(
             _get_scheduled_research_store(),
             _dispatch_scheduled_research_job,
             enabled=_scheduled_research_scheduler_enabled(),
             briefing_reader=_read_scheduled_briefing,
-            channel_sender=_send_scheduled_briefing,
+            usage_reader=_research_tokens,
+            internal_dispatcher=resolve_scheduled_internal_callable,
         )
     return _scheduled_research_executor
 
 
 def _start_scheduled_research_executor() -> None:
-    """Start scheduled research execution when explicitly enabled."""
+    """Register scheduled research at boot; dispatch stays paused until Resume.
+
+    Jobs are registered so the UI shows them; the executor's loop is started
+    only by ``POST /scheduled-runs/scheduler/resume``
+    (:mod:`src.api.scheduled_startup`). ``ensure_system_jobs`` runs here so it
+    precedes any ``start()``.
+    """
     from src.api.scheduled_startup import boot_scheduled_research_stack
 
+    if _scheduled_research_scheduler_enabled():
+        from src.scheduling.system_jobs import ensure_system_jobs
+
+        ensure_system_jobs(_get_scheduled_research_store())
     boot_scheduled_research_stack(_get_scheduled_research_store)
+
+
+async def _stop_scheduled_research_on_shutdown() -> None:
+    """Stop live drivers, channels and research even if one service fails."""
+    from src.api.channels_routes import _stop_channel_runtime
+    from src.api.live_routes import _stop_live_runners
+
+    host = _api_host()
+    try:
+        await getattr(host, "_stop_live_runners", _stop_live_runners)()
+    finally:
+        try:
+            await getattr(host, "_stop_channel_runtime", _stop_channel_runtime)()
+        finally:
+            await getattr(host, "_stop_scheduled_research_executor", _stop_scheduled_research_executor)()
 
 
 async def _stop_scheduled_research_executor() -> None:
@@ -210,9 +291,9 @@ class CreateScheduledRunRequest(BaseModel):
     id: Optional[str] = Field(
         None,
         description=(
-            "Job id; auto-generated UUID when omitted. Must match the id rule "
-            "every {job_id} route enforces: letters, digits, '_', ':' and '-', "
-            "1-128 characters."
+            "Unique job ID. Omit for an automatic UUID. Reusing an ID returns 409. Must match the id rule "
+            "the delete route enforces: letters, digits, '_' and '-', 1-128 "
+            "characters."
         ),
     )
     prompt: str = Field(
@@ -256,9 +337,56 @@ class CreateScheduledRunRequest(BaseModel):
     delivery_target_ref: Optional[str] = Field(
         None, description="Opaque operator-configured target ref; preferred over raw target ids"
     )
+    delivery_format: Optional[Literal["html", "pdf"]] = Field(
+        None, description="Email report presentation: HTML body or PDF attachment"
+    )
+    protect_pdf: bool = Field(False, description="Password-protect the generated PDF")
     end_at: Optional[int] = Field(
         None, description="Epoch-ms boundary after which no further run is dispatched"
     )
+    project_id: Optional[str] = Field(
+        None, description="Research project each run works in; its briefing is saved there as a note revision"
+    )
+
+
+class UpdateScheduledRunRequest(BaseModel):
+    """Mutable authored fields for an existing scheduled research job.
+
+    Omitted fields are preserved. Explicit null clears nullable fields such as
+    timezone, end_at, and delivery. Runtime/history fields are never client
+    writable.
+    """
+
+    prompt: Optional[str] = Field(
+        None, min_length=1, description="Replacement research prompt"
+    )
+    title: Optional[str] = Field(None, description="Human-readable monitor title")
+    schedule: Optional[str] = Field(
+        None, min_length=1, description="Replacement interval-ms or 5-field cron"
+    )
+    config: Optional[Dict[str, Any]] = Field(
+        None, description="Replacement session/backtest config"
+    )
+    timezone: Optional[str] = Field(
+        None, description="Replacement IANA timezone; null means UTC"
+    )
+    delivery_channel: Optional[str] = Field(
+        None, description="Replacement delivery channel; null disables delivery"
+    )
+    delivery_target: Optional[str] = Field(
+        None, description="Replacement address within the delivery channel"
+    )
+    delivery_target_ref: Optional[str] = Field(
+        None, description="Replacement opaque configured target ref"
+    )
+    delivery_format: Optional[Literal["html", "pdf"]] = Field(
+        None, description="Email presentation; null restores plain text"
+    )
+    protect_pdf: Optional[bool] = Field(None, description="Replace the PDF protection choice")
+    end_at: Optional[int] = Field(
+        None, description="Replacement epoch-ms end boundary; null removes it"
+    )
+    project_id: Optional[str] = Field(None, description="Replacement research project; null removes it")
 
 
 class PlaybookResponse(BaseModel):
@@ -288,7 +416,7 @@ class CreateRunFromPlaybookRequest(BaseModel):
     """
 
     id: Optional[str] = Field(
-        None, description="Job id; defaults to a slug-prefixed generated id"
+        None, description="Unique job ID. Omit for a generated ID prefixed by the slug. Reusing an ID returns 409."
     )
     schedule: Optional[str] = Field(
         None,
@@ -321,10 +449,18 @@ class CreateRunFromPlaybookRequest(BaseModel):
     title: Optional[str] = None
     end_at: Optional[int] = None
     delivery_target_ref: Optional[str] = None
+    delivery_format: Optional[Literal["html", "pdf"]] = None
+    protect_pdf: bool = False
+    project_id: Optional[str] = None
 
 
 class ScheduledRunResponse(BaseModel):
     """API response for a single scheduled job."""
+
+    revision: str
+    paused: bool = False
+    execution_result: Optional[str] = None
+    run_history: list[dict[str, Any]] = Field(default_factory=list)
 
     id: str
     prompt: str
@@ -348,6 +484,8 @@ class ScheduledRunResponse(BaseModel):
     delivery_target: Optional[str] = None
     delivery_target_ref: Optional[str] = None
     delivery_target_label: Optional[str] = None
+    delivery_format: Optional[str] = None
+    protect_pdf: bool = False
     delivery_status: str = "none"
     delivery_error: Optional[str] = None
     delivery_updated_at: Optional[int] = None
@@ -372,17 +510,43 @@ class ScheduledJobPreviewResponse(BaseModel):
     preview_items: List[Any] = Field(default_factory=list)
     preview_note: Optional[str] = None
     preview_error: Optional[str] = None
+    project_id: Optional[str] = None
+    project_note_id: Optional[str] = None
+
+
+def _checked_project_target(project_id: Optional[str]) -> Optional[str]:
+    """Return a job's project target after checking that it exists.
+
+    Args:
+        project_id: Requested ``prj_`` id, or None.
+
+    Returns:
+        The id, or None.
+
+    Raises:
+        HTTPException: 422 for a malformed or unknown project.
+    """
+    from src.scheduled_research.models import validate_project_target
+
+    if project_id is None:
+        return None
+    try:
+        validate_project_target(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    from src.projects.shared import get_store
+
+    record = get_store().get_project(project_id)
+    if record is None:
+        raise HTTPException(status_code=422, detail=f"project {project_id} not found")
+    return record.project_id
 
 
 def _job_to_response(job: ScheduledResearchJob) -> "ScheduledRunResponse":
     """Flatten a job for the wire, delivery record included.
 
-    ``to_dict`` nests both the storage-boundary ``definition``/``state``
-    split and the outbox row inside ``state``; the API keeps everything flat
-    because the list view reads each field directly per row and a nested
-    object would make every consumer reach through a key that means nothing
-    to them. ``to_flat_dict`` undoes the definition/state nesting; the
-    delivery/verdict un-nesting below is this function's own, on top of that.
+    The delivery outbox row is projected into flat ``delivery_*`` fields because
+    the list view reads each field directly per row.
 
     Args:
         job: The stored job.
@@ -390,14 +554,21 @@ def _job_to_response(job: ScheduledResearchJob) -> "ScheduledRunResponse":
     Returns:
         The response model for that job.
     """
+    from src.notifications.briefings import projection
     from src.scheduled_research.job_tier_policy import is_monitor_job
     from src.scheduled_research.sections import job_section
 
-    payload = job.to_flat_dict()
-    delivery = payload.pop("delivery", {}) or {}
+    payload = job.to_dict()
+    payload.pop("delivery", None)
+    if job.delivery_target_ref:
+        # The editor submits the reference. Only legacy manual destinations
+        # need to round-trip their raw address.
+        payload["delivery_target"] = None
+    delivery = projection(job)
     last_verdict = payload.pop("last_verdict", None)
     return ScheduledRunResponse(
         **payload,
+        revision=_job_revision(job),
         last_verdict=last_verdict,
         delivery_status=delivery.get("status", "none"),
         delivery_error=delivery.get("error"),
@@ -463,6 +634,33 @@ def _dispatch_blocked_reason(job: ScheduledResearchJob) -> Optional[str]:
         f"data-collection job type {job_type!r} cannot dispatch on this tier "
         f"(STACK_PROFILE={stack_profile!r}); it will only fire on the release tier"
     )
+
+
+def _check_revision(job, revision):
+    # Legacy API callers may omit the precondition. Web always sends it.
+    if revision is not None and revision != _job_revision(job):
+        raise HTTPException(status_code=409, detail="Task changed. Refresh and review it before retrying.")
+
+
+def _configure_created_job(job, request):
+    from src.scheduled_research.service import _configure_job
+
+    ref = request.delivery_target_ref
+    direct = None
+    if not ref and isinstance(request, CreateScheduledRunRequest):
+        direct = (request.delivery_channel, request.delivery_target)
+    _configure_job(job, request.end_at, {
+        "mode": "configured" if ref else "in_app", "target_ref": ref,
+        "format": request.delivery_format, "protect_pdf": request.protect_pdf,
+    }, direct=direct, password_check=_email_pdf_password_configured)
+    job.project_id = _checked_project_target(request.project_id)
+
+
+def _email_pdf_password_configured() -> bool:
+    """Read only whether the private Email PDF password is configured."""
+    from src.scheduled_research.service import email_pdf_password_configured
+
+    return email_pdf_password_configured()
 
 
 # ---------------------------------------------------------------------------
@@ -535,7 +733,7 @@ def register_scheduled_routes(
     Resolves ``require_auth``/``require_event_stream_auth`` from the host
     ``api_server`` module via ``sys.modules`` when not passed explicitly.
     """
-    host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
+    host = _api_host()
 
     if host is None:
         raise RuntimeError(
@@ -548,22 +746,9 @@ def register_scheduled_routes(
     if require_event_stream_auth is None:
         require_event_stream_auth = host.require_event_stream_auth
 
-    def _host_validate_path_param(value: str, kind: str) -> None:
-        h = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-        h._validate_path_param(value, kind)
+    from src.api.automation_routes import register_automation_routes
 
-    def _validate_job_id_path_param(job_id: str) -> None:
-        """Validate a ``{job_id}`` path param against ``_SAFE_JOB_ID_RE``.
-
-        Use this, not ``_host_validate_path_param``, for every job-id route
-        in this module — the generic cross-module helper's pattern doesn't
-        allow the colon internally-generated ids like ``recording_wake:*``
-        use, which would make such a job impossible to pause/cancel/trigger/
-        delete/stream through this API even though it was created successfully.
-        """
-        if not _SAFE_JOB_ID_RE.fullmatch(job_id or ""):
-            raise HTTPException(status_code=400, detail="invalid job_id")
-
+    register_automation_routes(app, require_auth, _get_scheduled_research_store, _job_to_response)
     # --- Routes ---
 
     @app.get(
@@ -637,106 +822,26 @@ def register_scheduled_routes(
     async def create_scheduled_run(
         request: CreateScheduledRunRequest,
     ) -> ScheduledRunResponse:
-        """Create (or replace) a scheduled research job.
+        """Create a scheduled research job. An existing ID returns 409.
 
         The job is persisted immediately. No execution is triggered.
         """
-        from src.scheduled_research.models import (
-            JobStatus,
-            ScheduledResearchJob,
-            is_interval_schedule,
-            validate_schedule,
-            validate_timezone,
-            validate_timezone_shape,
-        )
+        from src.api.scheduled_guards import ensure_authorable_job_id
+        from src.scheduled_research.service import _prompt_job
 
-        from src.scheduled_research.executor import first_fire_ms
-
-        # A job whose id the delete route rejects can never be cancelled
-        # through the API, so the id is held to that same rule at creation
-        # rather than at first attempted delete.
-        if request.id is not None and not _SAFE_JOB_ID_RE.fullmatch(request.id):
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "job id must be 1-128 characters of letters, digits, "
-                    "'_', ':' or '-'"
-                ),
-            )
-
+        ensure_authorable_job_id(request.id)
+        if contains_pdf_password(request.config):
+            raise HTTPException(status_code=422, detail="config must not include pdf_password")
         try:
-            validate_schedule(request.schedule)
-            # Interval schedules ignore the timezone, and the executor
-            # deliberately skips resolving it for them so an interval job keeps
-            # advancing on a host whose timezone database lacks the key. The
-            # create path follows the same rule: only a cron schedule, whose
-            # evaluation actually needs the zone, resolves it. Both forms still
-            # reject a blank value.
-            if is_interval_schedule(request.schedule):
-                validate_timezone_shape(request.timezone)
-            else:
-                validate_timezone(request.timezone)
+            job = _prompt_job(
+                request.id or str(uuid.uuid4()), request.title or "", request.prompt,
+                request.schedule, request.timezone, int(time.time() * 1000),
+                next_run_at=request.next_run_at, config=request.config,
+            )
+            _configure_created_job(job, request)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        # An explicit id must not silently replace a job that already exists (a RUNNING one included): the
-        # executor's lifecycle write would then race the replacement. Replace = delete, then create.
-        # ponytail: check-then-upsert is not atomic; two simultaneous creates of one new id can still collide.
-        if request.id is not None:
-            existing = await asyncio.to_thread(_get_scheduled_research_store().get, request.id)
-            if existing is not None:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"scheduled run {request.id!r} already exists (status {existing.status.value}); delete it first",
-                )
-
-        now_ms = int(time.time() * 1000)
-        next_run_at = request.next_run_at
-        if next_run_at is None:
-            try:
-                next_run_at = first_fire_ms(request.schedule, now_ms, request.timezone)
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        if request.end_at is not None:
-            if request.end_at <= now_ms:
-                raise HTTPException(status_code=422, detail="end_at must be in the future")
-            if next_run_at > request.end_at:
-                raise HTTPException(
-                    status_code=422, detail="the first scheduled run occurs after end_at"
-                )
-
-        delivery_channel = request.delivery_channel
-        delivery_target = request.delivery_target
-        delivery_target_label = None
-        if request.delivery_target_ref:
-            from src.channels.targets import resolve_delivery_target
-
-            try:
-                resolved_target = resolve_delivery_target(request.delivery_target_ref)
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            delivery_channel = resolved_target.channel
-            delivery_target = resolved_target.target
-            delivery_target_label = resolved_target.label
-
-        job = ScheduledResearchJob(
-            id=request.id or str(uuid.uuid4()),
-            title=request.title or "",
-            prompt=request.prompt,
-            schedule=request.schedule,
-            next_run_at=next_run_at,
-            status=JobStatus.PENDING,
-            created_at=now_ms,
-            config=request.config,
-            timezone=request.timezone,
-            end_at=request.end_at,
-            delivery_channel=delivery_channel,
-            delivery_target=delivery_target,
-            delivery_target_ref=request.delivery_target_ref,
-            delivery_target_label=delivery_target_label,
-        )
-        await asyncio.to_thread(_get_scheduled_research_store().upsert, job)
+        await asyncio.to_thread(_create_job, job)
         return _job_to_response(job)
 
     @app.get(
@@ -792,16 +897,239 @@ def register_scheduled_routes(
         except ProposalError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+
+    @app.patch(
+        "/scheduled-runs/{job_id}",
+        response_model=ScheduledRunResponse,
+        dependencies=[Depends(require_auth)],
+    )
+    async def update_scheduled_run(
+        job_id: str,
+        request: UpdateScheduledRunRequest,
+        revision: str | None = None,
+    ) -> ScheduledRunResponse:
+        """Update future configuration without deleting the job or its history."""
+        from src.api.scheduled_guards import guard_system_job_mutation
+        from src.scheduling.triggers import next_due, validate_schedule_timezone
+        from src.scheduled_research.models import (
+            DeliveryRecord,
+            JobStatus,
+            is_interval_schedule,
+        )
+
+        _validate_job_id_path_param(job_id)
+        store = _get_scheduled_research_store()
+        job = await asyncio.to_thread(store.get, job_id)
+        if job is None:
+            raise HTTPException(
+                status_code=404, detail=f"scheduled run {job_id} not found"
+            )
+        guard_system_job_mutation(job.id, job.source_type)
+        _check_revision(job, revision)
+        if job.status == JobStatus.RUNNING or active_briefing(job):
+            raise HTTPException(
+                status_code=409,
+                detail="a running scheduled run or active delivery cannot be edited; retry after it finishes",
+            )
+
+        fields = request.model_fields_set
+        if not fields:
+            return _job_to_response(job)
+
+        prompt = job.prompt
+        if "prompt" in fields:
+            if request.prompt is None or not request.prompt.strip():
+                raise HTTPException(status_code=422, detail="prompt must not be blank")
+            prompt = request.prompt
+
+        title = job.title
+        if "title" in fields:
+            title = request.title or ""
+
+        schedule = job.schedule
+        if "schedule" in fields:
+            if request.schedule is None:
+                raise HTTPException(status_code=422, detail="schedule must not be null")
+            schedule = request.schedule
+
+        timezone = job.timezone if "timezone" not in fields else request.timezone
+        config = job.config if "config" not in fields else (request.config or {})
+        if contains_pdf_password(config):
+            raise HTTPException(status_code=422, detail="config must not include pdf_password")
+        end_at = job.end_at if "end_at" not in fields else request.end_at
+
+        try:
+            validate_schedule_timezone(schedule, timezone)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        now_ms = int(time.time() * 1000)
+        if "end_at" in fields and end_at is not None and end_at <= now_ms:
+            raise HTTPException(status_code=422, detail="end_at must be in the future")
+
+        # Interval schedules are timezone-agnostic. A timezone-only edit must
+        # not move their next fire time; only cron schedules use timezone as
+        # part of their execution cadence.
+        schedule_changed = schedule != job.schedule or (
+            not is_interval_schedule(schedule) and timezone != job.timezone
+        )
+        next_run_at = job.next_run_at
+        if schedule_changed:
+            if is_interval_schedule(schedule):
+                next_run_at = now_ms
+            else:
+                try:
+                    next_run_at = next_due(schedule, now_ms, timezone)
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if end_at is not None and next_run_at > end_at:
+            raise HTTPException(
+                status_code=422, detail="the next scheduled run occurs after end_at"
+            )
+
+        # Rendering options do not authorize changing a saved destination.
+        delivery_requested = bool({"delivery_channel", "delivery_target", "delivery_target_ref"} & fields)
+        delivery_channel = job.delivery_channel
+        delivery_target = job.delivery_target
+        delivery_target_ref = job.delivery_target_ref
+        delivery_target_label = job.delivery_target_label
+
+        if delivery_requested:
+            if request.delivery_target_ref:
+                from src.channels.targets import resolve_delivery_target
+
+                try:
+                    resolved = resolve_delivery_target(request.delivery_target_ref)
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                # The editor echoes the saved ref even for a prompt-only edit.
+                # A changed address behind that ref needs a new selection.
+                if resolved.ref == job.delivery_target_ref and (
+                    resolved.channel != job.delivery_channel or resolved.target != job.delivery_target
+                ):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "The saved destination has changed. Choose a different destination "
+                            "or save with delivery disabled before selecting this one again."
+                        ),
+                    )
+                delivery_channel = resolved.channel
+                delivery_target = resolved.target
+                delivery_target_ref = resolved.ref
+                delivery_target_label = resolved.label
+            else:
+                if "delivery_channel" in fields:
+                    new_channel = (request.delivery_channel or "").strip()
+                    if (
+                        new_channel != (job.delivery_channel or "")
+                        and "delivery_target" not in fields
+                    ):
+                        delivery_target = None
+                    delivery_channel = new_channel or None
+                if "delivery_target" in fields:
+                    new_target = (request.delivery_target or "").strip()
+                    delivery_target = new_target or None
+                # Never convert a hidden address to a raw target by omission.
+                if delivery_channel is None or "delivery_target" in fields:
+                    delivery_target_ref = None
+                    delivery_target_label = None
+                elif "delivery_target_ref" in fields and job.delivery_target_ref:
+                    raise HTTPException(status_code=422, detail="Supply a replacement target or disable delivery")
+                if delivery_channel is None:
+                    delivery_target = None
+                elif delivery_target is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="delivery_target is required when delivery_channel is set",
+                    )
+
+        delivery_format = job.delivery_format
+        protect_pdf = job.protect_pdf
+        if "delivery_format" in fields:
+            delivery_format = request.delivery_format
+        if "protect_pdf" in fields:
+            protect_pdf = request.protect_pdf is True
+        if delivery_channel != "email" and "delivery_format" not in fields:
+            delivery_format = None
+        if delivery_format is not None and delivery_channel != "email":
+            raise HTTPException(
+                status_code=422, detail="delivery_format is supported only for email delivery"
+            )
+        if delivery_channel != "email":
+            protect_pdf = False
+        if protect_pdf and delivery_format != "pdf":
+            raise HTTPException(status_code=422, detail="protect_pdf requires PDF email delivery")
+        if protect_pdf and delivery_channel != "email":
+            raise HTTPException(status_code=422, detail="protect_pdf requires Email delivery")
+        if protect_pdf and not _email_pdf_password_configured():
+            raise HTTPException(
+                status_code=422,
+                detail="PDF protection requested but no PDF password is configured",
+            )
+
+        delivery_changed = delivery_format != job.delivery_format or protect_pdf != job.protect_pdf or delivery_requested and (
+            delivery_channel != job.delivery_channel
+            or delivery_target != job.delivery_target
+            or delivery_target_ref != job.delivery_target_ref
+            or delivery_target_label != job.delivery_target_label
+        )
+
+        job.prompt = prompt
+        job.title = title
+        job.schedule = schedule
+        job.config = config
+        job.timezone = timezone
+        job.end_at = end_at
+        job.next_run_at = next_run_at
+        if "project_id" in fields and request.project_id != job.project_id:
+            job.project_id = _checked_project_target(request.project_id)
+            job.project_note_id = None
+            # A queued briefing belongs to the old attachment. Changing back
+            # before it completes must not re-enable writing that old result.
+            job.delivery.project_id = None
+            if job.run_history and job.run_history[0].get("project_filing") == "pending":
+                entry = job.run_history[0]
+                entry["project_filing"] = "cancelled"
+                entry.pop("filing_retry_at", None)
+        if delivery_changed:
+            job.delivery_revision += 1
+            job.delivery_format = delivery_format
+            job.protect_pdf = protect_pdf
+            job.delivery_channel = delivery_channel
+            job.delivery_target = delivery_target
+            job.delivery_target_ref = delivery_target_ref
+            job.delivery_target_label = delivery_target_label
+            # The previous outbox receipt describes the old destination. Clear
+            # it rather than presenting that receipt as if it belonged to the
+            # newly-authored delivery configuration.
+            job.delivery = DeliveryRecord(
+                session_id=job.delivery.session_id, project_id=job.delivery.project_id,
+                briefing_sha256=job.delivery.briefing_sha256,
+            )
+
+        if not await asyncio.to_thread(store.update_current, job):
+            raise HTTPException(status_code=409, detail="Scheduled run changed. Refresh and retry the edit.")
+        return _job_to_response(job)
+
     @app.delete(
         "/scheduled-runs/{job_id}",
         status_code=status.HTTP_204_NO_CONTENT,
         dependencies=[Depends(require_auth)],
     )
-    async def delete_scheduled_run(job_id: str) -> Response:
+    async def delete_scheduled_run(job_id: str, revision: str | None = None) -> Response:
         """Cancel (delete) a scheduled research job by id."""
+        from src.api.scheduled_guards import guard_system_job_deletion
+
         _validate_job_id_path_param(job_id)
-        removed = await asyncio.to_thread(_get_scheduled_research_store().delete, job_id)
-        if not removed:
+        guard_system_job_deletion(job_id)
+        store = _get_scheduled_research_store()
+        job = await asyncio.to_thread(store.get, job_id)
+        if job is not None:
+            _check_revision(job, revision)
+            if not await asyncio.to_thread(store.delete, job_id, expected=job):
+                raise HTTPException(status_code=409, detail="Task changed. Refresh and review it before retrying.")
+        else:
             raise HTTPException(
                 status_code=404, detail=f"scheduled run {job_id} not found"
             )
@@ -817,7 +1145,7 @@ def register_scheduled_routes(
             raise HTTPException(
                 status_code=404, detail=f"scheduled run {job_id} not found"
             )
-        return ScheduledRunResponse(**job.to_flat_dict())
+        return _job_to_response(job)
 
     @app.post(
         "/scheduled-runs/{job_id}/pause",
@@ -1060,9 +1388,7 @@ def register_scheduled_routes(
         stays the agent's job at run time.
 
         Schedule and timezone are validated by ``ResearchPlaybook.to_job``,
-        which calls the same ``validate_schedule`` / ``validate_timezone`` the
-        plain ``POST /scheduled-runs`` path uses, so the two entry points can
-        never accept different schedule grammars.
+        which shares cadence and timezone checks with ``POST /scheduled-runs``.
         """
         from src.scheduled_research.playbooks import (
             PlaybookError,
@@ -1071,12 +1397,8 @@ def register_scheduled_routes(
         )
 
         _host_validate_path_param(slug, "slug")
-        # Unlike POST /scheduled-runs this checks the caller-supplied id up
-        # front: an id outside the safe pattern would persist fine but could
-        # never be removed through DELETE /scheduled-runs/{job_id}, which
-        # rejects it with 400.
         if request.id is not None:
-            _validate_job_id_path_param(request.id)
+            _host_validate_path_param(request.id, "id")
 
         try:
             playbook = get_playbook(slug)
@@ -1101,35 +1423,11 @@ def register_scheduled_routes(
                 next_run_at=request.next_run_at,
                 **kwargs,
             )
+            _configure_created_job(job, request)
         except ValueError as exc:
-            # Covers PlaybookError (undeclared/oversized variable) and the
-            # schedule / timezone / cron-window failures, all ValueError.
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        now_ms = int(time.time() * 1000)
-        if request.end_at is not None:
-            if request.end_at <= now_ms or job.next_run_at > request.end_at:
-                raise HTTPException(
-                    status_code=422,
-                    detail="end_at must be in the future and after the first run",
-                )
-            job.end_at = request.end_at
         job.title = request.title or playbook.name
-        job.source_type = "playbook"
-        job.playbook_slug = playbook.slug
-        if request.delivery_target_ref:
-            from src.channels.targets import resolve_delivery_target
-
-            try:
-                target = resolve_delivery_target(request.delivery_target_ref)
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            job.delivery_channel = target.channel
-            job.delivery_target = target.target
-            job.delivery_target_ref = target.ref
-            job.delivery_target_label = target.label
-
-        await asyncio.to_thread(_get_scheduled_research_store().upsert, job)
+        await asyncio.to_thread(_create_job, job)
         return _job_to_response(job)
 
     # Registered after the static /playbooks routes so "playbooks" is never

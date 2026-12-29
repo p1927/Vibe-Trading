@@ -23,6 +23,10 @@ interface Props {
 }
 
 export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
+  return <RunPreview key={msg.runId ?? msg.id} msg={msg} />;
+});
+
+function RunPreview({ msg }: Props) {
   const { t } = useTranslation();
   const [curve, setCurve] = useState(msg.equityCurve);
   const [curveLoading, setCurveLoading] = useState(!msg.equityCurve && Boolean(msg.runId));
@@ -37,9 +41,9 @@ export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
 
     let cancelled = false;
     setCurveLoading(true);
-    api.getRun(msg.runId).then(r => {
-      if (!cancelled && r.equity_curve) {
-        setCurve(r.equity_curve.map(e => ({ time: e.time, equity: e.equity })));
+    api.getRunPreview(msg.runId).then(r => {
+      if (!cancelled) {
+        setCurve(r.equity_curve);
       }
     }).catch(() => {}).finally(() => {
       if (!cancelled) setCurveLoading(false);
@@ -119,6 +123,15 @@ export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
               Pine Script
             </button>
           )}
+          {msg.paperAccountId && (
+            <Link
+              to={`/paper-trading?account=${encodeURIComponent(msg.paperAccountId)}`}
+              className="text-sm text-primary hover:underline inline-flex items-center gap-1.5 font-medium"
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              {t("paper.title")}
+            </Link>
+          )}
           {msg.shadowId && (
             <a
               href={`/shadow-reports/${encodeURIComponent(msg.shadowId)}?format=html`}
@@ -137,4 +150,4 @@ export const RunCompleteCard = memo(function RunCompleteCard({ msg }: Props) {
       </div>
     </div>
   );
-});
+}

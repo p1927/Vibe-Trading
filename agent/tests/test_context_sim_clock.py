@@ -6,10 +6,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from src.agent.context import ContextBuilder
-from src.agent.memory import WorkspaceMemory
+from src.product.context import ContextBuilder
+from src.product.resources.memory import WorkspaceMemory
 from src.agent.tools import ToolRegistry
 from src.trade import hub_bridge
+from tests.scripted_llm_helpers import make_registry
 
 SIM_NOW = datetime(2025, 1, 6, 4, 30, tzinfo=timezone.utc)  # a replayed Monday
 
@@ -20,8 +21,10 @@ SIM_NOW = datetime(2025, 1, 6, 4, 30, tzinfo=timezone.utc)  # a replayed Monday
 )
 def test_system_prompt_date_is_sim_clock(monkeypatch, session_config) -> None:
     monkeypatch.setattr(hub_bridge, "agent_now_utc", lambda: SIM_NOW)
-    prompt = ContextBuilder(ToolRegistry(), WorkspaceMemory(), session_config=session_config).build_system_prompt()
-    assert "Monday, January 06, 2025 04:30 UTC" in prompt
+    builder = ContextBuilder(make_registry(), WorkspaceMemory(), session_config=session_config)
+    # The default prompt keeps the date out of the cached system prompt, in the turn's state block.
+    text = "".join(m["content"] for m in builder.build_messages("hi"))
+    assert "Monday, January 06, 2025 04:30 UTC" in text
 
 
 def test_agent_now_utc_reads_replay_clock(monkeypatch) -> None:

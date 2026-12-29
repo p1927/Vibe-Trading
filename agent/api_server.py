@@ -8,6 +8,7 @@ infrastructure lives in ``src.api.{security,models,helpers,state}``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -33,35 +34,22 @@ for _s in ("stdout", "stderr"):
 # ---------------------------------------------------------------------------
 
 from src.api.security import (  # noqa: F401, E402
-    _API_KEY,
-    _CORS_ORIGINS,
+    _get_cors_origins,
     _DEFAULT_CORS_ORIGINS,
-    _DEFAULT_LOOPBACK_HOSTS,
-    _EXTRA_LOOPBACK_HOSTS,
-    _SAFE_BROWSER_METHODS,
     _apply_security_headers,
-    _auth_credential_from_header_or_query,
-    _configured_api_key,
     _consume_sse_ticket,
     _default_gateway_ips,
-    _env_shell_tools_enabled,
     _host_without_port,
-    _is_allowed_loopback_host,
     _is_local_client,
     _is_loopback_bind_host,
-    _is_loopback_origin,
     _mint_sse_ticket,
-    _origin_matches_request_host,
     _parse_cors_origins,
     _parse_extra_cors_origins,
-    _parse_extra_loopback_hosts,
     _redact_query_secrets,
-    _reject_cross_site_browser_request,
     _reject_untrusted_loopback_host,
     _require_shutdown_authorization,
     _security,
     _shell_tools_enabled_for_request,
-    _trusted_docker_loopback_ip,
     _validate_api_auth,
     install_access_log_redaction_filter,
     require_auth,
@@ -90,7 +78,6 @@ from src.api.helpers import (  # noqa: F401, E402
     _coerce_int,
     _ensure_agent_env_file,
     _format_env_value,
-    _FRONTEND_DIST,
     _is_configured_secret,
     _is_spa_html_route,
     _project_relative_path,
@@ -115,11 +102,11 @@ console = Console()
 logger = logging.getLogger(__name__)
 
 from src.api.runtime_activity import runtime_activity_middleware  # noqa: E402
-from src.api.channels_routes import (  # noqa: E402
+from src.api.channels_routes import (  # noqa: F401, E402
     _start_channel_runtime,
     _stop_channel_runtime,
 )
-from src.api.scheduled_routes import (  # noqa: E402
+from src.api.scheduled_routes import (  # noqa: F401, E402
     _start_scheduled_research_executor,
     _stop_scheduled_research_executor,
 )
@@ -140,7 +127,27 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
         await _run_startup_preflight()
         yield
     finally:
-        await _stop_scheduled_research_on_shutdown()
+        from src.scheduling import automation
+
+        from src.notifications import service as notifications
+
+        try:
+            await notifications.stop()
+        finally:
+            try:
+                await _stop_scheduled_research_on_shutdown()
+            finally:
+                await automation.stop()
+        # Reap background work this host owns before its runtime disappears.
+        # Read the existing service rather than _get_session_service(): a
+        # shutdown must not create the very object it is trying to release.
+        import src.api.state as _api_state
+
+        service = getattr(_api_state, "_session_service", None)
+        if service is not None:
+            pending = await asyncio.to_thread(service.shutdown, timeout=5.0)
+            if pending:
+                logger.warning("Background cleanup incomplete at shutdown: %s", pending)
 
 
 app = FastAPI(
@@ -155,7 +162,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_CORS_ORIGINS,
+    allow_origins=_get_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -172,11 +179,7 @@ app.middleware("http")(runtime_activity_middleware)
 from src.api.runs_routes import register_runs_routes  # noqa: E402
 register_runs_routes(app)
 
-from src.api.runs_routes import (  # noqa: F401, E402
-    _load_json_file,
-    _load_csv_to_dict,
-    _build_response_from_run_dir,
-)
+from src.api.runs_routes import _build_response_from_run_dir  # noqa: F401, E402
 from src.api.attribution_routes import register_attribution_routes  # noqa: E402
 register_attribution_routes(app)
 
@@ -184,11 +187,11 @@ register_attribution_routes(app)
 from src.api.sessions_routes import register_sessions_routes  # noqa: E402
 register_sessions_routes(app)
 
-from src.api.sessions_routes import (  # noqa: F401, E402
-    _goal_store,
-    _live_action_frame_from_tool_result,
-    _mandate_proposal_frame_from_tool_result,
-)
+from src.api.research_lab_routes import register_research_lab_routes  # noqa: E402
+register_research_lab_routes(app, require_auth, require_settings_write_auth)
+
+from src.api.project_routes import register_project_routes  # noqa: E402
+register_project_routes(app, require_auth, require_settings_write_auth)
 
 # --- System ---
 from src.api.system_routes import register_system_routes  # noqa: E402
@@ -203,8 +206,10 @@ register_settings_routes(app)
 from src.api.settings_routes import (  # noqa: F401, E402
     _baostock_supported,
     _baostock_installed,
-    _load_llm_providers,
 )
+
+from src.api.custom_provider_routes import register_custom_provider_routes  # noqa: E402
+register_custom_provider_routes(app, require_local_or_auth, require_settings_write_auth)
 
 # --- Uploads ---
 from src.api.uploads_routes import register_uploads_routes  # noqa: E402
@@ -212,27 +217,22 @@ register_uploads_routes(app)
 
 from src.api.uploads_routes import (  # noqa: F401, E402
     MAX_UPLOAD_SIZE,
-    _BLOCKED_UPLOAD_EXT,
-    _BLOCKED_UPLOAD_NAMES,
-    _SHADOW_ID_RE,
     _UPLOAD_CHUNK_SIZE,
 )
 
 # --- Channels ---
 from src.api.channels_routes import register_channels_routes  # noqa: E402
 register_channels_routes(app)
-from src.api.qveris_routes import qveris_router  # noqa: E402  # QVERIS-INTEGRATION
-app.include_router(qveris_router)  # QVERIS-INTEGRATION
+from src.api.channels_config_routes import register_channels_config_routes  # noqa: E402
+register_channels_config_routes(app)
 
-from src.api.channels_routes import (  # noqa: F401, E402
-    ChannelPairingCommandRequest,
-)
 
 # --- Swarm ---
-from src.api.swarm_routes import register_swarm_routes  # noqa: E402
-register_swarm_routes(app)
+from src.api.desk_run_routes import register_desk_run_routes  # noqa: E402
+register_desk_run_routes(app)
+from src.api.desk_routes import register_desk_routes  # noqa: E402
+register_desk_routes(app)
 
-from src.api.swarm_routes import _get_swarm_runtime  # noqa: F401, E402
 
 # --- Live trading ---
 from src.api.live_routes import register_live_routes  # noqa: E402
@@ -242,33 +242,30 @@ from src.api.trade_routes import register_trade_and_watch_routes as _register_tr
 # --- Read-only portfolio dashboard ---
 from src.api.portfolio_routes import register_portfolio_routes  # noqa: E402
 register_portfolio_routes(app)
+from src.api.paper_trade_routes import register_paper_trade_routes  # noqa: E402
+register_paper_trade_routes(app)
 
 from src.api.connection_routes import register_connection_routes  # noqa: E402
 register_connection_routes(app)
 
 from src.api.live_routes import (  # noqa: F401, E402
     CommitMandateRequest,
-    LiveHaltRequest,
-    LiveAuthorizeRequest,
-    LiveRunnerControlRequest,
-    BrokerAuthState,
     MandateLimits,
     ActiveMandateState,
-    RunnerLivenessState,
     LiveBrokerStatus,
-    LiveStatusResponse,
     LiveRunnerUnavailable,
     _runner_tasks,
     _runner_factory,
     _emit_live_event,
     _fetch_broker_ceilings,
-    _known_live_brokers,
-    _oauth_token_present,
+    _live_account_choices,
+    _mandate_account_ref,
     _active_mandate_state,
     _runner_liveness_state,
     _live_broker_adapter,
     _build_live_runner,
     _drive_runner,
+    _stop_live_runners,
     _connector_verify_cache,
     _check_connector_status,
 )
@@ -276,6 +273,8 @@ from src.api.live_routes import (  # noqa: F401, E402
 # --- Autonomous agents ---
 from src.api.autonomous_routes import autonomous_router  # noqa: E402
 app.include_router(autonomous_router)
+from src.api.qveris_routes import qveris_router  # noqa: E402  # QVERIS-INTEGRATION
+app.include_router(qveris_router)  # QVERIS-INTEGRATION
 
 # --- Dual-board advisory/agent UI (2026-08-25-dual-board-advisory-agent-ui) ---
 from src.api.board_routes import board_router  # noqa: E402
@@ -295,7 +294,7 @@ app.include_router(memory_router)
 
 # --- Alpha Zoo ---
 from src.api.alpha_routes import register_alpha_routes  # noqa: E402
-register_alpha_routes(app)
+register_alpha_routes(app, require_write_auth=require_settings_write_auth)
 
 # --- Options analysis ---
 from src.api.options_routes import register_options_routes  # noqa: E402
@@ -308,6 +307,11 @@ register_execution_advisor_routes(app)
 # --- Knowledge engine (module 8) ---
 from src.api.knowledge_engine_routes import register_knowledge_engine_routes  # noqa: E402
 register_knowledge_engine_routes(app)
+from src.api.market_routes import router as market_router  # noqa: E402
+app.include_router(market_router)
+
+from src.api.shannon_routes import register_shannon_routes  # noqa: E402
+register_shannon_routes(app, require_auth)
 
 # --- Auth helpers (SSE tickets) ---
 from src.api.auth_routes import register_auth_routes  # noqa: E402
@@ -331,13 +335,10 @@ from src.api.scheduler_registry_routes import register_scheduler_registry_routes
 register_scheduler_registry_routes(app)
 
 from src.api.scheduled_routes import (  # noqa: E402, F401
-    CreateRunFromPlaybookRequest,
     CreateScheduledRunRequest,
-    PlaybookResponse,
     ScheduledRunResponse,
     _dispatch_scheduled_research_job,
     _get_scheduled_research_executor,
-    _get_scheduled_research_store,
     _scheduled_research_scheduler_enabled,
 )
 
@@ -346,12 +347,14 @@ from src.api.scheduled_routes import (  # noqa: E402, F401
 # Main Entry Point
 # ============================================================================
 
-# CLI entry point (argument parsing, uvicorn/--reload/--dev wiring) lives in
-# src/api/server_main.py — extracted to keep this assembler under its
-# enforced line-count ceiling. Re-exported here as api_server.serve_main for
-# external callers (cli/_legacy.py, the desktop Electron backend manager,
-# tests/test_serve_bind.py).
-from src.api.server_main import serve_main  # noqa: F401, E402
+# CLI entry point lives in src/api/server_cli.py; re-exported here as api_server.serve_main for
+# external callers (cli/commands/dispatch.py, the desktop Electron backend manager, tests).
+def serve_main(argv: list[str] | None = None) -> int:
+    """Start the API server, preserving the module's public CLI entry point."""
+    from src.api.server_cli import serve
+
+    return serve(app, argv, repo_root=Path(__file__).resolve().parent.parent)
+
 
 if __name__ == "__main__":
     raise SystemExit(serve_main())

@@ -32,7 +32,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # lookup, not an import-time-bound name — so patching the real module's attribute here
     # reaches every caller that resolves it this way.
     monkeypatch.setattr(hub_context, "get_hub_dir", lambda: tmp)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     # clear-all rewrites the Nautilus watch registry under <stack root>/log: keep it off the real checkout.
     import trade_integrations.autonomous_agents.nautilus_watch as nautilus_watch
 

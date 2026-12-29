@@ -24,5 +24,6 @@ class TestInferMarket:
     def test_kr_equity(self):
         assert _infer_market(["005930.KS"], "yahoo") == "kr_equity"
 
-    def test_empty_codes_defaults_to_us_equity(self):
-        assert _infer_market([], "yahoo") == "us_equity"
+    def test_empty_codes_infer_no_market(self):
+        # No instruments identify no market, so no default benchmark is chosen.
+        assert _infer_market([], "yahoo") is None

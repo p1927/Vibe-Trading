@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+
+
 import json
 
 import pytest
@@ -73,7 +77,7 @@ def test_tool_is_auto_discovered_by_the_agent_registry() -> None:
     """Creating the module is sufficient to expose the read-only Agent tool."""
     from src.tools import build_registry
 
-    registry = build_registry()
+    registry = build_registry(policy=ToolPolicy.from_config(get_env_config()))
     tool = registry.get("options_payoff")
     assert tool is not None
     assert tool.is_readonly is True
@@ -134,3 +138,16 @@ def test_tool_returns_error_envelopes(kwargs: dict[str, object], expected: str) 
     payload = json.loads(OptionsPayoffTool().execute(**kwargs))
     assert payload["status"] == "error"
     assert expected in payload["error"]
+
+
+def test_overflowing_result_returns_error_envelope_not_exception() -> None:
+    """A finite but extreme multiplier overflows the P&L to inf; it must not raise."""
+    raw = OptionsPayoffTool().execute(
+        legs=[{"option_type": "call", "strike": 100.0, "qty": 10}],
+        entry_spot=100.0,
+        expiry_days=30,
+        multiplier=1e308,
+    )
+    payload = json.loads(raw)
+    assert payload["status"] == "error"
+    assert "non-serializable" in payload["error"]

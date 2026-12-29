@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
 
 from cli.onboard import PROVIDERS as ONBOARD_PROVIDERS
-from src.config.accessor import reset_env_config
-from src.providers import llm, provider_gate
+from src.config.accessor import get_env_config, reset_env_config
+from src.product.tool_policy import ToolPolicy
+from src.providers import llm, provider_gate, settings
 from src.providers.chat import ChatLLM
+
+def _policy() -> ToolPolicy:
+    return ToolPolicy.from_config(get_env_config())
+
 
 _REFUSED = ["gemini", "openai", "anthropic", "openrouter", "openai-codex", "copilot", "ollama", "", None]
 
@@ -17,7 +23,7 @@ _REFUSED = ["gemini", "openai", "anthropic", "openrouter", "openai-codex", "copi
 @pytest.fixture(autouse=True)
 def _gate_on(monkeypatch, _upstream_providers_callable):
     monkeypatch.setattr(provider_gate, "ENFORCE", True)
-    monkeypatch.setattr(llm, "_dotenv_loaded", True)
+    monkeypatch.setattr(settings, "_dotenv_loaded", True)
     for key, value in {
         "LANGCHAIN_PROVIDER": "minimax",
         "LANGCHAIN_MODEL_NAME": "MiniMax-M3",
@@ -33,7 +39,7 @@ def _gate_on(monkeypatch, _upstream_providers_callable):
 @pytest.mark.parametrize("provider", [p for p in _REFUSED if p])
 def test_build_llm_refuses_unserved_provider(provider):
     with pytest.raises(provider_gate.ProviderRefused, match="minimax.*nvidia"):
-        llm.build_llm(provider=provider)
+        llm.build_llm(policy=_policy(), snapshot=settings.resolve_config(environment={**os.environ, "LANGCHAIN_PROVIDER": provider}))
 
 
 @pytest.mark.parametrize("configured", ["gemini", ""])
@@ -41,21 +47,21 @@ def test_build_llm_refuses_configured_env_provider(monkeypatch, configured):
     monkeypatch.setenv("LANGCHAIN_PROVIDER", configured)
     reset_env_config()
     with pytest.raises(provider_gate.ProviderRefused):
-        llm.build_llm()
+        llm.build_llm(policy=_policy())
 
 
 def test_unset_provider_defaults_to_minimax(monkeypatch):
     monkeypatch.delenv("LANGCHAIN_PROVIDER")
     reset_env_config()
-    assert llm.get_env_config().llm.langchain_provider == "minimax"
+    assert get_env_config().llm.langchain_provider == "minimax"
 
 
 def test_minimax_builds():
-    assert llm.build_llm().model_name == "MiniMax-M3"
+    assert llm.build_llm(policy=_policy()).model_name == "MiniMax-M3"
 
 
 def test_nvidia_overflow_fallback_builds():
-    fallback = ChatLLM().build_fallback()
+    fallback = ChatLLM(policy=_policy()).build_fallback()
     assert fallback is not None
     assert fallback.runtime_snapshot.provider == "nvidia"
 
@@ -63,14 +69,14 @@ def test_nvidia_overflow_fallback_builds():
 def test_missing_trade_integrations_fails_loud(monkeypatch):
     monkeypatch.setitem(sys.modules, "trade_integrations.dataflows.model_adapters.registry", None)
     with pytest.raises(RuntimeError, match="not importable"):
-        llm.build_llm()
+        llm.build_llm(policy=_policy())
 
 
 def test_lists_offer_only_served_providers_primary_first():
     offered = provider_gate.offered_providers(ONBOARD_PROVIDERS, lambda item: item.key)
     assert [p.key for p in offered] == ["minimax", "nvidia"]
 
-    import cli._legacy as legacy
+    from cli.commands import common as legacy
 
     choices = provider_gate.offered_providers(legacy._PROVIDER_CHOICES, lambda item: item["provider"])
     assert [item["provider"] for item in choices] == ["minimax", "nvidia"]

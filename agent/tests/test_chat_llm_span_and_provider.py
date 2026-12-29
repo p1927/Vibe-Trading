@@ -3,7 +3,7 @@
 * ``chat()`` / ``stream_chat()`` wrapped the whole call in ``try ... except ImportError`` to make the
   observability span optional; an ImportError raised *inside* the call (a lazy import in the
   provider stack) was swallowed and the request re-sent, a second, billed, side-effect-bearing call.
-* ``_parse_response`` read the globally configured provider, so a ``build_fallback()`` instance
+* Response parsing read the globally configured provider, so a ``build_fallback()`` instance
   (different provider) parsed MiniMax ``<think>`` blocks wrongly in both directions.
 """
 
@@ -15,6 +15,8 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from src.providers.chat import ChatLLM
+from src.providers.minimax_content import strip_response_think
+from src.providers.response import parse_response
 
 
 def _chat_llm(invoke):
@@ -68,8 +70,8 @@ def test_think_blocks_follow_the_producing_provider_not_the_configured_one(monke
     reset_env_config()
     message = AIMessage(content="<think>plan</think>answer")
 
-    minimax = ChatLLM._parse_response(message, "minimax")
-    other = ChatLLM._parse_response(message, "nvidia")
+    minimax = strip_response_think(parse_response(message), "minimax")
+    other = strip_response_think(parse_response(message), "nvidia")
 
     assert (minimax.content, minimax.reasoning_content) == ("answer", "plan")
     assert other.content == "<think>plan</think>answer"

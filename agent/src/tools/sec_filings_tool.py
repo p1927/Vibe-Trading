@@ -1,4 +1,4 @@
-"""Read-only tool: U.S. SEC EDGAR filing index + XBRL GAAP metric series.
+"""Read-only U.S. SEC filing index, cited document excerpts and XBRL series.
 
 The U.S. SEC publishes free, no-auth JSON for every reporting company: a recent
 filing index (10-K / 10-Q / 8-K and friends) and the full set of XBRL financial
@@ -6,10 +6,12 @@ concepts the company has reported. This tool wraps both behind the project's
 BaseTool contract and the frozen, IP-throttled SEC client so the agent never
 hits ``sec.gov`` un-throttled and never re-implements provider plumbing.
 
-Two answers from one tool:
+The tool can return:
 
 * a list of recent filings (optionally filtered to one ``form`` such as 10-K),
-  each with accession number, filing/report dates, and the primary document URL;
+  each with accession number, filing/report dates, and the primary document URL.
+  Timezone-aware SEC acceptance timestamps are included when available;
+* bounded passages from one indexed HTML document when an accession is selected;
 * when ``metric`` is given, the reported time series for a single us-gaap
   concept (e.g. ``Revenues``, ``NetIncomeLoss``) drawn from XBRL companyfacts.
 
@@ -19,21 +21,36 @@ an error envelope.
 
 from __future__ import annotations
 
+
 import json
+import re
+from datetime import datetime
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from backtest.loaders import sec_frames
 from backtest.loaders.sec_edgar_client import (
     cik_for,
     get_company_facts,
+    get_primary_document,
     get_submissions,
 )
+from src.tools._result_paging import clamp_limit
+from src.tools.tool_errors import tool_error as _error
 from src.agent.tools import BaseTool
+from src.data_gateway.reads import public_data_read
 from src.tools._result_paging import fit_records
+from src.tools._sec_filing_text import extract_excerpts, item_number
+from src.utils.numeric import optional_float as _to_number
 
 # Hard caps so a long filing history or metric series cannot bloat the payload.
 _MAX_LIMIT = 40
 _DEFAULT_LIMIT = 20
+_clamp_limit = partial(clamp_limit, default=_DEFAULT_LIMIT, maximum=_MAX_LIMIT)
+SEC_RECENT_INDEX_LIMITATION = (
+    f"SEC acquisition reads at most {_MAX_LIMIT} recent submissions matching each form. "
+    "Pagination stays inside that window and cannot reach older SEC submissions index files."
+)
 
 # SEC primary-document URLs are built from the un-padded CIK + the accession
 # number with its dashes stripped.
@@ -41,7 +58,7 @@ _DOC_BASE = "https://www.sec.gov/Archives/edgar/data"
 
 
 class SecFilingsTool(BaseTool):
-    """List recent SEC filings and optionally one XBRL us-gaap metric series."""
+    """List filings, read one selected filing, or look up an XBRL metric series."""
 
     name = "get_sec_filings"
     description = (
@@ -49,8 +66,14 @@ class SecFilingsTool(BaseTool):
         "filings (10-K / 10-Q / 8-K, etc.) with accession number, filing and "
         "report dates, and the primary-document URL; or, when 'metric' is given, "
         "the reported XBRL us-gaap financial series for that concept (e.g. "
-        "Revenues, NetIncomeLoss, Assets). Markets: United States only. "
+        "Revenues, NetIncomeLoss, Assets). Pass a listed accession_number to "
+        "read citable excerpts from that filing, optionally scoped to an SEC item. "
+        "Markets: United States only. "
         'Example: {"ticker": "AAPL", "form": "10-K", "limit": 5}.'
+    )
+    catalog_summary = (
+        "Fetch SEC EDGAR filing lists, XBRL financial series and citable filing excerpts for "
+        "US-listed companies only."
     )
     parameters = {
         "type": "object",
@@ -78,20 +101,32 @@ class SecFilingsTool(BaseTool):
                     "carries the reported time series for that concept."
                 ),
             },
+            "accession_number": {
+                "type": "string",
+                "description": "Read HTML or Form 4/4-A ownership XML by indexed accession. Amendments require a verified original.",
+            },
+            "item": {
+                "type": "string",
+                "description": "Optional SEC item number within the selected filing, e.g. '1A' or '2.02'.",
+            },
+            "find": {
+                "type": "string",
+                "description": "Literal in indexed HTML passages, e.g. Intelligent Cloud. Omit find with source_offset as offset for context.",
+            },
             "offset": {
                 "type": "integer",
                 "description": (
-                    "Index of the first filing to return, newest first; "
-                    "defaults to 0. Filings are returned whole and only as many "
-                    "as fit one result — read paging.total and paging.next_offset "
-                    "and call again to continue."
+                    "Zero-based index of the first filing, or the first passage "
+                    "within the selected document or item. Pass paging.next_offset "
+                    "with the same selection to continue."
                 ),
             },
             "limit": {
                 "type": "integer",
                 "description": (
                     f"Maximum number of most-recent filings and metric points to "
-                    f"return (1-{_MAX_LIMIT}). Defaults to {_DEFAULT_LIMIT}."
+                    f"return (1-{_MAX_LIMIT}). Defaults to {_DEFAULT_LIMIT}. "
+                    "Document pages return up to four passages."
                 ),
                 "default": _DEFAULT_LIMIT,
             },
@@ -99,12 +134,15 @@ class SecFilingsTool(BaseTool):
         "required": ["ticker"],
     }
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
-        """Resolve the ticker, fetch filings/facts, and return a JSON envelope.
+        """Resolve the ticker and return indexed filings, facts or a cited excerpt.
 
         Args:
             **kwargs: ``ticker`` (required U.S. symbol), optional ``form`` filter,
-                optional ``metric`` (us-gaap concept), and optional ``limit``.
+                optional ``metric`` (us-gaap concept), ``limit`` and ``offset``.
+                Supply ``accession_number`` for document mode and optionally
+                ``item`` to select a numbered section.
 
         Returns:
             A JSON string envelope. On success:
@@ -112,6 +150,9 @@ class SecFilingsTool(BaseTool):
             "paging": {...}, "data": {"ticker", "cik", "filings": [...],
             "metric": {...}}}`` (``metric`` present only when requested).
             ``filings`` is paged: read ``paging.next_offset`` to continue.
+            Document results carry ``data.filing``, ``data.excerpts`` and
+            ``data.truncated`` for the selected document or item. Continue with
+            the top-level ``paging.next_offset``.
             On failure:
             ``{"ok": false, "error": str}``.
         """
@@ -126,7 +167,37 @@ class SecFilingsTool(BaseTool):
         metric = kwargs.get("metric")
         metric_name = metric.strip() if isinstance(metric, str) and metric.strip() else None
 
+        accession = kwargs.get("accession_number")
+        item = kwargs.get("item")
+        find = kwargs.get("find")
+        if find is not None:
+            if not accession or not isinstance(find, str) or not 1 <= len(find.strip()) <= 120:
+                return _error("find requires accession_number and a literal of 1-120 characters")
+            find = find.strip()
+        if accession is not None:
+            if not isinstance(accession, str) or not re.fullmatch(
+                r"[0-9]{10}-[0-9]{2}-[0-9]{6}", accession
+            ):
+                return _error(
+                    "accession_number must be a dashed SEC accession from the filing index"
+                )
+            if metric_name:
+                return _error(
+                    "Request the filing document and XBRL metric in separate calls"
+                )
+        if item is not None:
+            if accession is None:
+                return _error("item requires accession_number")
+            try:
+                item = item_number(item)
+            except ValueError as exc:
+                return _error(str(exc))
+
         limit = _clamp_limit(kwargs.get("limit", _DEFAULT_LIMIT))
+        try:
+            offset = max(int(kwargs.get("offset") or 0), 0)
+        except (TypeError, ValueError, OverflowError):
+            return _error("offset must be an integer")
 
         try:
             cik = cik_for(ticker)
@@ -140,7 +211,105 @@ class SecFilingsTool(BaseTool):
         except Exception as exc:  # noqa: BLE001 - surface any fetch failure as envelope
             return _error(f"SEC submissions request failed: {exc}")
 
-        filings = _parse_filings(submissions, form_filter, cik)
+        filings = _parse_filings(
+            submissions, form_filter, cik, accession_number=accession
+        )
+        if accession is not None:
+            if not filings:
+                return _error(
+                    f"Accession {accession} was not found in the matching recent filings for {ticker}"
+                )
+            filing = filings[0]
+            citation = {
+                key: filing[key]
+                for key in ("form", "filing_date", "accession_number", "document_url", "accepted_at")
+                if key in filing
+            }
+            data = {"ticker": ticker, "cik": cik, "filing": citation, "item": item}
+            qualified = ticker if ticker.endswith(".US") else ticker + ".US"
+            hints = {}
+            if citation["form"] in ("10-Q", "10-K", "10-Q/A", "10-K/A"):
+                hints["project_hint"] = (
+                    "For requested structured financial records, use the existing hypothesis idea_id, not project_id: "
+                    "project_write(action=research,id=idea_id,config={schema:financial-facts/v1,input:{subject:"
+                    + qualified + ",sec_accession:" + accession + "}}). "
+                    "This reads this exact filing's income, cash flow, balance points and diluted shares when reported. "
+                    "It retains quarterly versus YTD units. Reimport if an older snapshot lacks balance fields; "
+                    "do not recreate them through metric-window or full-document paging."
+                )
+            if citation["form"] in ("10-Q", "10-K", "10-Q/A", "10-K/A", "8-K", "8-K/A"):
+                hints["material_hint"] = (
+                    "To save an original SEC item for comparison or an evidence matrix use "
+                    "project_write(action=research,id=idea_id,config={schema:filing-section/v1,input:{subject:"
+                    + qualified + ",sec_accession:" + accession + ",item:"
+                    + (item or "the selected SEC item number") + "}}). "
+                    "The service preserves the full selected item, first receipt and SEC acceptance without copying its pages."
+                )
+            try:
+                if not citation["document_url"]:
+                    raise ValueError(
+                        "The submissions index has no primary document URL"
+                    )
+                if not citation["filing_date"] or not citation["form"]:
+                    raise ValueError(
+                        "The submissions index lacks the form or filing date required for a citation"
+                    )
+                if citation["form"] in ("4", "4/A"):
+                    from src.projects.updates import indexed_ownership
+                    from src.tools._result_paging import page_metadata
+
+                    if find or item is not None:
+                        raise ValueError("Omit item for ownership transactions" if not find else
+                                         "find only applies to HTML filings")
+                    _, ownership, raw = indexed_ownership(ticker, cik, citation)
+                    rows = ownership.pop("rows")
+                    page = rows[offset:offset + min(10, limit)]
+                    data.update(ownership=dict(ownership, rows=page), xml_url=raw)
+                    hints["project_hint"] = (
+                        "For a requested reusable ownership record, use the existing hypothesis idea_id: "
+                        "project_write(action=research,id=idea_id,config={schema:ownership/v1,input:{instrument:"
+                        + qualified + ",sec_accession:" + accession + "}}). "
+                        "The service imports this indexed XML and original acceptance; read back its actual revision ID."
+                    )
+                    hints["reaction_hint"] = (
+                        "If the user asks for a saved event-reaction study, first save that ownership record, "
+                        "then discover project(action=research,query=event-reaction/v1). Supply the returned "
+                        "ownership revision, qualified instrument/benchmark and market_result from one complete "
+                        "daily get_market_data receipt. The host derives paired returns and first later session; "
+                        "do not hand-assemble Series/DataFrame arrays or treat the trade date as publication."
+                    )
+                    return json.dumps(dict(ok=True, market="US", source="sec_edgar",
+                                           paging=page_metadata(len(rows), offset, len(page)), data=data, **hints))
+                html = get_primary_document(citation["document_url"])
+                document = extract_excerpts(html, item, offset=offset, limit=limit, find=find)
+                if find:
+                    data["find"] = find
+                data.update(
+                    excerpts=document["excerpts"], truncated=document["truncated"]
+                )
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 - preserve the filing citation on read failure
+                return json.dumps(
+                    {
+                        "ok": False,
+                        "source": "sec_edgar",
+                        "error": str(exc),
+                        "data": data,
+                        **hints,
+                    }
+                )
+            return json.dumps(
+                {
+                    "ok": True,
+                    "market": "US",
+                    "source": "sec_edgar",
+                    "paging": document["paging"],
+                    "data": data,
+                    **hints,
+                },
+                ensure_ascii=False,
+            )
 
         metric_block: Dict[str, Any] | None = None
         if metric_name is not None:
@@ -150,11 +319,6 @@ class SecFilingsTool(BaseTool):
                 return _error(f"SEC companyfacts request failed: {exc}")
             metric_block = _parse_metric(facts, metric_name, limit)
 
-        try:
-            offset = max(int(kwargs.get("offset") or 0), 0)
-        except (TypeError, ValueError):
-            return _error("offset must be an integer")
-
         # The filing index is the bulk of this envelope — 12,077 of 12,190
         # characters for a bare AAPL call, i.e. the default request already
         # overflowed the result budget and lost its tail without saying so.
@@ -162,6 +326,12 @@ class SecFilingsTool(BaseTool):
             data: Dict[str, Any] = {"ticker": ticker, "cik": cik, "filings": page}
             if metric_block is not None:
                 data["metric"] = metric_block
+            if any(f.get("form") in ("10-Q", "10-K", "10-Q/A", "10-K/A") for f in page):
+                data["project_hint"] = (
+                    "For requested structured facts use project_write action=research with idea id, "
+                    "config.schema=financial-facts/v1 and input={subject:qualified symbol,sec_accession:accession_number}. "
+                    "One filing per revision. No need to page the entire filing."
+                )
             return {
                 "ok": True,
                 "market": "US",
@@ -170,20 +340,15 @@ class SecFilingsTool(BaseTool):
                 "data": data,
             }
 
-        return fit_records(filings, offset, _build)
-
-
-def _clamp_limit(value: Any) -> int:
-    """Coerce a requested count into the supported ``1.._MAX_LIMIT`` range."""
-    try:
-        n = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return _DEFAULT_LIMIT
-    return max(1, min(n, _MAX_LIMIT))
+        return fit_records(filings, offset, _build, max_records=limit)
 
 
 def _parse_filings(
-    submissions: Any, form_filter: Optional[str], cik: str
+    submissions: Any,
+    form_filter: Optional[str],
+    cik: str,
+    *,
+    accession_number: str | None = None,
 ) -> List[Dict[str, Any]]:
     """Extract recent filings from a submissions payload, newest first.
 
@@ -197,6 +362,7 @@ def _parse_filings(
         submissions: Decoded submissions JSON.
         form_filter: Upper-cased form type to keep, or ``None`` for all forms.
         cik: The company CIK, used to build primary-document URLs.
+        accession_number: Match this exact accession across the recent index, when supplied.
 
     Returns:
         A list of normalized filing dicts (already newest-first from the SEC),
@@ -209,6 +375,7 @@ def _parse_filings(
     forms = recent.get("form") or []
     accessions = recent.get("accessionNumber") or []
     filing_dates = recent.get("filingDate") or []
+    acceptance_times = recent.get("acceptanceDateTime") or []
     report_dates = recent.get("reportDate") or []
     primary_docs = recent.get("primaryDocument") or []
     descriptions = recent.get("primaryDocDescription") or []
@@ -219,18 +386,26 @@ def _parse_filings(
         if form_filter is not None and form_type.upper() != form_filter:
             continue
         accession = _at(accessions, idx)
-        out.append(
-            {
-                "form": form_type or None,
-                "accession_number": accession,
-                "filing_date": _at(filing_dates, idx),
-                "report_date": _at(report_dates, idx) or None,
-                "primary_document": _at(primary_docs, idx) or None,
-                "description": _at(descriptions, idx) or None,
-                "document_url": _document_url(cik, accession, _at(primary_docs, idx)),
-            }
-        )
-        if len(out) >= _MAX_LIMIT:
+        if accession_number is not None and accession != accession_number:
+            continue
+        row = {
+            "form": form_type or None,
+            "accession_number": accession,
+            "filing_date": _at(filing_dates, idx),
+            "report_date": _at(report_dates, idx) or None,
+            "primary_document": _at(primary_docs, idx) or None,
+            "description": _at(descriptions, idx) or None,
+            "document_url": _document_url(cik, accession, _at(primary_docs, idx)),
+        }
+        accepted = _at(acceptance_times, idx)
+        if accepted:
+            try:
+                if datetime.fromisoformat(accepted).utcoffset() is not None:
+                    row["accepted_at"] = accepted
+            except ValueError:
+                pass  # A malformed source timestamp supplies no intraday availability.
+        out.append(row)
+        if accession_number is not None or len(out) >= _MAX_LIMIT:
             break
     return out
 
@@ -298,7 +473,7 @@ def _parse_metric(facts: Any, metric_name: str, limit: int) -> Dict[str, Any]:
     if not isinstance(units, dict) or not units:
         return base
 
-    unit_key, rows = _pick_unit(units)
+    unit_key, rows = sec_frames.pick_unit(units)
     base["unit"] = unit_key
 
     points = [p for p in (_normalize_point(r) for r in rows) if p is not None]
@@ -318,23 +493,6 @@ def _parse_metric(facts: Any, metric_name: str, limit: int) -> Dict[str, Any]:
     )
     base["points"] = points[-limit:] if limit > 0 else points
     return base
-
-
-def _pick_unit(units: Dict[str, Any]) -> tuple[str, List[Any]]:
-    """Choose the unit bucket with the most reported rows.
-
-    Args:
-        units: The ``units`` mapping of a us-gaap concept.
-
-    Returns:
-        ``(unit_key, rows)`` for the richest unit; ``rows`` is ``[]`` when none.
-    """
-    best_key = ""
-    best_rows: List[Any] = []
-    for key, rows in units.items():
-        if isinstance(rows, list) and len(rows) >= len(best_rows):
-            best_key, best_rows = str(key), rows
-    return best_key, best_rows
 
 
 def _normalize_point(row: Any) -> Optional[Dict[str, Any]]:
@@ -383,18 +541,3 @@ def _at(seq: Any, idx: int) -> Optional[str]:
         return None
     text = str(value).strip()
     return text or None
-
-
-def _to_number(value: Any) -> Optional[float]:
-    """Coerce a fact value to ``float``, or ``None`` when absent/non-numeric."""
-    if value is None or value == "":
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _error(message: str) -> str:
-    """Render a failure envelope as a JSON string."""
-    return json.dumps({"ok": False, "error": message}, ensure_ascii=False)

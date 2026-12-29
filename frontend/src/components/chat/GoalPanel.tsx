@@ -3,19 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, Pencil, Play, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type GoalSnapshot } from "@/lib/api";
+import { criterionCovered, criterionEvidenceCount, isCriterionStatusMet } from "@/lib/goal-criteria";
 import { useConfirm } from "@/components/common/useConfirm";
-
-function isCriterionStatusMet(status: string): boolean {
-  return !["", "pending", "open", "unsatisfied"].includes(status.toLowerCase());
-}
-
-function criterionEvidenceCount(snapshot: GoalSnapshot, criterionId: string): number {
-  return snapshot.evidence.filter((item) => item.criterion_id === criterionId).length;
-}
-
-export function criterionCovered(snapshot: GoalSnapshot, criterion: GoalSnapshot["criteria"][number]): boolean {
-  return isCriterionStatusMet(criterion.status) || criterionEvidenceCount(snapshot, criterion.criterion_id) > 0;
-}
 
 function getGoalProgress(snapshot: GoalSnapshot): {
   met: number;

@@ -113,3 +113,18 @@ def test_a_widget_tool_result_binds_without_any_event_stream_subscriber(monkeypa
     plan_widget_hook.bind_plan_widget_from_tool_result("s1", {**result, "tool": "record_autonomous_decision"})
 
     assert bound == [("s1", "tp_NIFTY_abc123def456")]
+
+
+def test_session_events_bind_only_a_finished_tool_call(monkeypatch) -> None:
+    """The session kernel reports tool results as items; binding reads them in that shape."""
+    from src.session import service_hooks
+    from src.trade import plan_widget_hook
+
+    bound: list[tuple[str, dict]] = []
+    monkeypatch.setattr(plan_widget_hook, "bind_plan_widget_from_tool_result", lambda sid, data: bound.append((sid, data)))
+    item = {"type": "tool_result", "tool_call_id": "c1", "name": "build_trade_plan_widget", "status": "ok", "content": "{}"}
+
+    service_hooks.bind_plan_widget("s1", "item.started", {"kind": "tool.started", "item": item})
+    service_hooks.bind_plan_widget("s1", "item.completed", {"kind": "tool.completed", "item": item})
+
+    assert bound == [("s1", {"tool": "build_trade_plan_widget", "status": "ok", "preview": "{}", "call_id": "c1"})]

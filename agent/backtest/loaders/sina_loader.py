@@ -22,7 +22,7 @@ from typing import Dict, List, Optional
 import pandas as pd
 
 from backtest.loaders._http import resolve_min_interval, throttled_get
-from backtest.loaders.base import cached_loader_fetch, validate_date_range
+from backtest.loaders.base import _fetch_cached_batch, validate_date_range
 from backtest.loaders.registry import register
 
 logger = logging.getLogger(__name__)
@@ -125,6 +125,7 @@ class DataLoader:
 
     name = "sina"
     markets = {"us_equity"}
+    volume_units = {"us_equity": "shares"}  # US_MinKService daily v is not board lots.
     requires_auth = False
 
     def __init__(self) -> None:
@@ -162,23 +163,15 @@ class DataLoader:
             raise ValueError(f"Unsupported interval {interval!r}; sina is daily-only")
         validate_date_range(start_date, end_date)
 
-        result: Dict[str, pd.DataFrame] = {}
-        for code in codes:
-            try:
-                df = cached_loader_fetch(
-                    source=self.name,
-                    symbol=code,
-                    timeframe=interval,
-                    start_date=start_date,
-                    end_date=end_date,
-                    fields=None,
-                    fetch=lambda code=code: self._fetch_one(code, start_date, end_date),
-                )
-                if df is not None and not df.empty:
-                    result[code] = df
-            except Exception as exc:
-                logger.warning("sina failed for %s: %s", code, exc)
-        return result
+        frames = _fetch_cached_batch(
+            self.name, codes, interval, start_date, end_date,
+            self._fetch_one, logger,
+        )
+        # The daily endpoint returns exchange dates ("d"), not UTC instants.
+        # Attach this after cache lookup as older cached frames lack attributes.
+        for frame in frames.values():
+            frame.attrs.update(timezone="America/New_York", timestamp_basis="session_date")
+        return frames
 
     def _fetch_one(
         self, code: str, start_date: str, end_date: str,

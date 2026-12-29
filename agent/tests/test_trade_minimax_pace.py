@@ -14,8 +14,10 @@ from trade_integrations.dataflows.model_adapters.minimax_queue import apace_http
 
 def _build(env: dict[str, str]) -> dict[str, object]:
     import src.providers.llm as llm_mod
+    from src.providers import settings
+    from src.config.accessor import get_env_config, reset_env_config
+    from src.product.tool_policy import ToolPolicy
 
-    llm_mod._dotenv_loaded = True
     captured: dict[str, object] = {}
 
     class _FakeChatOpenAI:
@@ -23,8 +25,10 @@ def _build(env: dict[str, str]) -> dict[str, object]:
             captured.update(kwargs)
 
     with patch.dict(os.environ, env, clear=True):
-        with patch.object(llm_mod, "ChatOpenAIWithReasoning", _FakeChatOpenAI):
-            llm_mod.build_llm()
+        with patch.object(settings, "_dotenv_loaded", True), \
+                patch.object(llm_mod.openai_adapter, "ChatOpenAIWithReasoning", _FakeChatOpenAI):
+            reset_env_config()
+            llm_mod.build_llm(policy=ToolPolicy.from_config(get_env_config()))
     return captured
 
 

@@ -26,10 +26,6 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
-      # websockets is likewise capped by our tree: langgraph-sdk 0.4.2 requires
-      # websockets<16, so a bump to 16.x is unresolvable. Drop this once
-      # langgraph-sdk widens its range.
-      - dependency-name: "websockets"
       # ccxt 4.5.71 still exact-pins most of its transitive closure, and every
       # package below is held at precisely the version declared by ccxt. They
       # cannot move independently, so a Dependabot PR touching any of them is
@@ -50,6 +46,9 @@ updates:
       - dependency-name: "attrs"
       - dependency-name: "certifi"
       - dependency-name: "cffi"
+      # curl-cffi 0.17.0 requires cffi>=2.1.1; ccxt 4.5.91 pins 2.0.0.
+      - dependency-name: "curl-cffi"
+        versions: ["0.17.0"]
       - dependency-name: "charset-normalizer"
       - dependency-name: "coincurve"
       - dependency-name: "frozenlist"

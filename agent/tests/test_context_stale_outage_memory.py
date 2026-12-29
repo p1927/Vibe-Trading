@@ -1,106 +1,34 @@
-"""ContextBuilder auto-recall must flag stale outage/error memories.
+"""Recall flags an old outage-shaped note as unverified (.claude/backlog/items/2026-08-29-autonomous-agent-retry-fix-not-live-effective.md).
 
-Regression coverage for
-.claude/backlog/items/2026-08-29-autonomous-agent-retry-fix-not-live-effective.md: a recalled
-memory describing a past infra failure (a NameError, "backend broken", ...) is a snapshot of
-system state at write time, not a durable fact. Past a short trust window, ContextBuilder must
-inject it with an explicit "reverify before trusting" wrapper rather than as plain fact — this is
-what stopped the model from confidently restating a long-resolved outage instead of calling the
-real tool.
+The write guard refuses new ones; this covers notes the user wrote or that predate the guard.
 """
 
 from __future__ import annotations
 
-import time
+from datetime import timedelta
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
-from src.agent.context import ContextBuilder
-from src.agent.memory import WorkspaceMemory
-from src.agent.tools import ToolRegistry
-from src.memory.persistent import MemoryEntry
+from src.memory import store as memory_store
+from src.memory.recall import recall_block
+from src.memory.store import MemoryStore
 
 
-def _entry(title: str, description: str, age_seconds: float) -> MemoryEntry:
-    return MemoryEntry(
-        path=Path("/tmp/fake.md"),
-        title=title,
-        description=description,
-        memory_type="project",
-        body="some body text",
-        modified_at=time.time() - age_seconds,
-        created_at=time.time() - age_seconds,
-    )
-
-
-def _builder() -> ContextBuilder:
-    registry = ToolRegistry()
-    memory = MagicMock(spec=WorkspaceMemory)
-    return ContextBuilder(registry=registry, memory=memory)
-
-
-class TestIsStaleOutageMemory:
-    def test_fresh_outage_note_not_flagged(self) -> None:
-        entry = _entry(
-            "OpenAlgo backend os NameError still active",
-            "backend broken",
-            age_seconds=60,
-        )
-        assert ContextBuilder._is_stale_outage_memory(entry) is False
-
-    def test_old_outage_note_flagged(self) -> None:
-        entry = _entry(
-            "OpenAlgo backend os NameError still active",
-            "backend broken",
-            age_seconds=3 * 3600,
-        )
-        assert ContextBuilder._is_stale_outage_memory(entry) is True
-
-    def test_old_non_outage_note_not_flagged(self) -> None:
-        entry = _entry(
-            "User prefers short strangle sizing",
-            "risk preference note",
-            age_seconds=3 * 3600,
-        )
-        assert ContextBuilder._is_stale_outage_memory(entry) is False
-
-
-class TestBuildMessagesWrapsStaleOutageRecall:
-    def test_stale_outage_recall_gets_unverified_wrapper(self) -> None:
-        stale_entry = _entry(
-            "OpenAlgo backend os NameError still active on 25AUG26",
-            "OpenAlgo backend os NameError still active on 25AUG26",
-            age_seconds=3 * 3600,
-        )
-        persistent_memory = MagicMock()
-        persistent_memory.find_relevant.return_value = [stale_entry]
-
-        builder = _builder()
-        builder._persistent_memory = persistent_memory
-
-        messages = builder.build_messages("Please retry now and report tool results.")
-        user_content = messages[-1]["content"]
-
-        assert "<recalled-memories>" in user_content
-        assert "UNVERIFIED" in user_content
-        assert "re-check current state" in user_content
-
-    def test_fresh_recall_has_no_wrapper(self) -> None:
-        fresh_entry = _entry(
-            "OpenAlgo backend os NameError still active on 29AUG26",
-            "OpenAlgo backend os NameError still active on 29AUG26",
-            age_seconds=60,
-        )
-        persistent_memory = MagicMock()
-        persistent_memory.find_relevant.return_value = [fresh_entry]
-
-        builder = _builder()
-        builder._persistent_memory = persistent_memory
-
-        messages = builder.build_messages("Please retry now and report tool results.")
-        user_content = messages[-1]["content"]
-
-        assert "<recalled-memories>" in user_content
-        assert "UNVERIFIED" not in user_content
+@pytest.mark.parametrize(
+    ("name", "age", "flagged"),
+    [
+        ("OpenAlgo backend NameError still active", timedelta(hours=3), True),
+        ("OpenAlgo backend NameError still active", timedelta(seconds=60), False),
+        ("short strangle sizing preference", timedelta(hours=3), False),
+    ],
+)
+def test_recall_wrapper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, age: timedelta, flagged: bool) -> None:
+    store = MemoryStore(tmp_path)
+    now = memory_store.utc_now()
+    with monkeypatch.context() as patched:
+        patched.setattr(memory_store, "utc_now", lambda: now - age)
+        store.save(name, "body text", "context", source="user")
+    block = recall_block(store, name, new_session=False)
+    assert name in block
+    assert ("UNVERIFIED" in block) is flagged

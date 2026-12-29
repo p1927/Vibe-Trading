@@ -141,21 +141,6 @@ def _resolve_paper(
     return CredentialResolution(LongbridgeCredentials(**values), "environment", (), ())
 
 
-def require_longbridge_credentials(
-    runtime_root: Path | None = None,
-    *,
-    paper: bool = False,
-) -> LongbridgeCredentials:
-    """Return resolved credentials or raise a field-only diagnostic error."""
-    resolution = resolve_longbridge_credentials(runtime_root, paper=paper)
-    if resolution.credentials is not None:
-        return resolution.credentials
-    if resolution.conflict_fields:
-        raise LongbridgeCredentialError("credentials_conflict", resolution.conflict_fields)
-    code = "credentials_missing" if resolution.source is None else "credentials_partial"
-    raise LongbridgeCredentialError(code, resolution.missing_fields)
-
-
 def _environment_values() -> dict[str, str]:
     data = get_env_config().data
     return {

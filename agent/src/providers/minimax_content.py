@@ -96,3 +96,29 @@ class ThinkBlockStreamFilter:
         text = self._buffer
         self._buffer = ""
         return text, ""
+
+
+def think_filtered(provider: str, on_text, on_reasoning):
+    """Wrap stream callbacks so MiniMax ``<think>`` text reaches ``on_reasoning``, not the answer.
+
+    Returns ``(on_text, flush)``; call ``flush()`` once after the stream ends.
+    """
+    if provider != "minimax" or on_text is None:
+        return on_text, lambda: None
+    think = ThinkBlockStreamFilter()
+
+    def emit(answer: str, reasoning: str) -> None:
+        if reasoning and on_reasoning:
+            on_reasoning(reasoning)
+        if answer:
+            on_text(answer)
+
+    return lambda delta: emit(*think.feed(delta)), lambda: emit(*think.flush())
+
+
+def strip_response_think(response, provider: str):
+    """Move MiniMax ``<think>`` blocks in ``response.content`` into ``reasoning_content``."""
+    if provider == "minimax" and response.content:
+        response.content, thinking = split_minimax_think_blocks(response.content)
+        response.reasoning_content = merge_reasoning(response.reasoning_content, thinking)
+    return response

@@ -18,7 +18,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { localizeToolName } from "@/lib/tools";
+import { backtestStage, localizeToolName } from "@/lib/tools";
+import { LiveObservations } from "./LiveObservations";
 import { ToolProgressIndicator } from "@/components/chat/ToolProgressIndicator";
 import type { AgentActivity } from "@/stores/agent";
 
@@ -28,6 +29,13 @@ interface ActivityLineProps {
   reasoningTail?: string;
   onContinue?: () => void;
   onReattach?: () => void;
+  /**
+   * `summary`: one line with no expandable details, for a turn's end, whose
+   * steps are already shown above it.
+   */
+  variant?: "default" | "summary";
+  /** List the steps in the details (off when they are shown inline elsewhere). */
+  showSteps?: boolean;
 }
 
 const ACTIVE_STATES = new Set<AgentActivity["state"]>([
@@ -64,6 +72,8 @@ export const ActivityLine = memo(function ActivityLine({
   reasoningTail,
   onContinue,
   onReattach,
+  variant = "default",
+  showSteps = true,
 }: ActivityLineProps): JSX.Element {
   const { t } = useTranslation();
   const detailsId = useId();
@@ -115,6 +125,13 @@ export const ActivityLine = memo(function ActivityLine({
   const stepsLabel = t("agent.activity.steps" as never, { count: stepCount });
   const verb = t(`agent.activity.verbs.${activity.verb}` as never);
   const newestStep = activity.steps[activity.steps.length - 1];
+  const prices = useMemo(() => {
+    if (!showSteps) return;
+    for (let i = activity.steps.length - 1; i >= 0; i--) {
+      const step = activity.steps[i];
+      if (step.tool === "get_market_data") return step.prices;
+    }
+  }, [activity.steps, showSteps]);
 
   const summary = useMemo(() => {
     if (activity.state === "stopped") {
@@ -126,12 +143,46 @@ export const ActivityLine = memo(function ActivityLine({
     if (activity.state === "failed") {
       return `${t("agent.activity.failed" as never)} · ${stepsLabel} · ${elapsed}`;
     }
+    if (activity.state === "interrupted") {
+      return `${t("agent.activity.interrupted" as never)} · ${stepsLabel} · ${elapsed}`;
+    }
     if (activity.state === "done") {
       return `${t("agent.activity.done" as never)} · ${stepsLabel} · ${elapsed}`;
     }
-    const latest = newestStep ? localizeToolName(newestStep.tool) : "";
+    const latest = newestStep
+      ? backtestStage(newestStep.tool, newestStep.progress?.stage) || localizeToolName(newestStep.tool)
+      : "";
     return [verb, latest, elapsed, stepsLabel].filter(Boolean).join(" · ");
   }, [activity.state, elapsed, newestStep, stepsLabel, t, verb]);
+
+  if (variant === "summary") {
+    const action = activity.state === "stopped" && onContinue
+      ? { label: t("agent.activity.continue" as never), onClick: onContinue }
+      : activity.state === "timeout" && onReattach
+        ? { label: t("agent.activity.reattach" as never), onClick: onReattach }
+        : null;
+    return (
+      <div
+        role="status"
+        data-turn-status={activity.state}
+        className="flex min-h-8 min-w-0 items-center gap-2 px-1 text-[13px] text-muted-foreground"
+      >
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+          <StateIcon state={activity.state} />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{summary}</span>
+        {action && (
+          <button
+            type="button"
+            onClick={action.onClick}
+            className="shrink-0 rounded-full border border-border/60 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {action.label}
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -161,6 +212,7 @@ export const ActivityLine = memo(function ActivityLine({
           : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </button>
 
+      {prices && prices.length > 0 && <LiveObservations series={prices} />}
       <div id={detailsId} hidden={!expanded}>
         {/* Live reasoning whisper — DeepTutor-style sub-trace of the current
             thought; disappears once the attempt leaves its active states. */}
@@ -171,7 +223,7 @@ export const ActivityLine = memo(function ActivityLine({
             </p>
           </div>
         )}
-        {activity.steps.length > 0 && (
+        {showSteps && activity.steps.length > 0 && (
           <div className="border-t border-border/30 px-3 py-2">
             <ToolProgressIndicator toolCalls={activity.steps} />
           </div>

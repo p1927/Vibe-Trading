@@ -18,7 +18,9 @@ import pandas as pd
 from src.factors.base import (
     decay_linear,
     delta,
+    make_one,
     rank,
+    rolling_sum,
     safe_div,
     scale,
     signed_power,
@@ -31,6 +33,7 @@ from src.factors.base import (
     ts_min,
     ts_rank,
     ts_std,
+    where_ternary,
 )
 
 ALPHA_ID = "alpha101_021"
@@ -51,47 +54,12 @@ __alpha_meta__ = {
 }
 
 
-def _rolling_sum(df: pd.DataFrame, n: int) -> pd.DataFrame:
-    """Rolling window sum; warmup -> NaN."""
-    return df.rolling(window=n, min_periods=n).sum()
-
-
-def _make_one(ref: pd.DataFrame) -> pd.DataFrame:
-    """A DataFrame of 1.0 with the same shape/index/columns as ``ref``."""
-    return pd.DataFrame(1.0, index=ref.index, columns=ref.columns)
-
-
-def _where_ternary(cond, a, b):
-    """Vectorised ternary `(cond ? a : b)` returning a DataFrame.
-
-    ``cond`` is a boolean DataFrame; ``a`` / ``b`` may be DataFrame or scalar.
-    """
-    if isinstance(a, (int, float)):
-        a_arr = np.full_like(cond.to_numpy(dtype=np.float64), float(a))
-    else:
-        a_arr = a.to_numpy(dtype=np.float64, na_value=np.nan)
-    if isinstance(b, (int, float)):
-        b_arr = np.full_like(cond.to_numpy(dtype=np.float64), float(b))
-    else:
-        b_arr = b.to_numpy(dtype=np.float64, na_value=np.nan)
-    cond_arr = cond.to_numpy(dtype=bool, na_value=False) if hasattr(cond, "to_numpy") else np.asarray(cond, dtype=bool)
-    out = np.where(cond_arr, a_arr, b_arr)
-    out = np.where(np.isfinite(out), out, np.nan)
-    idx = cond.index if hasattr(cond, "index") else a.index
-    cols = cond.columns if hasattr(cond, "columns") else a.columns
-    return pd.DataFrame(out, index=idx, columns=cols)
-
-
 def compute(panel: dict) -> pd.DataFrame:
     """Compute the alpha on the OHLCV+ panel and return a wide DataFrame."""
     close = panel["close"]
     volume = panel["volume"]
     adv20 = ts_mean(volume, 20)
 
-    # Helper aliases (local closures keep the file standalone & purity-safe).
-    rolling_sum = _rolling_sum
-    make_one = _make_one
-    where_ternary = _where_ternary
     m8 = rolling_sum(close, 8) / 8.0
     s8 = ts_std(close, 8)
     m2 = rolling_sum(close, 2) / 2.0
@@ -101,4 +69,8 @@ def compute(panel: dict) -> pd.DataFrame:
     cond_c = (v_adv >= 1.0)
     one = make_one(close)
     out = where_ternary(cond_a, -1.0 * one, where_ternary(cond_b, one, where_ternary(cond_c, one, -1.0 * one)))
-    return out
+    # A NaN comparison is False, not NaN, so where_ternary's own
+    # np.isfinite safety net never fires here: every branch is a pure
+    # constant with no NaN dependency at all, so the whole chain stays
+    # finite through warmup instead of NaN.
+    return out.where(m8.notna() & s8.notna() & m2.notna() & v_adv.notna())

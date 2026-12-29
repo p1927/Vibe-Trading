@@ -42,8 +42,8 @@ def fake_runtime() -> _FakeChannelRuntime:
 def client(monkeypatch: pytest.MonkeyPatch, fake_runtime: _FakeChannelRuntime) -> TestClient:
     tmp = Path(tempfile.mkdtemp(prefix="channels_routes_test_"))
     monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp))
-    monkeypatch.setattr(api_server, "_get_channel_runtime", lambda: fake_runtime)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.setattr(api_server, "_channel_runtime", fake_runtime)
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 

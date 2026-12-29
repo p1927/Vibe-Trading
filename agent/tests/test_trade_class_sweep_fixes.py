@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from src.config import accessor
-from src.trading.connectors.openalgo import sdk
+from src.trading.connectors.openalgo import trade_sdk as sdk  # the fork write-enabled connector (holds the key)
 
 
 @pytest.fixture(autouse=True)

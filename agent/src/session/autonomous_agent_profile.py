@@ -173,7 +173,7 @@ def filter_registry_for_autonomous_agent(
     else:
         caps = resolve_capabilities(session_config=session_config)
         simulated = is_simulation_session(session_config)
-    filtered = ToolRegistry()
+    filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
         if turn_kind and not tool_in_turn_kind(name, turn_kind):
             continue

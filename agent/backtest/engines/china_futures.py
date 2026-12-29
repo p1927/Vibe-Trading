@@ -13,6 +13,7 @@ Market rules (exchange-level, CFFEX / SHFE / DCE / ZCE / INE / GFEX):
 from __future__ import annotations
 
 import re
+from typing import Any, Dict
 
 import pandas as pd
 
@@ -89,6 +90,7 @@ _COMMISSION: dict[str, tuple[str, float]] = {
     "IH": ("rate", 0.000023), "IM": ("rate", 0.000023),
     # CFFEX bonds
     "T": ("fixed", 3.0), "TF": ("fixed", 3.0), "TS": ("fixed", 3.0),
+    "TL": ("fixed", 3.0),
     # Metals
     "au": ("fixed", 10.0), "ag": ("fixed", 3.0), "cu": ("fixed", 5.0),
     "al": ("fixed", 3.0), "zn": ("fixed", 3.0), "ni": ("fixed", 3.0),
@@ -107,25 +109,45 @@ _COMMISSION: dict[str, tuple[str, float]] = {
     "v": ("fixed", 1.0), "SA": ("fixed", 3.5), "FG": ("fixed", 3.0),
 }
 _DEFAULT_COMMISSION: tuple[str, float] = ("fixed", 5.0)
+_DEFAULT_MULTIPLIER = 10
+_DEFAULT_MARGIN_RATE = 0.10
+
+
+#: Upper-cased product code -> the spelling the tables above actually use.
+#: CFFEX/ZCE products are keyed uppercase (IF, CF) and SHFE/DCE/INE/GFEX
+#: lowercase (au, rb), but a real ts_code is uppercase on every exchange
+#: (CU2406.SHFE) and ``_is_china_futures`` already routes either casing here.
+#: Folding once at extraction keeps every table lookup below case-blind; no
+#: two products collide when upper-cased (asserted in the tests).
+_CANONICAL_PRODUCT: dict[str, str] = {
+    key.upper(): key
+    for table in (_MULTIPLIER, _MARGIN_RATE, _PRICE_LIMIT, _COMMISSION)
+    for key in table
+}
 
 
 def _extract_product(symbol: str) -> str:
     """Extract product code from futures symbol.
 
+    The returned code is the one the product tables are keyed by, whatever
+    casing the caller used: 'AU2412.SHFE' and 'au2412' both yield 'au'.
+
     Examples:
         'IF2406.CFFEX' -> 'IF'
         'rb2410.SHFE'  -> 'rb'
-        'au2412'       -> 'au'
+        'AU2412.SHFE'  -> 'au'
 
     Args:
         symbol: Futures symbol string.
 
     Returns:
-        Product code (e.g. 'IF', 'rb', 'au').
+        Product code as spelled in the tables (e.g. 'IF', 'rb', 'au'), or
+        the raw letters when the product is not listed.
     """
     code = symbol.split(".")[0]
     m = re.match(r"([A-Za-z]+)", code)
-    return m.group(1) if m else code
+    product = m.group(1) if m else code
+    return _CANONICAL_PRODUCT.get(product.upper(), product)
 
 
 class ChinaFuturesEngine(FuturesBaseEngine):
@@ -134,10 +156,20 @@ class ChinaFuturesEngine(FuturesBaseEngine):
     Config keys:
       - slippage: default 0.0005
       - margin_rate_override: override margin rate for all products
-      - commission_override: override commission for all products
+      - commission_override: commission rate on notional (price x contract
+        multiplier) for all products, replacing the product table
     """
 
+    #: (product, field) -> the generic constant this run was priced on. A
+    #: product missing from a table does not fail, it silently takes a default
+    #: (#1393), so the run has to say which numbers were assumed rather than
+    #: looked up. Recording, not changing: every number stays what it was.
+    _pricing_defaults: Dict[tuple[str, str], Any]
+
+    _pricing_region = "China"
+
     def __init__(self, config: dict):
+        self._pricing_defaults = {}
         # Derive leverage from margin rate of first code, or use config override
         margin_override = config.get("margin_rate_override")
         if margin_override:
@@ -146,7 +178,7 @@ class ChinaFuturesEngine(FuturesBaseEngine):
             codes = config.get("codes", [])
             if codes:
                 product = _extract_product(codes[0])
-                mr = _MARGIN_RATE.get(product, 0.10)
+                mr = self._priced(_MARGIN_RATE, product, _DEFAULT_MARGIN_RATE, "margin_rate")
                 leverage = 1.0 / mr
             else:
                 leverage = 10.0  # ~10% margin default
@@ -174,7 +206,7 @@ class ChinaFuturesEngine(FuturesBaseEngine):
 
         # Price limit, tested at execution time (see _blocked_by_limit).
         product = _extract_product(symbol)
-        limit = _PRICE_LIMIT.get(product, _DEFAULT_PRICE_LIMIT)
+        limit = self._priced(_PRICE_LIMIT, product, _DEFAULT_PRICE_LIMIT, "price_limit")
         pos = self.positions.get(symbol) if direction == 0 else None
         if pos is None and direction == 0:
             return True
@@ -198,7 +230,12 @@ class ChinaFuturesEngine(FuturesBaseEngine):
         asymmetry (some products charge different rates for close-today).
         """
         if self._commission_override is not None:
-            return size * price * self._commission_override
+            # ``size`` counts contracts, so the rate applies to the contract's
+            # notional, the same as a table rate (#2502).
+            return (
+                size * price * self.get_contract_multiplier(self._active_symbol)
+                * self._commission_override
+            )
         return self.calc_commission_for_symbol(self._active_symbol, size, price, is_open)
 
     def calc_commission_for_symbol(
@@ -216,8 +253,12 @@ class ChinaFuturesEngine(FuturesBaseEngine):
             Commission in RMB.
         """
         product = _extract_product(symbol)
-        mode, value = _COMMISSION.get(product, _DEFAULT_COMMISSION)
-        cm = _MULTIPLIER.get(product, 10)
+        mode, value = self._priced(
+            _COMMISSION, product, _DEFAULT_COMMISSION, "commission"
+        )
+        cm = self._priced(
+            _MULTIPLIER, product, _DEFAULT_MULTIPLIER, "contract_multiplier"
+        )
         if mode == "rate":
             return size * price * cm * value
         return size * value
@@ -229,7 +270,9 @@ class ChinaFuturesEngine(FuturesBaseEngine):
     def get_contract_multiplier(self, symbol: str) -> float:
         """Look up contract multiplier from product code."""
         product = _extract_product(symbol)
-        return float(_MULTIPLIER.get(product, 10))
+        return float(
+            self._priced(_MULTIPLIER, product, _DEFAULT_MULTIPLIER, "contract_multiplier")
+        )
 
     def get_margin_rate(self, symbol: str) -> float:
         """Look up exchange margin rate for a product.
@@ -241,7 +284,7 @@ class ChinaFuturesEngine(FuturesBaseEngine):
             Margin rate (e.g. 0.10 for 10%).
         """
         product = _extract_product(symbol)
-        return _MARGIN_RATE.get(product, 0.10)
+        return self._priced(_MARGIN_RATE, product, _DEFAULT_MARGIN_RATE, "margin_rate")
 
     def _leverage_for_symbol(self, symbol: str) -> float:
         """Derive leverage from this contract's own margin requirement."""

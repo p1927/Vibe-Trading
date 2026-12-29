@@ -1,9 +1,17 @@
 ---
 name: trade-journal
-description: Analyze a user's trade journal (CSV/Excel broker export). Parses 同花顺/东方财富/富途/generic formats, produces a trading profile and 4 behavior diagnostics (disposition effect, overtrading, chasing, anchoring). Use the `analyze_trade_journal` tool.
+description: "Analyze a broker trade export (Tonghuashun, Eastmoney, Futu or generic) with analyze_trade_journal: trading profile and four behavior diagnostics. Use for questions about trading habits and biases."
 category: tool
+tools: [analyze_trade_journal]
 ---
 # Trade Journal Analysis
+
+For a lot-aware path review, an exit rule defined before entry or FIFO versus specified-lot cost, use portfolio_summary review.journal after reading review={fields:journal}. Preserve real fill timestamps, source and currency. For receipt-time order reconstruction discover review.imports and review.execution. Read the returned unknown evidence and constraints before explaining a deviation. Strategy learning through paper_trade import requires adequate history; short-log accounting and reconciliation use the journal and portfolio review paths.
+
+For a preferred buy batch followed by FIFO, set journal.lot_priority to the real buy lot IDs in order. A single sell remains one fill even when it consumes two lots. journal.lots is a strict one-buy-lot mapping and rejects an insufficient selected batch; do not fake extra fills or timestamps to bypass it. Preserve supplied, closed and open fees in cost_reconciliation. Rounded leg net can differ by a cent from unrounded total; report the explicit rounding residual instead of claiming that difference is another fee. Only native simulate/journal receipts count as those product calculations; writing a manually computed CSV is a report, not a matching or lot-engine receipt.
+
+
+For personal strategy extraction, historical validation or future tracking, start with the shadow-account skill. Include both winning and losing trades.
 
 ## Purpose
 
@@ -15,8 +23,6 @@ of their own trading. Two layers are live:
 - **Behavior diagnostics** — 4 biases, each with severity (low/medium/high)
   and numeric evidence: disposition effect, overtrading, chasing momentum,
   anchoring.
-
-Strategy extraction → backtest bridge lands in Phase 4c.
 
 Supported formats (auto-detected):
 - **同花顺** (Tonghuashun) — A-share CSV, typically GBK-encoded
@@ -37,10 +43,10 @@ analyze_trade_journal(file_path="uploads/xxx.csv", filter_expr="market=china_a")
 ```
 
 `analysis_type`:
-- `full` (default) — profile + behavior (strategy still placeholder)
+- `full` (default) — profile + behavior
 - `profile` — profile metrics only (fastest)
 - `behavior` — 4 behavior diagnostics only
-- `strategy` — Phase 4c placeholder
+- `strategy` — legacy option only. Use shadow-account for strategy extraction.
 
 `filter_expr` (optional):
 - Date range: `"YYYY-MM to YYYY-MM"` or `"YYYY-MM-DD to YYYY-MM-DD"`
@@ -76,7 +82,19 @@ analyze_trade_journal(file_path="uploads/xxx.csv", filter_expr="market=china_a")
 ```
 
 Note: PnL uses FIFO lot matching; unmatched open positions are excluded from
-win rate / PnL ratio (only closed round-trips count).
+win rate / PnL ratio (only closed round-trips count). Drawdown starts from
+zero realized PnL, so the first losing close counts.
+
+Use one fee total or separate components. Report any missing dividend credits.
+`total_dividends` sums the cash amounts. `total_pnl` deducts the dividend fees
+as well as the matched trading fees. Do not deduct the same fee again.
+
+For mixed-currency journals, `total_pnl`, `total_dividends`, `max_drawdown`
+and `profit_loss_ratio` are currency-keyed objects. Present each currency
+separately; never add their values or average their ratios. Dividend-only
+journals follow the same rule. `overtrading.by_currency` contains each
+currency’s activity diagnosis; mixed journals rank `top_symbols` by trade
+count and label amounts with their currency. No FX conversion is implied.
 
 ## Presenting results to the user
 
@@ -116,7 +134,7 @@ readers skimming on a phone.
 Guidance:
 - If `win_rate < 0.4` AND `profit_loss_ratio < 1.0` → explicit warning: losing
   on both win rate and payoff. Ask whether they want behavior diagnostics
-  (Phase 4b) or a cooling-off reality check.
+  or a cooling-off reality check.
 - If `avg_holding_days < 1` AND `trade_frequency_per_week > 15` → flag
   intraday-heavy pattern, note that minute-level backtest would be better.
 - If `symbols_count <= 3` → concentration risk; ask if they want a sector-
@@ -128,8 +146,7 @@ After the initial report, users typically ask:
 - **Time-slice**: "3 月份表现怎么样" → re-call with `filter_expr="2026-03-01 to 2026-03-31"`.
 - **Symbol deep-dive**: "茅台这只赚了多少" → `filter_expr="symbol=600519.SH"`.
 - **Market split**: "港股和美股分开看" → two calls, `market=hk` and `market=us`.
-- **Hypothetical** ("如果我严格止损 -5%") → Phase 4b feature; for now tell the
-  user this is on the roadmap.
+- **Hypothetical** ("如果我严格止损 -5%") → Use shadow-account for historical validation if the requested rule is supported. Explain any missing inputs or unsupported rules.
 
 Do NOT re-upload — the file path is still valid for subsequent tool calls
 in the same session.
@@ -205,9 +222,3 @@ Under `result["behavior"]`:
 - 追涨杀跌 high → 改买回调而不是新高，设置"涨幅 X% 以上当日不追"规则
 - 锚定效应 high → 扩宽价格带，不要死守某个"心理价"
 ```
-
-## Phase 4c preview (not yet implemented)
-
-Strategy extraction → SignalEngine code gen → auto-backtest lands in Phase 4c.
-When the user asks for it, respond honestly and offer the behavior diagnostics
-instead (they're live).

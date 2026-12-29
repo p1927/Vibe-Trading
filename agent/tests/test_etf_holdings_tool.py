@@ -339,6 +339,7 @@ class TestMarketRouting:
             ("510050.SH", "CN"),
             ("159915.sz", "CN"),
             ("510050", "CN"),
+            ("510050.SS", "CN"),
             ("IVV", "US"),
             ("SOXX", "US"),
             ("BRK.B", "US"),
@@ -357,6 +358,11 @@ class TestMarketRouting:
         assert etf._cn_code_and_secid("510050") == ("510050", "1.510050")
         assert etf._cn_code_and_secid("159915") == ("159915", "0.159915")
         assert etf._cn_code_and_secid("123456")[1] is None
+
+    def test_yahoo_shanghai_suffix_resolves_like_sh(self):
+        # Yahoo spells Shanghai ``.SS``; the rest of the repo folds it onto ``.SH``.
+        assert etf._cn_code_and_secid("510050.SS") == ("510050", "1.510050")
+        assert etf._cn_code_and_secid("510050.ss") == ("510050", "1.510050")
 
     def test_explicit_market_overrides_detection(self):
         with patch.object(etf, "_sec_get_text", side_effect=_sec_router):
@@ -444,6 +450,14 @@ class TestUsHoldings:
         assert "balance" not in holdings[1]
         assert "ticker" not in holdings[0]
 
+    def test_a_us_suffixed_symbol_still_reaches_the_sec_ticker(self):
+        # The resolver publishes US listings as ``<SYM>.US``, so callers pass
+        # the suffixed form back in; the SEC index only knows bare tickers.
+        with patch.object(etf, "_sec_get_text", side_effect=_sec_router):
+            payload = json.loads(EtfHoldingsTool().execute(mode="holdings", symbol="IVV.US"))
+        assert payload["ok"] is True
+        assert payload["data"]["symbol"] == "IVV"
+
     def test_series_mismatch_refuses_to_attribute_the_filing(self):
         def router(url, params=None):
             if "primary_doc" in url:
@@ -460,6 +474,16 @@ class TestUsHoldings:
             payload = json.loads(EtfHoldingsTool().execute(mode="holdings", symbol="SPY"))
         assert payload["ok"] is False
         assert "SPY" in payload["error"]
+        assert payload["issuer_status"] == "not_fetched"
+        assert all(p["symbol"] == "SPY.US" for p in payload["issuer_sources"])
+        assert {p["kind"] for p in payload["issuer_sources"]} == {"issuer_fund_page", "issuer_daily_holdings"}
+        assert all(p["url"].startswith("https://www.ssga.com/") for p in payload["issuer_sources"])
+
+    def test_unknown_fund_does_not_get_spy_source_or_download(self):
+        with patch.object(etf, "_us_match", return_value=[]), patch.object(etf, "_sec_get_text") as fetch:
+            payload = json.loads(EtfHoldingsTool().execute(mode="holdings", symbol="NOTAFUND.US"))
+        assert payload["ok"] is False and "issuer_sources" not in payload
+        fetch.assert_not_called()
 
     def test_document_url_drops_cik_padding_and_accession_dashes(self):
         assert etf._nport_document_url("0001100663", "0002071691-26-012459") == (
@@ -512,6 +536,11 @@ class TestUsLookup:
     def test_rows_without_a_ticker_are_dropped(self):
         records = etf._parse_series_index(_SERIES_CSV)
         assert {r["ticker"] for r in records} == {"IVV", "SOXX"}
+
+    def test_a_us_suffixed_query_still_matches_the_ticker(self):
+        with patch.object(etf, "_sec_get_text", side_effect=_sec_router):
+            payload = json.loads(EtfHoldingsTool().execute(mode="lookup", query="SOXX.US"))
+        assert payload["data"]["matches"][0]["ticker"] == "SOXX"
 
     def test_etf_share_classes_outrank_mutual_fund_classes_on_a_theme_query(self):
         # Live check: "semiconductor" matches 31 classes, and in filer order the
@@ -1043,7 +1072,9 @@ class TestArgumentValidation:
         [(None, 25), (0, 1), (-5, 1), (10_000, 6000), ("30", 30), ("junk", 25)],
     )
     def test_top_n_is_clamped(self, value, expected):
-        assert etf._clamp(value, 25, etf._MAX_TOP_N) == expected
+        from src.tools._result_paging import clamp_limit
+
+        assert clamp_limit(value, default=25, maximum=etf._MAX_TOP_N) == expected
 
     def test_top_n_ceiling_clears_a_real_full_portfolio(self):
         # Measured on the live 2025 annual reports: 510500 → 541, 159845 → 1044,

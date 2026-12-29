@@ -1,6 +1,6 @@
 {
   "name": "vibe-trading-desktop-unofficial-community",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "author": "Vibe-Trading Desktop Community Contributors",
   "license": "MIT",
@@ -10,6 +10,7 @@
     "build": "tsc && node scripts/copy-static.mjs",
     "start": "npm run build && npm run prepare:electron && electron .",
     "test:locales": "npm run build && node scripts/test-locales.mjs",
+    "test:backend-watchdog": "npm run build && node scripts/test-backend-watchdog.mjs",
     "test:backend-resolution": "npm run build && node scripts/test-backend-resolution.mjs",
     "test:update-safety": "npm run build && node scripts/test-update-safety.mjs",
     "test:packaging-preparation": "node scripts/test-packaging-preparation.mjs",
@@ -17,17 +18,28 @@
     "prepare:electron": "node scripts/prepare-electron.mjs",
     "runtime:win": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-backend.ps1",
     "smoke:credentials": "npm run build && npm run prepare:electron && electron scripts/smoke-credentials.cjs",
-    "smoke:lifecycle": "npm run build && npm run prepare:electron && node scripts/test-packaging-preparation.mjs && node scripts/test-locales.mjs && node scripts/test-backend-resolution.mjs && node scripts/smoke-lifecycle.mjs && node scripts/smoke-parent-death.mjs",
+    "smoke:lifecycle": "npm run build && npm run prepare:electron && node scripts/test-packaging-preparation.mjs && node scripts/test-locales.mjs && node scripts/test-backend-resolution.mjs && node scripts/test-backend-watchdog.mjs && node scripts/smoke-lifecycle.mjs && node scripts/smoke-parent-death.mjs",
     "pack:win": "npm run build && npm run prepare:electron && electron-builder --publish never --win dir",
-    "installer:win:review": "npm run build && npm run prepare:electron && node scripts/build-review-installer.mjs",
+    "installer:win:review": "npm run runtime:win -- -Clean && npm run build && npm run prepare:electron && node scripts/build-review-installer.mjs",
     "installer:win:signed": "node scripts/build-signed-installer.mjs",
     "sbom": "npm sbom --sbom-format cyclonedx"
+  },
+  "overrides": {
+    "brace-expansion@^1.0.0": "^1.1.21",
+    "brace-expansion@^2.0.0": "^2.1.7",
+    "brace-expansion@^5.0.0": "^5.0.12",
+    "fast-uri@^3.0.0": "^3.1.9",
+    "undici@^6.0.0": "^6.29.1",
+    "undici@^7.0.0": "^7.30.1",
+    "minimatch@^9.0.0": "^11.0.8",
+    "minimatch@^10.0.0": "^11.0.8",
+    "tar@^7.0.0": "^8.1.4"
   },
   "devDependencies": {
     "@electron-internal/extract-zip": "1.0.4",
     "@types/node": "^24.10.0",
-    "electron": "43.1.1",
-    "electron-builder": "26.15.3",
+    "electron": "43.9.1",
+    "electron-builder": "26.18.0",
     "typescript": "^5.9.3"
   },
   "build": {
@@ -48,6 +60,7 @@
     "directories": {
       "output": "release"
     },
+    "publish": null,
     "files": [
       "dist/**/*",
       "package.json"
@@ -82,7 +95,12 @@
       "useZip": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
     }
+  },
+  "desktopUpdates": {
+    "feedUrl": "",
+    "allowedPublisherCertificateSha256": []
   }
 }

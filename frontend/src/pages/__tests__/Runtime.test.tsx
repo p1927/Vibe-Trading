@@ -43,6 +43,7 @@ function makeStatus(overrides: Partial<LiveStatus> = {}): LiveStatus {
             max_leverage: 1,
             max_trades_per_day: 4,
             allowed_instruments: ["equity"],
+            allowed_symbols: ["AAPL", "MSFT"],
             account_funding_usd: 10000,
           },
         },
@@ -181,10 +182,20 @@ describe("Runtime page", () => {
     expect(screen.getByText("runner alive")).toBeInTheDocument();
     expect(screen.getByText("runtime active")).toBeInTheDocument();
     expect(screen.getByText("acct-1")).toBeInTheDocument();
+    expect(screen.getByText(/Approved symbols.*AAPL, MSFT/)).toBeInTheDocument();
     expect(screen.getByText(/\$750\/order/)).toBeInTheDocument();
     expect(screen.getByText("sandbox")).toBeInTheDocument();
     expect(screen.getByText("auth missing")).toBeInTheDocument();
     expect(screen.getByText("dormant")).toBeInTheDocument();
+  });
+
+  it("shows a renewal warning for a legacy mandate even with a heartbeat", async () => {
+    const status = makeStatus();
+    status.brokers[0].mandate!.limits!.allowed_symbols = [];
+    apiMock.getLiveStatus.mockResolvedValue(status);
+    render(<Runtime />);
+    expect((await screen.findAllByText(/No approved symbols/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText("runtime active")).not.toBeInTheDocument();
   });
 
   it("fails closed when live status is unavailable", async () => {
@@ -382,6 +393,15 @@ describe("Runtime page", () => {
     expect(document.querySelector('input[type="password"]')).not.toBeInTheDocument();
   });
 
+  it("explains separate eToro user keys for demo and real accounts", async () => {
+    apiMock.getLiveStatus.mockResolvedValue(makeEtoroStatus({
+      configured: true, connection_state: "connected", error_code: null,
+      environment_identity: "path_separated_key_bound",
+    }));
+    render(<Runtime />);
+    expect(await screen.findByText(/different user key for each/)).toBeVisible();
+  });
+
   it("renders a verify action when Longbridge is ready", async () => {
     apiMock.getLiveStatus.mockResolvedValue(makeLongbridgeStatus({
       connection_state: "ready",
@@ -437,7 +457,52 @@ describe("Runtime page", () => {
     },
   );
 
-  it.each([true, false, null])(
+  it.each([
+    ["setup_checked", "Local setup checked · Account unverified"],
+    ["account_checked", "Account read succeeded"],
+    ["positions_checked", "Positions read succeeded"],
+    ["sandbox_positions_checked", "Sandbox positions only · Live access unverified"],
+  ])("distinguishes %s from trading permission", async (connection_state, label) => {
+    apiMock.getLiveStatus.mockResolvedValue(makeLongbridgeStatus({ connection_state }));
+    render(<Runtime />);
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.getByText("Unexpired mandates").parentElement?.parentElement).toHaveTextContent("0");
+    expect(screen.queryByText("Connected · Read-only")).toBeNull();
+  });
+
+  it.each([["2999-01-01T00:00:00Z", "1"], ["2000-01-01T00:00:00Z", "0"], ["invalid", "0"]])(
+    "shows SDK limits and halt independently of expiry %s", async (expires_at, count) => {
+      const status = makeLongbridgeStatus({ broker: "alpaca", profile_id: "alpaca-live-sdk-readonly" });
+      status.brokers[0].mandate = { ...makeStatus().brokers[0].mandate!, broker: "alpaca", expires_at };
+      status.brokers[0].halted = true;
+      apiMock.getLiveStatus.mockResolvedValue(status);
+      render(<Runtime />);
+      expect(await screen.findByText("risk halted")).toBeInTheDocument();
+      expect(screen.getByText(/750/)).toBeInTheDocument();
+      expect(screen.queryByText("acct-1")).toBeNull();
+      expect(screen.getByText("Unexpired mandates").parentElement?.parentElement).toHaveTextContent(count);
+    },
+  );
+
+  it("rejects a connected flag contradicted by missing configuration", async () => {
+    apiMock.getLiveStatus.mockResolvedValue(makeLongbridgeStatus({ connection_state: "connected", configured: false }));
+    render(<Runtime />);
+    expect(await screen.findByText("Not configured")).toBeInTheDocument();
+    expect(screen.queryByText("Connected · Read-only")).toBeNull();
+  });
+
+  it("preserves fractional limits without implying execution readiness", async () => {
+    const status = makeLongbridgeStatus({ broker: "alpaca", profile_id: "alpaca-live-sdk-readonly" });
+    const mandate = makeStatus().brokers[0].mandate!;
+    status.brokers[0].mandate = { ...mandate, broker: "alpaca",
+      limits: { ...mandate.limits, max_order_notional_usd: 12.99 } };
+    apiMock.getLiveStatus.mockResolvedValue(status);
+    render(<Runtime />);
+    expect(await screen.findByText(/\$12\.99/)).toBeInTheDocument();
+    expect(screen.getByText("Mandate unexpired · Runner stopped")).toBeInTheDocument();
+  });
+
+  it.each([true, null])(
     "renders connected Longbridge as read-only when configured is %s",
     async (configured) => {
       apiMock.getLiveStatus.mockResolvedValue(makeLongbridgeStatus({
@@ -450,7 +515,7 @@ describe("Runtime page", () => {
       render(<Runtime />);
 
       expect(await screen.findByText("Connected · Read-only")).toBeInTheDocument();
-      expect(screen.getByText("Authorized").parentElement?.parentElement).toHaveTextContent("1");
+      expect(screen.getByText("Unexpired mandates").parentElement?.parentElement).toHaveTextContent("0");
       expect(screen.getByText("Credential source")).toBeInTheDocument();
       expect(screen.getByText("runtime_file")).toBeInTheDocument();
       expect(screen.getByText("Config-declared")).toBeInTheDocument();
@@ -458,6 +523,16 @@ describe("Runtime page", () => {
       expect(screen.getByText("Account, positions, open orders, quotes, history · read-only")).toBeInTheDocument();
     },
   );
+
+  it("lists exact instrument search as a read without implying account access", async () => {
+    apiMock.getLiveStatus.mockResolvedValue(makeLongbridgeStatus({
+      broker: "shoonya", profile_id: "shoonya-live-sdk-readonly",
+      connection_state: "setup_checked", capabilities: ["instruments.search"],
+    }));
+    render(<Runtime />);
+    expect(await screen.findByText("instrument search · access unknown")).toBeInTheDocument();
+    expect(screen.queryByText("Connected · Read-only")).toBeNull();
+  });
 
   it("keeps connected access neutral when read-only metadata is absent", async () => {
     apiMock.getLiveStatus.mockResolvedValue(makeLongbridgeStatus({
@@ -586,6 +661,8 @@ describe("Runtime page", () => {
     render(<Runtime />);
 
     const verifyButton = await screen.findByRole("button", { name: "Verify connection" });
+    expect(screen.getByText(/Refreshing this page does not contact brokers/)).toBeVisible();
+    expect(apiMock.verifyConnector).not.toHaveBeenCalled();
     fireEvent.click(verifyButton);
 
     expect(apiMock.verifyConnector).toHaveBeenCalledTimes(1);
@@ -639,5 +716,98 @@ describe("Runtime page", () => {
     expect(screen.queryByRole("button", { name: "Verify connection" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(apiMock.verifyConnector).not.toHaveBeenCalled();
+  });
+
+  describe("connector order", () => {
+    function broker(
+      name: string,
+      auth: Partial<LiveBrokerStatus["auth"]> = {},
+      extra: Partial<LiveBrokerStatus> = {},
+    ): LiveBrokerStatus {
+      return {
+        auth: { broker: name, oauth_token_present: false, is_live_broker: false, transport: "broker_sdk", ...auth },
+        runner: { broker: name, alive: false, last_tick: null, last_tick_age_seconds: null },
+        mandate: null,
+        halted: false,
+        ...extra,
+      };
+    }
+
+    async function renderedOrder(brokers: LiveBrokerStatus[], globalHalted = false): Promise<string[]> {
+      apiMock.getLiveStatus.mockResolvedValue(makeStatus({ global_halted: globalHalted, brokers }));
+      render(<Runtime />);
+      const headings = await screen.findAllByRole("heading", { level: 2 });
+      // The fork's connector-profiles section has its own h2 above the connector cards.
+      return headings.map((heading) => heading.textContent ?? "").filter((name) => name !== "Trading connector profiles");
+    }
+
+    it("lists connected, then failed, then ready, then unconfigured SDK connectors", async () => {
+      const order = await renderedOrder([
+        broker("alpha", { connection_state: "not_configured" }),
+        broker("bravo", { connection_state: "ready" }),
+        broker("charlie", { connection_state: "error" }),
+        broker("delta", { connection_state: "connected" }),
+      ]);
+
+      expect(order).toEqual(["delta", "charlie", "bravo", "alpha"]);
+    });
+
+    it("ranks an SDK connector by the state its status pill shows", async () => {
+      const order = await renderedOrder([
+        broker("alpha", { connection_state: "error", configured: false }),
+        broker("bravo", { connection_state: "ready" }),
+      ]);
+
+      expect(order).toEqual(["bravo", "alpha"]);
+    });
+
+    it("ranks an OAuth broker with a token or a live runner ahead of unconnected SDK connectors", async () => {
+      const order = await renderedOrder([
+        broker("alpha", { sdk_installed: true }),
+        broker("ibkr", { transport: "local_tws" }),
+        broker("kraken", { transport: "remote_mcp" }, {
+          runner: { broker: "kraken", alive: true, last_tick: null, last_tick_age_seconds: null },
+        }),
+        broker("robinhood", { transport: "remote_mcp", oauth_token_present: true }),
+      ]);
+
+      expect(order).toEqual(["kraken", "robinhood", "alpha", "ibkr"]);
+    });
+
+    it("moves only an OAuth broker with its own kill switch, since SDK cards show no halt", async () => {
+      const order = await renderedOrder([
+        broker("alpha"),
+        broker("bravo", { transport: "remote_mcp" }, { halted: true }),
+        broker("charlie", { connection_state: "connected" }),
+        broker("delta", {}, { halted: true }),
+      ]);
+
+      expect(order).toEqual(["charlie", "bravo", "alpha", "delta"]);
+    });
+
+    it("keeps the same order under the global kill switch, which marks every broker halted", async () => {
+      const order = await renderedOrder(
+        [
+          broker("alpha"),
+          broker("bravo", { transport: "remote_mcp" }),
+          broker("charlie", { connection_state: "ready" }),
+          broker("delta", { connection_state: "connected" }),
+        ].map((item) => ({ ...item, halted: true })),
+        true,
+      );
+
+      expect(order).toEqual(["delta", "charlie", "alpha", "bravo"]);
+    });
+
+    it("puts unreported connectors with the SDK installed first and otherwise keeps the backend order", async () => {
+      const order = await renderedOrder([
+        broker("alpha", { sdk_installed: false }),
+        broker("bravo", { sdk_installed: true }),
+        broker("charlie", { sdk_installed: null }),
+        broker("delta", { sdk_installed: true }),
+      ]);
+
+      expect(order).toEqual(["bravo", "delta", "alpha", "charlie"]);
+    });
   });
 });

@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tomllib
+import types
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ from src.trading.connections import (
     readonly_profile_catalog,
 )
 from src.trading.credentials import CredentialStore
-from src.trading.local_plugins import clear_plugin_cache, discover_plugins
+from src.trading.local_plugins import discover_plugins
 from src.trading.plugin_scaffold import scaffold_connector
 from src.trading.profiles import profile_by_id
 from src.trading.types import TradingProfile
@@ -97,6 +98,76 @@ def test_credential_store_names_the_extra_when_keyring_is_missing(
         CredentialStore().save("main-account", {"api_key": "value"})
 
 
+@pytest.mark.parametrize("profile_id", ["alpaca-live-sdk-readonly", "ibkr-paper-local"])
+def test_delete_connection_without_keyring_installed(tmp_path, monkeypatch, profile_id):
+    real_import = builtins.__import__
+
+    def blocking_import(name, *args, **kwargs):
+        if name == "keyring" or name.startswith("keyring."):
+            raise ModuleNotFoundError("No module named 'keyring'", name="keyring")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", blocking_import)
+    store = ConnectionStore(tmp_path / "connections.json")
+    store.create("unused", profile_id, "Unused")
+    if profile_id == "alpaca-live-sdk-readonly":
+        with pytest.raises(RuntimeError, match="credential vault"):
+            store.delete("unused")
+        assert store.get("unused").id == "unused"
+    else:
+        store.delete("unused")
+        assert store.list() == []
+
+
+def test_delete_connection_without_a_keyring_backend(tmp_path, monkeypatch):
+    class NoKeyringError(RuntimeError):
+        pass
+
+    def unavailable(*args):
+        raise NoKeyringError("No recommended backend was available")
+
+    keyring = types.ModuleType("keyring")
+    errors = types.ModuleType("keyring.errors")
+    errors.NoKeyringError = NoKeyringError
+    keyring.delete_password = unavailable
+    keyring.get_password = unavailable
+    monkeypatch.setitem(sys.modules, "keyring", keyring)
+    monkeypatch.setitem(sys.modules, "keyring.errors", errors)
+    store = ConnectionStore(tmp_path / "connections.json")
+    store.create("unused", "alpaca-live-sdk-readonly", "Unused")
+    # Listing may cache the imported keyring module before deletion.
+    store.public_list()
+    with pytest.raises(RuntimeError, match="backend"):
+        store.delete("unused")
+    assert store.get("unused").id == "unused"
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, PermissionError])
+def test_delete_connection_keeps_registry_when_vault_is_locked(tmp_path, error_type):
+    class LockedCredentials(_MemoryCredentials):
+        def delete_password(self, service_name, username):
+            raise error_type("credential vault is locked")
+
+    store = ConnectionStore(tmp_path / "connections.json", credential_store=CredentialStore(LockedCredentials()))
+    store.create("protected", "alpaca-live-sdk-readonly", "Protected")
+    with pytest.raises(RuntimeError, match="vault is locked"):
+        store.delete("protected")
+    assert store.get("protected").label == "Protected"
+
+
+def test_delete_connection_removes_only_its_own_credentials(tmp_path):
+    backend = _MemoryCredentials()
+    credentials = CredentialStore(backend)
+    store = ConnectionStore(tmp_path / "connections.json", credential_store=credentials)
+    for connection_id in ["deleted", "retained"]:
+        store.create(connection_id, "alpaca-live-sdk-readonly", connection_id)
+        credentials.save(connection_id, {"api_key": "key", "secret_key": "secret"})
+    store.delete("deleted")
+    assert credentials.load("deleted", ["api_key", "secret_key"]) == {}
+    assert credentials.load("retained", ["api_key", "secret_key"]) == {"api_key": "key", "secret_key": "secret"}
+    assert [row.id for row in store.list()] == ["retained"]
+
+
 def test_connection_modules_import_without_keyring_installed() -> None:
     """Connection metadata must stay importable on a base install.
 
@@ -138,11 +209,9 @@ def test_connection_modules_import_without_keyring_installed() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolated_plugin_cache():
+def _isolated_plugin_cache(monkeypatch: pytest.MonkeyPatch):
     """Keep cached discovery results from leaking between tests."""
-    clear_plugin_cache()
-    yield
-    clear_plugin_cache()
+    monkeypatch.setattr(local_plugins, "_CACHE", {})
 
 
 def _count_manifest_parses(monkeypatch: pytest.MonkeyPatch) -> list[int]:
@@ -265,3 +334,27 @@ def test_readonly_broker_sdk_profile_backs_a_portfolio_connection(tmp_path) -> N
 
     assert connection.profile_id == "binance-live-sdk-readonly"
     assert profile.id in {row.get("id") for row in readonly_profile_catalog()}
+
+
+def test_legacy_sdk_vault_lookup_failure_cannot_switch_accounts(tmp_path, monkeypatch):
+    from src.trading import connections, service
+
+    backend = types.SimpleNamespace()
+    store = ConnectionStore(tmp_path / "connections.json", credential_store=CredentialStore(backend))
+    monkeypatch.setattr(connections, "ConnectionStore", lambda: store)
+    connection = store.create("desk", "binance-live-sdk-readonly", "Desk")
+    profile = profile_by_id(connection.profile_id)
+    module = types.SimpleNamespace(build_config=lambda *_: "different-account")
+
+    def locked(*args):
+        raise RuntimeError("private backend detail")
+
+    backend.get_password = locked
+    with pytest.raises(ValueError, match="Unlock") as exc:
+        service._sdk_config(profile, module, {"connection_id": connection.id})
+    assert "private backend detail" not in str(exc.value)
+    backend.get_password = lambda *_: None
+    assert service._sdk_config(profile, module, {"connection_id": connection.id}) == "different-account"
+    store.credentials = CredentialStore()
+    monkeypatch.setitem(sys.modules, "keyring", None)
+    assert service._sdk_config(profile, module, {"connection_id": connection.id}) == "different-account"

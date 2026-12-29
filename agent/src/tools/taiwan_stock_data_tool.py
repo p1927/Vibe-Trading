@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 import sqlite3
 from contextlib import closing
@@ -12,7 +11,10 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
+from src.utils.json_values import finite_json
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
+from src.tools._arguments import boolean_argument
 from src.config.accessor import get_env_config
 
 DEFAULT_DB_PATH = "/data/tw-stock/latest.db"
@@ -94,22 +96,6 @@ TRUNCATION_HINT = (
     "were dropped. Narrow start_date/end_date, lower limit, or query fewer "
     "stock_ids to receive the full range."
 )
-
-
-def _json_safe(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: _json_safe(item)
-            for key, item in value.items()
-        }
-
-    if isinstance(value, list):
-        return [_json_safe(item) for item in value]
-
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-
-    return value
 
 
 def _dump(payload: dict[str, Any]) -> str:
@@ -1040,7 +1026,7 @@ class TaiwanStockDataTool(BaseTool):
             ``total_rows``, ``returned_rows`` and ``truncated`` whenever the
             action returns rows.
         """
-        payload = _json_safe(payload)
+        payload = finite_json(payload, stringify_keys=False)
         data = payload["data"]
         records = data.get("records")
 
@@ -1088,6 +1074,7 @@ class TaiwanStockDataTool(BaseTool):
 
         return attempt(best_keep)
 
+    @public_data_read(cacheable=False)
     def execute(self, **kwargs: Any) -> str:
         """Run one read-only snapshot query.
 
@@ -1180,8 +1167,7 @@ class TaiwanStockDataTool(BaseTool):
             else:
                 data = self._universe(
                     connection,
-                    # A string "false" from a model is falsy, not bool("false") == True.
-                    active_only=str(kwargs.get("active_only", True)).strip().lower() not in ("false", "0", "no", ""),
+                    active_only=boolean_argument(kwargs.get("active_only", True), field="active_only"),
                     market=kwargs.get("market"),
                     industry=kwargs.get("industry"),
                     limit=limit,

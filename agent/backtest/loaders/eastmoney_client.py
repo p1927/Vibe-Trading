@@ -20,12 +20,15 @@ Eastmoney addresses every instrument by a ``secid`` of the form ``<market>.<code
 
 from __future__ import annotations
 
-import json
 import logging
-import re
 from typing import Any
 
-from backtest.loaders._http import resolve_min_interval, throttled_get_json
+from backtest.loaders._http import (
+    decode_jsonp_body,
+    resolve_min_interval,
+    throttled_browser_get_json,
+    throttled_get_json,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +66,36 @@ _FIELDS2 = "f51,f52,f53,f54,f55,f56,f57"
 # the search endpoint. Keyed by the upper-cased bare ticker (e.g. "AAPL").
 _US_SECID_CACHE: dict[str, str | None] = {}
 
-# A JSONP envelope is a JS callback identifier followed by a parenthesized body,
-# optionally terminated by ';'. The identifier is restricted to legal JS names
-# (incl. dotted namespaces like "jQuery.cb") so a plain JSON array/object body —
-# which never starts this way — is left untouched.
-_JSONP_WRAPPER = re.compile(
-    r"^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\((.*)\)\s*;?\s*$",
-    re.DOTALL,
-)
+
+def datacenter_rejection(payload: Any) -> str | None:
+    """Return the datacenter's complaint when it rejected a report query.
+
+    The datacenter answers HTTP 200 with ``success: false`` both for a query it
+    rejects (a report or column that no longer exists, code 9501) and for a query
+    with no rows (code 9201, ``返回数据为空``). Only the first is an error; read as
+    an empty result it turns a stale query into "no data for this stock" (#1489,
+    #1501, #1502). The empty answer is recognised only as that message with
+    code 9201 (or no code); anything else is a rejection.
+
+    Args:
+        payload: Decoded datacenter JSON.
+
+    Returns:
+        ``"code=<code> message=<message>"`` for a rejection, ``None`` for an
+        accepted query, including one with no rows.
+    """
+    if not isinstance(payload, dict) or payload.get("success") is not False:
+        return None
+    code = payload.get("code")
+    message = payload.get("message")
+    message = message.strip() if isinstance(message, str) else ""
+    # Live empty answers are code 9201 with exactly this message; the same
+    # message under a rejection code (9501) is still a rejection.
+    if message == "返回数据为空" and code in (9201, None):
+        return None
+    if not message:
+        message = "request rejected without a message"
+    return f"code={code} message={message}" if code is not None else message
 
 
 def _min_interval() -> float:
@@ -78,12 +103,13 @@ def _min_interval() -> float:
     return resolve_min_interval(_MIN_INTERVAL_ENV, _DEFAULT_MIN_INTERVAL)
 
 
-def get_json(url: str, *, params: dict[str, Any]) -> Any:
+def get_json(url: str, *, params: dict[str, Any], browser: bool = False) -> Any:
     """Issue a throttled Eastmoney GET and decode the body as JSON.
 
     Args:
         url: Fully-qualified Eastmoney endpoint URL.
         params: Query parameters for the request.
+        browser: Use the optional Chrome TLS transport for a filtered retry.
 
     Returns:
         The decoded JSON payload (typically a ``dict``).
@@ -94,7 +120,8 @@ def get_json(url: str, *, params: dict[str, Any]) -> Any:
         requests.HTTPError: Non-2xx response status.
         ValueError: Body is not valid JSON.
     """
-    return throttled_get_json(
+    getter = throttled_browser_get_json if browser else throttled_get_json
+    return getter(
         url,
         host_key=_HOST_KEY,
         min_interval=_min_interval(),
@@ -114,18 +141,23 @@ def _resolve_a_share_secid(code: str, suffix: str) -> str | None:
     return None
 
 
-def _parse_us_secid(payload: Any) -> str | None:
-    """Extract a US ``<market>.<code>`` secid from a search/suggest payload.
+def _parse_us_secid(payload: Any, code: str) -> str | None:
+    """Extract the US ``<market>.<code>`` secid matching ``code`` from a payload.
 
     Eastmoney's suggest endpoint returns candidates under
     ``QuotationCodeTable.Data``, each carrying a ``QuoteID`` already in
-    ``<market>.<code>`` form. The first US-market (105/106/107) candidate wins.
+    ``<market>.<code>`` form. Only a candidate whose ticker equals ``code`` is
+    accepted: a fuzzy search for ``BRK`` otherwise returns the first US row
+    (``BRKC``, a different ETF) and silently hands back the wrong security's
+    bars. Match the ticker in the routing ID and any explicit code field.
 
     Args:
         payload: Decoded JSON from the search endpoint.
+        code: Upper-case ticker in Eastmoney spelling (e.g. ``"BRK_B"``).
 
     Returns:
-        The first matching US secid, or ``None`` when no US candidate is found.
+        The matching US secid, or ``None`` when no exact-match US candidate is
+        found.
     """
     if not isinstance(payload, dict):
         return None
@@ -141,8 +173,11 @@ def _parse_us_secid(payload: Any) -> str | None:
         quote_id = candidate.get("QuoteID")
         if not isinstance(quote_id, str) or "." not in quote_id:
             continue
-        market = quote_id.split(".", 1)[0]
-        if market in ("105", "106", "107"):
+        market, _, tail = quote_id.partition(".")
+        if market not in ("105", "106", "107") or tail.upper() != code:
+            continue
+        candidate_code = candidate.get("Code", tail)
+        if isinstance(candidate_code, str) and candidate_code.upper() == code:
             return quote_id
     return None
 
@@ -150,11 +185,8 @@ def _parse_us_secid(payload: Any) -> str | None:
 def _strip_jsonp(text: str) -> Any:
     """Decode a possibly JSONP-wrapped body to a Python object.
 
-    The suggest endpoint sometimes wraps its JSON in a ``callback(...)`` envelope.
-    A plain JSON body is parsed as-is first; only a body that actually matches a
-    leading callback identifier is unwrapped. This avoids corrupting plain JSON
-    whose string values contain parentheses (an earlier first-``(`` / last-``)``
-    slice mangled such bodies and returned ``None``).
+    Delegates to :func:`backtest.loaders._http.decode_jsonp_body`, the single
+    implementation shared with :func:`backtest.loaders._http.throttled_get_json`.
 
     Args:
         text: Raw response body.
@@ -162,18 +194,7 @@ def _strip_jsonp(text: str) -> Any:
     Returns:
         The decoded object, or ``None`` when nothing parseable is found.
     """
-    stripped = text.strip()
-    try:
-        return json.loads(stripped)
-    except (ValueError, TypeError):
-        pass
-    match = _JSONP_WRAPPER.match(stripped)
-    if match is None:
-        return None
-    try:
-        return json.loads(match.group(1).strip())
-    except (ValueError, TypeError):
-        return None
+    return decode_jsonp_body(text)
 
 
 def _resolve_us_secid(code: str) -> str | None:
@@ -196,7 +217,7 @@ def _resolve_us_secid(code: str) -> str | None:
         )
         if isinstance(payload, str):
             payload = _strip_jsonp(payload)
-        secid = _parse_us_secid(payload)
+        secid = _parse_us_secid(payload, code)
     except Exception as exc:  # noqa: BLE001 - an unresolved ticker is non-fatal
         logger.warning("eastmoney secid search failed for %s: %s", code, exc)
         secid = None
@@ -232,7 +253,9 @@ def resolve_secid(symbol: str) -> str | None:
     if suffix == "HK":
         return f"116.{code.zfill(5)}"
     if suffix == "US":
-        return _resolve_us_secid(code)
+        # Eastmoney lists BRK.B / BRK-B as BRK_B. Keep the separator:
+        # BW-A (Babcock & Wilcox preferred) and BWA (BorgWarner) are distinct.
+        return _resolve_us_secid(code.replace(".", "_").replace("-", "_"))
     return None
 
 

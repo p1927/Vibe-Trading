@@ -15,6 +15,8 @@ import pandas as pd
 import pytest
 
 from backtest.loaders import eastmoney_client
+from backtest.loaders.base import loader_cache_put
+from tests.loader_contract import assert_loader_contract
 from backtest.loaders.eastmoney_loader import DataLoader, _to_compact_date
 
 
@@ -58,6 +60,31 @@ class TestLoaderContract:
         assert DataLoader().is_available() is True
 
 
+def test_legacy_us_cache_requires_a_fresh_resolution(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIBE_TRADING_DATA_CACHE", "1")
+    monkeypatch.setenv("VIBE_TRADING_DATA_CACHE_ROOT", str(tmp_path))
+    loader = DataLoader()
+    start, end = "2024-01-02", "2024-01-03"
+    legacy = loader._frame_from_rows(_client_rows())
+    for symbol in ("BRK.US", "00700.HK"):
+        loader_cache_put(source="eastmoney", symbol=symbol, timeframe="1D", start_date=start,
+                         end_date=end, fields=None, frame=legacy)
+
+    # BRK's cached bars could belong to BRKC. Settled HK data is still valid.
+    with patch.object(eastmoney_client, "resolve_secid", return_value=None) as resolve:
+        assert set(loader.fetch(["BRK.US", "00700.HK"], start, end)) == {"00700.HK"}
+        resolve.assert_called_once_with("BRK.US")
+
+    with patch.object(eastmoney_client, "resolve_secid", return_value="105.AAPL") as resolve, patch.object(
+        eastmoney_client, "fetch_kline", return_value=_client_rows()
+    ) as fetch:
+        first = loader.fetch(["AAPL.US"], start, end)
+        cached = loader.fetch(["AAPL.US"], start, end)
+        pd.testing.assert_frame_equal(first["AAPL.US"], cached["AAPL.US"])
+        resolve.assert_called_once_with("AAPL.US")
+        fetch.assert_called_once()
+
+
 class TestToCompactDate:
     def test_dashed_date_compacts(self) -> None:
         assert _to_compact_date("2024-01-02") == "20240102"
@@ -84,8 +111,11 @@ class TestFetchWithMockedClient:
                 ["600519.SH"], "2024-01-01", "2024-01-31", interval="1D"
             )
 
-        resolve.assert_called_once_with("600519.SH")
-        # 1D -> klt 101, compact dates passed through.
+        assert resolve.call_count == 2
+        resolve.assert_any_call("600519.SH")
+        # 1D -> klt 101, compact dates passed through. The A-share fetch now
+        # also pulls the fqt=0 companion for the #1541 conversion.
+        assert fetch_kline.call_count == 2
         _, kwargs = fetch_kline.call_args
         assert kwargs["klt"] == eastmoney_client.KLT_BY_INTERVAL["1D"]
         assert kwargs["beg"] == "20240101"
@@ -95,6 +125,7 @@ class TestFetchWithMockedClient:
         df = out["600519.SH"]
         assert list(df.columns) == ["open", "high", "low", "close", "volume"]
         assert df.index.name == "trade_date"
+        assert_loader_contract(df, context="canonical frame")
         assert isinstance(df.index, pd.DatetimeIndex)
         assert df.index.is_monotonic_increasing
         assert len(df) == 2
@@ -180,7 +211,7 @@ class TestFetchEndToEndHttpMocked:
         ) as http:
             out = loader.fetch(["600519.SH"], "2024-01-01", "2024-01-31")
 
-        http.assert_called_once()
+        assert http.call_count == 2
         _, kwargs = http.call_args
         assert kwargs["params"]["secid"] == "1.600519"
         assert kwargs["host_key"] == "eastmoney"

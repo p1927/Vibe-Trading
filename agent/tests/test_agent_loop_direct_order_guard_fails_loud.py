@@ -1,4 +1,4 @@
-"""The direct-order guard in ``AgentLoop._invoke_tool`` must never fail open.
+"""The direct-order guard in ``AgentRuntime._invoke_tool`` must never fail open.
 
 ``_invoke_tool`` imported ``assert_direct_order_tool_allowed`` inside ``try ... except ImportError:
 pass``, so a broken import inside the Trade stack silently switched the guard off and a raw
@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from src.agent.loop import AgentLoop
+from src.agent.runtime import AgentRuntime
 from src.agent.tools import BaseTool, ToolRegistry
-from tests.scripted_llm_helpers import FakeSearchSymbolTool, ScriptedChatLLM, llm_text, llm_tool_call
+from tests.scripted_llm_helpers import make_registry, FakeSearchSymbolTool, ScriptedChatLLM, llm_text, llm_tool_call
 
 RAW_ORDER_TOOL = "mcp_openalgo_place_order"
 
@@ -37,18 +37,19 @@ class _RawOrderTool(BaseTool):
 
 def _run(tmp_path: Path, session_config: dict) -> tuple[_RawOrderTool, dict]:
     order = _RawOrderTool()
-    registry = ToolRegistry()
+    registry = make_registry()
     registry.register(order)
     registry.register(FakeSearchSymbolTool())
     llm = ScriptedChatLLM(
         [llm_tool_call(RAW_ORDER_TOOL, {}), llm_text("done")]  # no symbol: nothing for grounding to block
     )
-    agent = AgentLoop(registry=registry, llm=llm, max_iterations=4)
+    agent = AgentRuntime(registry=registry, llm=llm, max_iterations=4)
     run_dir = tmp_path / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     agent.memory.run_dir = str(run_dir)
     try:
-        result = agent.run(user_message="place the order", session_config=session_config)
+        agent.session_config = session_config
+        result = agent.run(user_message="place the order")
     except ImportError as exc:  # failing loud is also fine
         result = {"status": "raised", "error": str(exc)}
     return order, result

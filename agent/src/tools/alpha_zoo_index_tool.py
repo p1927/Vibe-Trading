@@ -49,6 +49,7 @@ class AlphaZooIndexTool(BaseTool):
     """Query NIFTY index Alpha Zoo bridge (config, promotion, snapshot)."""
 
     name = "alpha_zoo_index"
+    catalog_summary = "Read the Alpha Zoo index composite status or the latest snapshot."
     description = (
         "NIFTY index Alpha Zoo bridge: action=status returns config + promotion gate; "
         "action=snapshot returns latest alpha_zoo_* composite factor rows."

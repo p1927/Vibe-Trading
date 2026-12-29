@@ -4,17 +4,18 @@ from src import preflight
 
 
 def _stub_provider(monkeypatch, loader) -> None:
-    import src.providers.llm as llm
+    import src.providers.diagnostics as diagnostics
+    import src.providers.settings as settings
 
     monkeypatch.setenv("LANGCHAIN_MODEL_NAME", "gpt-test")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://example.test/v1")
     monkeypatch.delenv("OPENAI_API_BASE", raising=False)
-    monkeypatch.setattr(llm, "_ensure_dotenv", loader)
-    monkeypatch.setattr(llm, "_sync_provider_env", lambda: None)
+    monkeypatch.setattr(settings, "_ensure_dotenv", loader)
+    monkeypatch.setattr(settings, "_sync_provider_env", lambda: None)
     monkeypatch.setattr(
-        llm,
+        diagnostics,
         "provider_diagnostics",
-        lambda: {"base_url": "https://example.test/v1", "timeout_seconds": 1, "max_retries": 0, "proxy": {}},
+        lambda **_: {"base_url": "https://example.test/v1", "timeout_seconds": 1, "max_retries": 0, "proxy": {}},
     )
 
 

@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+
+
 import json
 from pathlib import Path
 
 import pytest
 
 from src.tools.cashflow_analytics_tool import CashFlowPerformanceTool
+
+
+@pytest.fixture(autouse=True)
+def _allow_tmp_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fork rule: ``flows_path`` is confined to the host's file roots."""
+    monkeypatch.setenv("VIBE_TRADING_ALLOWED_FILE_ROOTS", str(tmp_path))
 
 
 def _valuations() -> list[dict[str, object]]:
@@ -86,10 +96,9 @@ def test_envelope_reports_all_three_measures_and_their_workings() -> None:
 
 
 def test_flows_can_be_loaded_from_a_file_and_internal_kinds_are_ignored(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ) -> None:
     """A dividend row sits inside the valuations and must not be netted out."""
-    monkeypatch.setenv("VIBE_TRADING_ALLOWED_FILE_ROOTS", str(tmp_path))
     payload = json.loads(
         CashFlowPerformanceTool().execute(
             valuations=_valuations(),
@@ -103,6 +112,23 @@ def test_flows_can_be_loaded_from_a_file_and_internal_kinds_are_ignored(
     # Two rows read, one external: the dividend is internal.
     assert payload["summary"]["net_external_flow"] == pytest.approx(900.0)
     assert payload["summary"]["time_weighted_return"] == pytest.approx(-0.01, abs=1e-9)
+
+
+@pytest.mark.parametrize("flag", ["false", "False", "0", "no"])
+def test_a_string_false_invert_sign_leaves_file_amounts_alone(
+    tmp_path: Path, flag: str
+) -> None:
+    """A JSON-string "false" must not be read as truthy and negate every row."""
+    payload = json.loads(
+        CashFlowPerformanceTool().execute(
+            valuations=_valuations(),
+            flows_path=str(_write_flow_file(tmp_path)),
+            flows_invert_sign=flag,
+        )
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["summary"]["net_external_flow"] == pytest.approx(900.0)
 
 
 def test_a_bad_path_returns_a_clean_error_envelope(tmp_path: Path) -> None:
@@ -179,6 +205,54 @@ def test_invalid_input_returns_an_error_envelope(
     assert fragment in payload["error"]
 
 
+@pytest.mark.parametrize(("declared", "flow_currency"), [("USD", "EUR"), ("EUR", "EUR"), (None, "EUR")])
+def test_inline_and_file_flows_apply_the_same_currency_rule(
+    tmp_path: Path, declared: str | None, flow_currency: str
+) -> None:
+    """#2533: an inline EUR contribution may not be netted against USD valuations."""
+    valuations = [{"date": "2024-01-01", "value": 1000.0}, {"date": "2024-07-01", "value": 1200.0}]
+    flow = {"date": "2024-07-01", "amount": -100.0, "kind": "contribution", "currency": flow_currency}
+    path = tmp_path / "flows.csv"
+    path.write_text(f"date,amount,kind,currency\n2024-07-01,-100,contribution,{flow_currency}\n")
+    currency = {} if declared is None else {"currency": declared}
+    payloads = [
+        json.loads(CashFlowPerformanceTool().execute(valuations=valuations, flows=[flow], **currency)),
+        json.loads(CashFlowPerformanceTool().execute(valuations=valuations, flows_path=str(path), **currency)),
+    ]
+    for payload in payloads:
+        if declared not in (None, flow_currency):
+            assert payload["status"] == "error"
+            assert "does not match" in payload["error"]
+        else:
+            assert payload["status"] == "ok"
+            assert payload["inputs"]["currency"] == "EUR"
+            assert payload["summary"]["net_external_flow"] == pytest.approx(100.0)
+            assert payload["summary"]["time_weighted_return"] == pytest.approx(0.1)
+
+
+def test_transfer_into_the_portfolio_rejects_the_wrong_holder_sign() -> None:
+    """A positive portfolio inflow is not accepted as a holder cash inflow."""
+    payload = json.loads(
+        CashFlowPerformanceTool().execute(
+            valuations=[
+                {"date": "2024-01-01", "value": 100.0},
+                {"date": "2024-12-31", "value": 200.0},
+            ],
+            flows=[
+                {
+                    "date": "2024-07-01",
+                    "amount": 100.0,
+                    "kind": "transfer_in",
+                    "currency": "USD",
+                }
+            ],
+        )
+    )
+
+    assert payload["status"] == "error"
+    assert "negative (cash out)" in payload["error"]
+
+
 def test_reclassifying_a_custom_kind_makes_it_external() -> None:
     """The escape hatch from the unclassified-kind error actually works."""
     payload = json.loads(
@@ -223,10 +297,19 @@ def test_the_tool_is_auto_discovered_by_the_agent_registry() -> None:
     """Creating the module is sufficient to expose the read-only agent tool."""
     from src.tools import build_registry
 
-    registry = build_registry()
+    registry = build_registry(policy=ToolPolicy.from_config(get_env_config()))
     tool = registry.get("cashflow_performance")
     assert tool is not None
     assert tool.is_readonly is True
+
+
+def test_flows_path_outside_the_file_roots_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fork guard: a flow file outside every configured root is not read."""
+    monkeypatch.delenv("VIBE_TRADING_ALLOWED_FILE_ROOTS")
+    payload = json.loads(
+        CashFlowPerformanceTool().execute(valuations=_valuations(), flows_path=str(_write_flow_file(tmp_path)))
+    )
+    assert payload["status"] == "error"
 
 
 def test_the_tool_places_no_orders() -> None:

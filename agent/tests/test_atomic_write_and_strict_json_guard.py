@@ -24,7 +24,8 @@ WRITER_ALLOWED = {
     "live/runtime/jobstore.py": (1, "os.replace to quarantine a corrupt store aside (a rename, not a write)"),
 }
 SINK_ALLOWED = {
-    "agent/trace.py": (1, "diagnostic JSONL append read back by python json only: refusing a NaN would lose the trace (same policy as its sidecar fsync)"),
+    "desk/ledger.py": (1, "json.dump(allow_nan=False) already refuses a NaN; the upstream crash test injects at json.dump"),
+    "session/migration.py": (1, "re-encodes already-stored legacy transcripts: refusing a NaN there would fail the migration"),
     "core/runner.py": (1, "mootdx defaults handed to a child process as an env wire value, not stored"),
     "live/runtime/sweep_latch.py": (2, "O_EXCL claim / latch markers holding a timestamp, an episode id and a pid: no float"),
     "scheduled_research/child_dispatch.py": (2, "temp-dir hand-off to the supervised child and back (read by json.loads in the same run); the job record it feeds is saved by the strict store"),

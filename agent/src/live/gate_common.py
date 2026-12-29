@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Callable
 
 from src.live.enforcement import OrderIntent
-from src.live.mandate.model import Mandate
+from src.live.mandate.model import Mandate, consent_current
 
 # ponytail: substring heuristic over the error text; the ceiling is a transport failure worded in a way not
 # listed here, which would be treated as a definite rejection. Upgrade: a typed `ambiguous` flag on the
@@ -17,15 +18,9 @@ AMBIGUOUS_MARKERS = (
 
 
 def mandate_expired(mandate: Mandate) -> bool:
-    """Whether the mandate is past its ``expires_at``. An unparseable expiry counts as expired (fail-closed): a
-    live mandate with a malformed expiry must not keep trading."""
-    try:
-        expires = datetime.fromisoformat(mandate.consent.expires_at)
-    except (TypeError, ValueError):
-        return True
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc) >= expires
+    """Whether the mandate is outside its authorization window (not yet valid or expired). An unparseable
+    boundary counts as expired (fail-closed): a malformed mandate must not keep trading."""
+    return not consent_current(mandate.consent, datetime.now(timezone.utc))
 
 
 def with_enforced_notional(
@@ -46,15 +41,7 @@ def with_enforced_notional(
     if implied is None or implied != implied or implied <= 0:
         return None
     explicit = intent.notional_usd if intent.notional_usd is not None else 0.0
-    return OrderIntent(
-        symbol=intent.symbol,
-        side=intent.side,
-        notional_usd=max(float(explicit), implied),
-        quantity=intent.quantity,
-        instrument_type=intent.instrument_type,
-        asset_class=intent.asset_class,
-        limit_price=intent.limit_price,
-    )
+    return replace(intent, notional_usd=max(float(explicit), implied))
 
 
 def error_message(result: object, default: str = "broker order returned an error") -> str:

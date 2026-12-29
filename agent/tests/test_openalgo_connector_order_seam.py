@@ -14,7 +14,7 @@ import types
 
 import pytest
 
-from src.trading.connectors.openalgo import sdk as oa
+from src.trading.connectors.openalgo import trade_sdk as oa
 
 
 class DuplicateOrderBlocked(RuntimeError):
@@ -87,6 +87,8 @@ def test_cancel_order_goes_through_the_shared_order_seam(shared: _SharedClient) 
     assert path == "cancelorder"
     assert payload["orderid"] == "OA1"
     assert payload["apikey"] == "test-key"
+    # cancelorder refuses unknown fields (400), and a paper-only cancel must never reach a broker (D582)
+    assert set(payload) == {"apikey", "strategy", "orderid", "require_analyze"} and payload["require_analyze"] is True
 
 
 @pytest.mark.parametrize(

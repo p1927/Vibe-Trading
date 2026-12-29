@@ -52,8 +52,16 @@ _NEONIZE_API: _NeonizeAPI | None = None
 _JID_RE = re.compile(r"^(?P<user>[^@]+)@(?P<server>[^@]+)$")
 
 
+_LEGACY_BRIDGE_CONFIG_FIELDS = ("bridgeUrl", "bridgeToken", "bridge_url", "bridge_token")
+
+
+
 def _default_database_path() -> Path:
     return get_runtime_subdir("whatsapp-auth") / "neonize.db"
+
+
+def _legacy_bridge_config_fields(config: dict[str, Any]) -> list[str]:
+    return [field for field in _LEGACY_BRIDGE_CONFIG_FIELDS if field in config]
 
 
 def _load_neonize() -> _NeonizeAPI:
@@ -266,15 +274,23 @@ class WhatsAppChannel(BaseChannel):
 
     name = "whatsapp"
     display_name = "WhatsApp"
+    hot_reload_noop_keys = frozenset({"allow_from"})
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:
         return WhatsAppConfig().model_dump(by_alias=True)
 
     def __init__(self, config: Any, bus: MessageBus):
+        legacy_bridge_fields = _legacy_bridge_config_fields(config) if isinstance(config, dict) else []
         if isinstance(config, dict):
             config = WhatsAppConfig.model_validate(config)
         super().__init__(config, bus)
+        if legacy_bridge_fields:
+            self.logger.warning(
+                "Ignoring deprecated WhatsApp bridge config fields: %s. "
+                "Run 'vibe-trading channels login whatsapp' to create a neonize session.",
+                ", ".join(legacy_bridge_fields),
+            )
         self._client: Any | None = None
         self._connected = False
         self._processed_message_ids: OrderedDict[str, None] = OrderedDict()
@@ -317,7 +333,7 @@ class WhatsAppChannel(BaseChannel):
             self.logger.info("WhatsApp login complete")
             return True
         except Exception as exc:
-            self.logger.error("WhatsApp login failed: {}", exc)
+            self.logger.error("WhatsApp login failed: %s", exc)
             return False
         finally:
             with suppress(Exception):
@@ -453,7 +469,7 @@ class WhatsAppChannel(BaseChannel):
                 login_result.set_exception(
                     RuntimeError(f"WhatsApp disconnected before login completed: {event}")
                 )
-            self.logger.warning("WhatsApp disconnected: {}", event)
+            self.logger.warning("WhatsApp disconnected: %s", event)
 
         @client.event(api.PairStatusEv)
         async def _on_pair_status(_: Any, event: Any) -> None:
@@ -463,7 +479,7 @@ class WhatsAppChannel(BaseChannel):
                 if login_result is not None and not login_result.done():
                     login_result.set_exception(exc)
                 raise exc
-            self.logger.info("WhatsApp pair status: {}", event)
+            self.logger.info("WhatsApp pair status: %s", event)
 
         if not handle_messages:
             return
@@ -546,8 +562,8 @@ class WhatsAppChannel(BaseChannel):
         }
         if not self.is_allowed(sender_id):
             self.logger.info(
-                "Passing unauthorized WhatsApp sender {} to pairing flow "
-                "(phone={}, lid={}, chat={})",
+                "Passing unauthorized WhatsApp sender %s to pairing flow "
+                "(phone=%s, lid=%s, chat=%s)",
                 sender_id,
                 phone_id or "",
                 lid_id or "",
@@ -569,12 +585,11 @@ class WhatsAppChannel(BaseChannel):
         if media is not None:
             path = await self._download_media(client, event, media)
             if media.kind == "audio" and media.is_voice:
-                transcription = await self.transcribe_audio(path)
-                if transcription:
-                    text = transcription
-                else:
-                    media_paths.append(path)
-                    text = self._append_media_tag(text, "audio", path)
+                # No transcription backend is wired up for this channel, so
+                # treat a voice note like any other attachment instead of
+                # calling an undefined method and dropping the message.
+                media_paths.append(path)
+                text = self._append_media_tag(text, "audio", path)
             else:
                 media_paths.append(path)
                 text = self._append_media_tag(text, media.kind, path)

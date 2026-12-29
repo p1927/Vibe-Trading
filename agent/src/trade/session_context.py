@@ -12,7 +12,7 @@ from src.session.autonomous_agent_profile import is_autonomous_agent_session
 from src.trade.symbol_detect import extract_primary_ticker, infer_asset_type
 
 if TYPE_CHECKING:
-    from src.memory.persistent import MemoryEntry
+    from src.memory.store import Note
 
 _IN_MARKET_MARKERS = frozenset(
     {
@@ -146,7 +146,7 @@ def classify_prefetch_widget_intent(
 
 
 def memory_matches_session(
-    entry: MemoryEntry,
+    entry: Note,
     session_config: dict[str, Any] | None,
 ) -> bool:
     """Filter auto-recall so cross-market injection notes do not bleed into other sessions."""
@@ -156,15 +156,15 @@ def memory_matches_session(
     if is_autonomous_agent_session(cfg) and not cfg.get("e2e_integration_test"):
         if E2E_TAG in getattr(entry, "keywords", ()):
             return False
-        if _INJECTION_TITLE_RE.search(entry.title.lower()):
+        if _INJECTION_TITLE_RE.search(entry.name.lower()):
             return False
 
     if not market:
         return True
 
     symbols = session_symbols(cfg)
-    blob = f"{entry.title} {entry.description} {entry.body}".upper()
-    title_lower = entry.title.lower()
+    blob = f"{entry.name} {entry.description} {entry.body}".upper()
+    title_lower = entry.name.lower()
 
     if market == "US":
         if any(marker in blob for marker in _IN_MARKET_MARKERS):

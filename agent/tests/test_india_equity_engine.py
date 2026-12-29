@@ -11,8 +11,6 @@ Validates:
 
 from __future__ import annotations
 
-import datetime as dt
-
 import pandas as pd
 import pytest
 
@@ -88,6 +86,33 @@ class TestCanExecute:
         bar = _bar(close=120.0, pre_close=100.0)
         assert engine.can_execute("RELIANCE.NS", 1, bar) is True
 
+    def test_upper_circuit_blocks_covering_a_short(self) -> None:
+        # Closing a short is a buy: with no sellers at the upper circuit, the
+        # cover can't actually fill there, same as a fresh buy can't (see
+        # test_upper_circuit_blocks_buy). Without forwarding the position's
+        # direction to _blocked_by_limit this was checked against the wrong
+        # (lower) band and wrongly allowed.
+        engine = _engine(allow_short=True, price_limit=0.20)
+        engine.positions["RELIANCE.NS"] = Position(
+            symbol="RELIANCE.NS", direction=-1, size=10, entry_price=100.0,
+            entry_time=pd.Timestamp("2024-04-01"),
+        )
+        bar = _bar(close=120.0, pre_close=100.0)  # +20% -> upper band
+        bar.name = pd.Timestamp("2024-04-02")
+        assert engine.can_execute("RELIANCE.NS", 0, bar) is False
+
+    def test_lower_circuit_allows_covering_a_short(self) -> None:
+        # A short's cover buy at the lower band has willing sellers, so it
+        # must still fill (the lower band only blocks sells).
+        engine = _engine(allow_short=True, price_limit=0.20)
+        engine.positions["RELIANCE.NS"] = Position(
+            symbol="RELIANCE.NS", direction=-1, size=10, entry_price=100.0,
+            entry_time=pd.Timestamp("2024-04-01"),
+        )
+        bar = _bar(close=80.0, pre_close=100.0)  # -20% -> lower band
+        bar.name = pd.Timestamp("2024-04-02")
+        assert engine.can_execute("RELIANCE.NS", 0, bar) is True
+
 
 # ---------------------------------------------------------------------------
 # round_size: 1-share lots
@@ -142,6 +167,17 @@ class TestCommission:
         )
 
 
+    def test_short_round_trip_charges_stamp_duty_on_the_cover_buy(self) -> None:
+        engine = _engine(allow_short=True, in_dp_charge=13.5)
+        long_buy = engine.calc_commission(100, 1000.0, 1, is_open=True)
+        long_sell = engine.calc_commission(100, 1000.0, 1, is_open=False)
+        short_sell = engine.calc_commission(100, 1000.0, -1, is_open=True)
+        short_cover = engine.calc_commission(100, 1000.0, -1, is_open=False)
+        # Opening a short is a sale and covering it is a purchase.
+        assert short_sell == pytest.approx(long_sell, abs=1e-6)
+        assert short_cover == pytest.approx(long_buy, abs=1e-6)
+
+
 # ---------------------------------------------------------------------------
 # apply_slippage + leverage
 # ---------------------------------------------------------------------------
@@ -165,7 +201,7 @@ class TestRouting:
     def test_single_market_india_routes_to_india_engine(self) -> None:
         from backtest.runner import _create_market_engine
 
-        engine = _create_market_engine("yahoo", {"initial_cash": 100_000}, ["RELIANCE.NS"])
+        engine = _create_market_engine({"source": "yahoo", "initial_cash": 100_000}, ["RELIANCE.NS"])
         assert isinstance(engine, IndiaEquityEngine)
 
     def test_cross_market_with_india_builds_india_subengine(self) -> None:

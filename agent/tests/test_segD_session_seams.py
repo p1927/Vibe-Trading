@@ -31,7 +31,7 @@ def test_store_accepts_normal_and_channel_style_ids(tmp_path: Path) -> None:
 
 def test_result_sink_keeps_token_counts_but_not_credentials() -> None:
     for k in ("max_tokens", "total_tokens", "inputTokens", "completion_tokens"):
-        assert not is_sensitive_arg(k, sink=RESULT_SINK), k
+        assert not is_sensitive_arg(k, sink=RESULT_SINK, value=5), k
         assert is_sensitive_arg(k, sink=ARGUMENTS_SINK), k  # strict sink unchanged
     for k in ("tokens", "api_token", "access_token", "token", "total_tokens_secret"):
         assert is_sensitive_arg(k, sink=RESULT_SINK), k
@@ -84,13 +84,16 @@ def test_factor_analysis_and_cashflow_paths_are_confined(tmp_path: Path, monkeyp
     from src.tools.cashflow_analytics_tool import CashFlowPerformanceTool
     from src.tools.factor_analysis_tool import FactorAnalysisTool
 
+    from src.config.accessor import get_env_config
+    from src.product.tool_policy import ToolPolicy
+
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VIBE_TRADING_ALLOWED_FILE_ROOTS", str(tmp_path))
     monkeypatch.setenv("VIBE_TRADING_ALLOWED_RUN_ROOTS", str(tmp_path))
-    out = json.loads(FactorAnalysisTool().execute(factor_csv="/etc/passwd", return_csv="/etc/hosts", output_dir="/etc/segD_out"))
-    assert out["status"] == "error" and "invalid path" in out["error"]
+    out = json.loads(FactorAnalysisTool(roots=ToolPolicy.from_config(get_env_config()).file_roots).execute(factor_csv="/etc/passwd", return_csv="/etc/hosts", output_dir="/etc/segD_out"))
+    assert out["status"] == "error" and "allowed" in out["error"]
     assert not Path("/etc/segD_out").exists()
-    res = json.loads(CashFlowPerformanceTool().execute(
+    res = json.loads(CashFlowPerformanceTool(roots=ToolPolicy.from_config(get_env_config()).file_roots).execute(
         valuations=[{"date": "2025-01-01", "value": 100}, {"date": "2025-02-01", "value": 110}],
         flows_path="/etc/passwd"))
     assert res["status"] == "error" and "outside allowed" in json.dumps(res)
@@ -101,7 +104,8 @@ def test_derived_q4_skips_per_share_and_share_count_concepts() -> None:
 
     def q(start, end, rev, eps, sh):
         return {"PERIOD_TYPE": fs.sec_frames.QUARTER, "PERIOD_START": start, "REPORT_DATE": end, "FILED": "x",
-                "Revenues": rev, "EPS": eps, "Shares": sh}
+                "Revenues": rev, "EPS": eps, "Shares": sh,
+                "_units": {"Revenues": "USD", "EPS": "USD/shares", "Shares": "shares"}, "_filed": {}}
 
     frames = {
         ("2024-01-01", "2024-03-31"): q("2024-01-01", "2024-03-31", 10, 1.0, 100),
@@ -110,10 +114,10 @@ def test_derived_q4_skips_per_share_and_share_count_concepts() -> None:
     }
     annual = {("2024-01-01", "2024-12-31"): {
         "PERIOD_TYPE": "annual", "PERIOD_START": "2024-01-01", "REPORT_DATE": "2024-12-31", "FILED": "y", "FISCAL_YEAR": 2024,
-        "FORM": "10-K", "ACCESSION": "a", "Revenues": 50, "EPS": 4.5, "Shares": 110,
+        "FORM": "10-K", "ACCESSION": "a", "_filed": {}, "Revenues": 50, "EPS": 4.5, "Shares": 110,
         "_units": {"Revenues": "USD", "EPS": "USD/shares", "Shares": "shares"}}}
     fs._synthesize_fiscal_q4(frames, annual)
-    q4 = frames[("2024-09-30", "2024-12-31")]
+    q4 = frames[("2024-10-01", "2024-12-31")]
     assert q4["Revenues"] == 20
     assert "EPS" not in q4 and "Shares" not in q4
 
@@ -137,12 +141,6 @@ def test_weekly_and_monthly_indicator_fetch_window_covers_lookback_bars(monkeypa
         assert out["ok"] is False and "start" in seen
         span = (datetime.now() - datetime.strptime(str(seen["start"])[:10], "%Y-%m-%d")).days
         assert span >= min_days, (interval, span)
-
-
-def test_decay_check_and_scan_share_one_history_window() -> None:
-    root = Path(__file__).resolve().parents[1] / "src" / "tools"
-    for name in ("sdm_status_tool.py", "sdm_decay_scan_tool.py"):
-        assert "limit=DECAY_HISTORY_LIMIT" in (root / name).read_text(), name
 
 
 def test_openalex_total_outage_raises_instead_of_reporting_missing(monkeypatch) -> None:
@@ -176,6 +174,6 @@ def test_disposition_effect_with_intraday_winners_is_not_a_fabricated_high() -> 
 
     rts = pd.DataFrame({"pnl": [100.0, 50.0, -80.0], "hold_days": [0.0, 0.0, 5.0]})
     out = _disposition_effect(rts)
-    assert out["severity"] == "low" and "ratio_loss_to_win_hold" not in out
+    assert out["severity"] == "low" and out["ratio_loss_to_win_hold"] is None
     rts = pd.DataFrame({"pnl": [100.0, -80.0], "hold_days": [2.0, 5.0]})
     assert _disposition_effect(rts)["severity"] == "high"

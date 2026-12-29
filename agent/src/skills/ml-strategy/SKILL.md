@@ -1,9 +1,20 @@
 ---
 name: ml-strategy
-description: Machine-learning predictive strategy based on sklearn walk-forward training, feature engineering, and signal generation. Suitable for any OHLCV data.
+description: "Train or reload saved local models; preview rolling retraining, drift and expiry; build sklearn walk-forward signals."
 category: strategy
+tools: [project, project_write]
 ---
 # Machine-Learning Predictive Strategy
+
+## Existing local model and rolling preview
+
+For a saved model, use the existing Projects research records before the generated-code example below. `trained-model/v1` trains and reloads the frozen parameters and standardizer; `rolling-model/v1` computes rolling retraining, drift, failures and expiry without needing shell access or creating an account. Read its current fields with `project(action="research",query="rolling-model/v1")`, then use the selected enabled strategy idea as `project_write` research.id.
+
+For a preview submit `config={"schema":"rolling-model/v1","input":{"action":"preview","rule":{...}}}`. The rule has `revision` (the trained-model revision), `windows` with `through,start,end,finished`, real ordered `samples` when available, `points` with `at,values,nav,current`, `window_size,drift,cooldown`, and optional explicitly selected `restore`. Samples from the original frozen model are already included; do not duplicate them. Labels must be known by each training cutoff, and `through < start < end`. Use prior-session inputs for an opening prediction. Keep hypothetical NAV/current assumptions distinct from broker positions.
+
+For an OHLCV model, prefer `rule.market_result` from the current complete daily receipt instead of copying arrays. Include the original cutoff's preceding known bar in the requested analysis window and keep the original provider, adjustment, currency and volume unit. Supply points only as `{at,nav,current}`; the host builds their previous-session inputs and the new labels at actual exchange-close instants, including DST. It preserves the original ordered features and either `next_close_return` or the existing `next observed close change in USD` label. Unknown volume units remain unknown. It saves both source references and rejects incompatible quote bases, missing sessions and unsupported label definitions. Use the explicit sourced-sample path for other features or labels, without guessing them.
+
+Read the returned `runs`, `rows`, `scope` and `status`. Missing new labels or a failed retrain are outcomes to preserve in this formal preview, not a reason to replace it with a written plan or hand-computed z-scores. Past windows are historical replay; a retained expired artifact cannot be restored as a valid model. Preview leaves schedules off. Enabling or ticking a schedule requires the owner's explicit action in Projects; never enable one to finish a preview request.
 
 ## Purpose
 
@@ -27,6 +38,7 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
+from src.quantlib.indicators import compute_bollinger, compute_rsi
 
 
 def validate_data(df: pd.DataFrame, min_rows: int = 300) -> bool:
@@ -63,29 +75,19 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     """
     c = df["close"]
     v = df["volume"]
-    ret = c.pct_change()
+    ret = c.pct_change(fill_method=None)
 
     features = pd.DataFrame(index=df.index)
-    features["f_ret_5d"] = c.pct_change(5)
-    features["f_ret_20d"] = c.pct_change(20)
+    features["f_ret_5d"] = c.pct_change(5, fill_method=None)
+    features["f_ret_20d"] = c.pct_change(20, fill_method=None)
     features["f_vol_20d"] = ret.rolling(20).std()
     features["f_ma_ratio"] = c / c.rolling(20).mean()
     features["f_volume_ratio"] = v / v.rolling(20).mean()
 
-    # RSI(14) — guard: loss=0 in zero-volatility periods produces inf
-    delta = c.diff()
-    gain = delta.clip(lower=0).rolling(14).mean()
-    loss = (-delta.clip(upper=0)).rolling(14).mean()
-    rs = gain / loss.replace(0, np.nan)
-    features["f_rsi_14"] = 100 - (100 / (1 + rs))
-
-    # Bollinger Band position — guard: bb_upper == bb_lower when std=0
-    ma20 = c.rolling(20).mean()
-    std20 = c.rolling(20).std()
-    bb_upper = ma20 + 2 * std20
-    bb_lower = ma20 - 2 * std20
-    bb_range = (bb_upper - bb_lower).replace(0, np.nan)
-    features["f_bb_position"] = (c - bb_lower) / bb_range
+    features["f_rsi_14"] = compute_rsi(c, flat_value=100.0)
+    bands = compute_bollinger(c)
+    width = (bands["bb_upper"] - bands["bb_lower"]).replace(0, np.nan)
+    features["f_bb_position"] = (c - bands["bb_lower"]) / width
 
     # Intraday features
     features["f_high_low_ratio"] = (df["high"] - df["low"]) / c
@@ -105,6 +107,7 @@ def walk_forward_predict(
     model_type: str = "random_forest",
     window_type: str = "expanding",
     sliding_size: int = 504,
+    prediction_horizon: int = 5,
 ) -> pd.Series:
     """Walk-forward training and prediction to avoid future data leakage.
 
@@ -116,6 +119,7 @@ def walk_forward_predict(
         model_type: One of "random_forest" / "gradient_boosting" / "ridge".
         window_type: "expanding" uses all history; "sliding" uses a fixed lookback.
         sliding_size: Lookback window size when window_type is "sliding".
+        prediction_horizon: Number of bars each target label looks ahead.
 
     Returns:
         Predicted signal series with range [-1.0, 1.0], no NaN values.
@@ -124,41 +128,55 @@ def walk_forward_predict(
     model = None
     scaler = None
 
+    if prediction_horizon < 1:
+        raise ValueError("prediction_horizon must be >= 1")
+
     for i in range(min_train_size, len(features)):
         # Retrain every retrain_freq days
         if model is None or (i - min_train_size) % retrain_freq == 0:
-            start = max(0, i - sliding_size) if window_type == "sliding" else 0
-            X_train = features.iloc[start:i].values
-            y_train = labels.iloc[start:i].values
+            # A label at row t is observable only once t + horizon <= i.
+            train_stop = max(0, i - prediction_horizon + 1)
+            start = (
+                max(0, train_stop - sliding_size)
+                if window_type == "sliding"
+                else 0
+            )
+            X_train = features.iloc[start:train_stop].values
+            y_train = labels.iloc[start:train_stop].values
 
             # Drop rows with NaN
             valid = ~(np.isnan(X_train).any(axis=1) | np.isnan(y_train))
             X_train = X_train[valid]
             y_train = y_train[valid]
 
-            if len(X_train) < 50:
-                continue
+            # Too few rows, or a single class (a sustained one-directional
+            # trend, which crashes fit()/predict_proba() on every model type
+            # below): skip the retrain. The previous model keeps serving; before
+            # the first model there is no prediction.
+            if len(X_train) >= 50 and len(np.unique(y_train)) >= 2:
+                # Standardization: fit only on training set
+                scaler = StandardScaler()
+                X_train = scaler.fit_transform(X_train)
 
-            # Standardization: fit only on training set
-            scaler = StandardScaler()
-            X_train = scaler.fit_transform(X_train)
+                # Build the model
+                if model_type == "random_forest":
+                    model = RandomForestClassifier(
+                        n_estimators=100, max_depth=5, random_state=42,
+                    )
+                elif model_type == "gradient_boosting":
+                    model = GradientBoostingClassifier(
+                        n_estimators=100, max_depth=3, learning_rate=0.05,
+                        random_state=42,
+                    )
+                elif model_type == "ridge":
+                    model = LogisticRegression(C=1.0, random_state=42)  # L2 is the default; sklearn 1.10 removed `penalty`
+                else:
+                    raise ValueError(f"Unsupported model_type: {model_type}")
 
-            # Build the model
-            if model_type == "random_forest":
-                model = RandomForestClassifier(
-                    n_estimators=100, max_depth=5, random_state=42,
-                )
-            elif model_type == "gradient_boosting":
-                model = GradientBoostingClassifier(
-                    n_estimators=100, max_depth=3, learning_rate=0.05,
-                    random_state=42,
-                )
-            elif model_type == "ridge":
-                model = LogisticRegression(penalty="l2", C=1.0, random_state=42)
-            else:
-                raise ValueError(f"Unsupported model_type: {model_type}")
+                model.fit(X_train, y_train)
 
-            model.fit(X_train, y_train)
+        if model is None:
+            continue
 
         # Predict today
         X_today = features.iloc[i : i + 1].values
@@ -194,12 +212,22 @@ class SignalEngine:
         signals = {}
         for code, df in data_map.items():
             if not validate_data(df):
-                print(f"[WARN] {code}: data quality insufficient, skipping")
+                if not validate_data(df, min_rows=0):
+                    raise ValueError(f"Missing or invalid OHLCV for {code}")
+                signals[code] = pd.Series(0.0, index=df.index)
                 continue
 
             features = build_features(df)
-            labels = (df["close"].pct_change(5).shift(-5) > 0).astype(int)
-            signal = walk_forward_predict(features, labels)
+            prediction_horizon = 5
+            future_returns = (
+                df["close"].shift(-prediction_horizon) / df["close"] - 1
+            )
+            labels = (future_returns > 0).astype(float).where(future_returns.notna())
+            signal = walk_forward_predict(
+                features,
+                labels,
+                prediction_horizon=prediction_horizon,
+            )
             signals[code] = signal
 
         return signals
@@ -211,13 +239,13 @@ The table below lists all default features. Add or remove features as needed —
 
 | Feature Name | Formula | Meaning |
 |--------|---------|------|
-| ret_5d | `close.pct_change(5)` | Past 5-day return (short-term momentum) |
-| ret_20d | `close.pct_change(20)` | Past 20-day return (medium-term momentum) |
+| ret_5d | `close.pct_change(5, fill_method=None)` | Past 5-day return (short-term momentum) |
+| ret_20d | `close.pct_change(20, fill_method=None)` | Past 20-day return (medium-term momentum) |
 | vol_20d | `returns.rolling(20).std()` | 20-day volatility |
-| rsi_14 | See RSI formula in code | Relative Strength Index (division-by-zero guarded) |
+| rsi_14 | `compute_rsi(close, flat_value=100.0)` | SMA-seeded Wilder RSI |
 | ma_ratio | `close / close.rolling(20).mean()` | Degree of deviation from the 20-day moving average |
 | volume_ratio | `volume / volume.rolling(20).mean()` | Volume ratio (current volume vs 20-day average) |
-| bb_position | `(close - bb_lower) / (bb_upper - bb_lower)` | Bollinger Band position (zero-bandwidth guarded) |
+| bb_position | `(close - bb_lower) / (bb_upper - bb_lower)` | Population standard deviation, missing on zero bandwidth |
 | high_low_ratio | `(high - low) / close` | Intraday range ratio |
 | close_open_ratio | `(close - open) / open` | Intraday return |
 | skew_20d | `returns.rolling(20).skew()` | Return skewness |
@@ -251,12 +279,6 @@ The pipeline code above already handles data leakage, standardization leakage, i
 1. **Overfitting**: trees that are too deep (`max_depth > 10`), too many features, or too small a training set. Keep `max_depth=3~5` and feature count `< 15`
 2. **Class imbalance**: in bull markets the up/down ratio may be 7:3, so the model may prefer predicting the majority class. Use `class_weight="balanced"` or SMOTE if needed
 3. **Look-ahead bias (non-leakage form)**: computing features from today's close and predicting today's signal. Make sure features use only data from T-1 and earlier
-
-## Dependencies
-
-```bash
-pip install scikit-learn pandas numpy
-```
 
 ## Signal Convention
 

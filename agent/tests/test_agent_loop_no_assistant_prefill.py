@@ -3,20 +3,23 @@
 Claude Opus 4.8+ (and other new Anthropic models) reject API requests
 when the conversation ends with an assistant-role message, because the
 API treats it as an "assistant prefill" which these models no longer
-support.  Two code paths in AgentLoop used to emit such messages:
+support.  Two code paths in AgentRuntime used to emit such messages:
 background notification acknowledgments and auto-compact handoff notes.
 """
 
 from __future__ import annotations
+
+from src.product.tool_policy import ToolPolicy
+from src.config.accessor import get_env_config
+
 
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-import src.agent.loop as loop_mod
-from src.agent.loop import AgentLoop
-from src.agent.trace import TraceWriter
+from src.agent.runtime import AgentRuntime
+from tests.recording_helpers import recorder_at
 
 
 class _StubLLM:
@@ -47,6 +50,7 @@ class _StubLLM:
         timeout: Any = None,
         idle_timeout_s: Any = None,
         should_cancel: Any = None,
+        on_waiting_chunk=None,
     ) -> Any:
         messages = [m for m in messages]
         self.call_count += 1
@@ -67,17 +71,23 @@ class _StubLLM:
         return self._Response()
 
 
-def _build_agent(llm: Any, max_iter: int = 3, tmp_run_dir: Path | None = None) -> AgentLoop:
+def _build_agent(
+    llm: Any,
+    max_iter: int = 3,
+    tmp_run_dir: Path | None = None,
+    background_manager: Any = None,
+) -> AgentRuntime:
     from src.tools import build_registry
-    from src.memory.persistent import PersistentMemory
+    from src.memory.store import MemoryStore
 
-    pm = PersistentMemory()
-    agent = AgentLoop(
-        registry=build_registry(persistent_memory=pm, include_shell_tools=False),
+    pm = MemoryStore()
+    agent = AgentRuntime(
+        registry=build_registry(policy=ToolPolicy.from_config(get_env_config()), persistent_memory=pm, include_shell_tools=False),
         llm=llm,
         event_callback=None,
         max_iterations=max_iter,
         persistent_memory=pm,
+        background_manager=background_manager,
     )
     if tmp_run_dir is not None:
         tmp_run_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +110,6 @@ def test_agent_run_messages_never_end_with_assistant(tmp_path: Path) -> None:
 
 def test_background_notifications_are_reintroduced_as_user_messages(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Background notifications used to append a trailing assistant ack."""
 
@@ -115,8 +124,12 @@ def test_background_notifications_are_reintroduced_as_user_messages(
             ]
 
     llm = _StubLLM()
-    monkeypatch.setattr(loop_mod, "get_background_manager", lambda: _BackgroundManager())
-    agent = _build_agent(llm, max_iter=1, tmp_run_dir=tmp_path / "run")
+    agent = _build_agent(
+        llm,
+        max_iter=1,
+        tmp_run_dir=tmp_path / "run",
+        background_manager=_BackgroundManager(),
+    )
 
     result = agent.run("Check background work")
 
@@ -132,7 +145,7 @@ def test_auto_compact_handoff_summary_is_reintroduced_as_user_message(
     """Auto-compact used to append a trailing assistant handoff ack."""
     llm = _StubLLM()
     agent = _build_agent(llm, max_iter=1, tmp_run_dir=tmp_path / "run")
-    trace = TraceWriter(tmp_path / "trace")
+    trace = recorder_at(tmp_path / "trace")
     messages = [
         {"role": "system", "content": "system prompt"},
         {"role": "user", "content": "earlier context"},
@@ -140,7 +153,7 @@ def test_auto_compact_handoff_summary_is_reintroduced_as_user_message(
     ]
 
     try:
-        agent._auto_compact(messages, tmp_path / "run", trace, iteration=1)
+        agent._context_compactor.auto_compact(messages, tmp_path / "run", trace, iteration=1)
     finally:
         trace.close()
 
@@ -149,28 +162,26 @@ def test_auto_compact_handoff_summary_is_reintroduced_as_user_message(
 
 
 @pytest.mark.parametrize(
-    ("turn_kind", "task_request", "degraded"),
+    ("turn_kind", "in_context", "degraded"),
     [
-        ("bootstrap", None, False),  # scheduler turn: the prompt is system-built
-        (None, "Analyze NIFTY", False),  # chat turn: only the human's text is the request
-        (None, None, True),  # a human who really asks for a file is still held to it
+        ("bootstrap", False, False),  # scheduler turn: the prompt is system-built
+        (None, True, False),  # prefetched context is not the request
+        (None, False, True),  # a human who really asks for a file is still held to it
     ],
 )
 def test_target_file_check_reads_only_the_human_request(
-    tmp_path: Path, turn_kind: Any, task_request: Any, degraded: bool
+    tmp_path: Path, turn_kind: Any, in_context: bool, degraded: bool
 ) -> None:
     """2026-09-23-bootstrap-degraded-missing-target-file: a file name in system-built text
     (a scheduler turn's prompt, prefetched context) made a healthy run end degraded."""
     from src.session.orchestrator_profile import SESSION_KIND_AGENT
 
     config = {"session_kind": SESSION_KIND_AGENT, "turn_kind": turn_kind} if turn_kind else None
-    llm = _StubLLM()
-    agent = _build_agent(llm, max_iter=3, tmp_run_dir=tmp_path / "run")
-    message = (
-        f"[agent_context] learning notes: update {tmp_path / 'CLAUDE.md'} when rules change."
-        "\n\nAnalyze NIFTY"
-    )
-    result = agent.run(message, session_config=config, task_request=task_request)
+    agent = _build_agent(_StubLLM(), max_iter=3, tmp_run_dir=tmp_path / "run")
+    note = f"[agent_context] learning notes: update {tmp_path / 'CLAUDE.md'} when rules change."
+    message = "Analyze NIFTY" if in_context else f"{note}\n\nAnalyze NIFTY"
+    agent.session_config, agent.research_context = config or {}, note if in_context else ""
+    result = agent.run(message)
     assert result["status"] == "success"
     assert bool(result.get("degraded")) is degraded, result.get("reason")
     assert ("target file" in str(result.get("reason") or "")) is degraded

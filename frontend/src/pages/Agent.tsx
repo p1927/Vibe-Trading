@@ -1,87 +1,109 @@
 import { formatIst } from "@/lib/istTime";
-import { useTranslation } from 'react-i18next';
-import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { useSearchParams } from "react-router";
 import {
-  Activity,
-  ArrowDown,
-  Loader2,
-} from "lucide-react";
+  stripTradeWidgetContext,
+  useAgentTradeExtensions,
+  withTradeWidgetContext,
+  type AgentProps,
+  type TradeItem,
+} from "@/pages/agentTradeExtensions";
+import { selectionReturn } from "@/lib/presentation/selectionReturn";
+import { ResearchWorkspace } from "@/components/chat/ResearchWorkspace";
+import { downloadBlob } from "@/lib/download";
+import { useTranslation } from 'react-i18next';
+import i18n from "@/i18n";
+import { useEffect, useLayoutEffect, useRef, useState, useMemo, useCallback } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
+import { ArrowDown } from "lucide-react";
 import { toast } from "sonner";
-import { useAgentStore, type AgentActivity, type AgentMessageMeta, type StoredAgentMessage } from "@/stores/agent";
-import { useProvenanceStore } from "@/stores/provenance";
+import { formatNumber } from "@/lib/formatters";
+import {
+  setTranscriptBuilder,
+  useAgentStore,
+  type AgentActivity,
+  type AgentMessageMeta,
+} from "@/stores/agent";
+import { useSessionsStore } from "@/stores/sessions";
+import { BackgroundTasks } from "@/components/chat/BackgroundTasks";
 import { useSSE } from "@/hooks/useSSE";
-import { ApiError, AUTH_REQUIRED_MESSAGE, api, isAuthRequiredError, type GoalSnapshot, type MandateProposal, type MandateCommitted, type ScheduledResearchProposal, type LiveAction, type AgentAudit, type LiveHalted, type TradePlanWidget, type HubPlanArtifact, type AgentDebateArtifact, type ProvenanceSource, type AutonomousAgentProposal, type AutonomousAgentInstance, type TradingConnectorsResponse, type LLMSettings } from "@/lib/api";
+import { useLlmUsageCounter } from "@/hooks/useLlmUsageCounter";
+import { ApiError, AUTH_REQUIRED_MESSAGE, api, isAuthRequiredError, isQueuedMessage, type GoalSnapshot, type MandateProposal, type MandateCommitted, type ScheduledResearchProposal, type LiveAction, type LiveHalted, type ModelChoice, type LLMSettings, type LLMReadiness, type SessionModelSelection } from "@/lib/api";
+import {
+  addQueuedInput,
+  applyThreadEvent,
+  buildTranscript,
+  contentText,
+  discardLiveAssistant,
+  endedTurns,
+  historyReply,
+  mergeThreadPage,
+  removeQueuedInput,
+  reuseRows,
+  withPendingInputs,
+  type TurnMeta,
+} from "@/lib/threadItems";
 import {
   extractUploadedAttachments,
-  prependUploadedAttachments,
 } from "@/lib/attachments";
-import { isReportWorthyRun } from "@/lib/runReports";
-import { buildToolTimelineMessages } from "@/pages/agentToolTimeline";
-import type { AgentMessage, SwarmRunStatus, ToolCallEntry } from "@/types/agent";
+import { hasStoredMetrics, runCardFields } from "@/lib/runCards";
+import { buildChatPrompt, MAX_GOAL_CHARS, MAX_MESSAGE_CHARS, promptExceedsLimit, deskPromptPrefix } from "@/lib/chatPrompt";
+import type { AgentMessage, DeskRunStatus } from "@/types/agent";
+import { QueuedInputs } from "@/components/chat/QueuedInputs";
 import { AgentAvatar } from "@/components/chat/AgentAvatar";
-import { GoalPanel, criterionCovered } from "@/components/chat/GoalPanel";
 import { WelcomeScreen } from "@/components/chat/WelcomeScreen";
 import { MarkdownContent, MessageBubble } from "@/components/chat/MessageBubble";
+import { QuestionNavigator } from "@/components/chat/QuestionNavigator";
+import { ModelRuntimeBar } from "@/components/chat/ModelRuntimeBar";
 import { ThinkingTimeline } from "@/components/chat/ThinkingTimeline";
 import { ConversationTimeline } from "@/components/chat/ConversationTimeline";
-import { MandateProposalCard } from "@/components/chat/MandateProposalCard";
-import { AutonomousAgentProposalCard } from "@/components/autonomous/AutonomousAgentProposalCard";
-import { OrchestratorWelcome } from "@/components/autonomous/OrchestratorWelcome";
-import { AutonomousSessionEmptyState } from "@/components/autonomous/AutonomousSessionEmptyState";
-import { TradePlanWidgetCard } from "@/components/chat/TradePlanWidgetCard";
-import { ContextDrawer } from "@/components/research/ContextDrawer";
 import { ActivityLine } from "@/components/chat/ActivityLine";
-import { ModelRuntimeBar } from "@/components/chat/ModelRuntimeBar";
-import { Composer, type ComposerHandle, type ComposerAttachment } from "@/components/chat/Composer";
+import { ProjectAttachControl } from "@/components/chat/ProjectAttachControl";
 import {
-  formatTradeWidgetContextBlock,
-  getTradeWidgetAdjustment,
-  isTradeWidgetModified,
-} from "@/lib/tradeWidgetContext";
-import { LiveActionChip, LiveRuntimePanel, type LiveRuntimePanelHandle } from "@/components/chat/LiveRuntimePanel";
-import type { ConnectorCheckSnapshot } from "@/components/chat/RunnerStatus";
+  ProjectAttachedLine,
+  parseProjectAttached,
+  projectChangesFromThread,
+  sameProjectChange,
+  type ProjectAttachedEvent,
+} from "@/components/chat/ProjectAttachedLine";
+import { LlmUsageCounter } from "@/components/chat/LlmUsageCounter";
+import { MandateProposalCard } from "@/components/chat/MandateProposalCard";
 import { ScheduledResearchProposalCard } from "@/components/chat/ScheduledResearchProposalCard";
-import { SwarmStatusCard } from "@/components/chat/SwarmStatusCard";
+import { DeskStatusCard } from "@/components/chat/DeskStatusCard";
+import { DeskLeadCard } from "@/components/desk/DeskLeadCard";
+import { PlanCard } from "@/components/chat/PlanCard";
+import { QuestionCard } from "@/components/chat/QuestionCard";
+import { ImageResult } from "@/components/chat/ImageResult";
 import {
-  applySwarmEvent,
-  buildSwarmStatusFromStarted,
-  buildSwarmStatusFromToolResultPreview,
-} from "@/lib/swarmStatus";
+  Composer,
+  type ComposerAttachment,
+  type ComposerHandle,
+} from "@/components/chat/Composer";
+import { criterionCovered } from "@/lib/goal-criteria";
+import { GoalPanel } from "@/components/chat/GoalPanel";
+import {
+  LiveActionChip,
+  LiveRuntimePanel,
+  type LiveRuntimePanelHandle,
+} from "@/components/chat/LiveRuntimePanel";
+import {
+  applyDeskEvent,
+  buildDeskStatusFromStarted,
+  buildDeskStatusFromToolResultPreview,
+  mergeDeskRunUsage,
+  stopDeskRun,
+} from "@/lib/deskRunStatus";
+import { STATUS_TRANSLATION_KEYS } from "@/lib/deskRunI18n";
+import { readThread } from "@/pages/agentHydration";
 
-/* ---------- Message grouping ---------- */
-type MsgGroup =
-  | { kind: "single"; msg: StoredAgentMessage; msgIdx: number }
-  | { kind: "timeline"; msgs: StoredAgentMessage[]; msgIdx: number };
+import { groupMessages, type MsgGroup } from "@/pages/agentTranscript";
 
-function groupMessages(msgs: StoredAgentMessage[]): MsgGroup[] {
-  const out: MsgGroup[] = [];
-  let buf: StoredAgentMessage[] = [];
-  let bufStartIdx = -1;
-  const flush = () => {
-    if (buf.length) {
-      out.push({ kind: "timeline", msgs: [...buf], msgIdx: bufStartIdx });
-      buf = [];
-      bufStartIdx = -1;
-    }
-  };
-  for (const [msgIdx, m] of msgs.entries()) {
-    if (["thinking", "tool_call", "tool_result", "compact"].includes(m.type)) {
-      if (bufStartIdx < 0) bufStartIdx = msgIdx;
-      buf.push(m);
-    } else {
-      flush();
-      out.push({ kind: "single", msg: m, msgIdx });
-    }
-  }
-  flush();
-  return out;
-}
+const act = () => useAgentStore.getState();
 
-interface PendingToolProgress {
-  callId?: string;
-  tool: string;
-  progress: NonNullable<ToolCallEntry["progress"]>;
+async function hydrateDeskRunDetail(runId: string): Promise<void> {
+  const payload = await api.getDeskRun(encodeURIComponent(runId)).catch(() => null);
+  act().updateDeskStatus(runId, (current) => {
+    const next = payload ? mergeDeskRunUsage(current, payload) : current;
+    return next.definitionLoading ? { ...next, definitionLoading: false } : next;
+  });
 }
 
 interface RuntimeIdentity {
@@ -91,25 +113,11 @@ interface RuntimeIdentity {
   reasoningEffort?: string;
 }
 
-function toolProgressKey(callId: string | undefined, tool: string): string {
-  return callId ? `call:${callId}` : `tool:${tool}`;
-}
-
-function eventCallId(data: Record<string, unknown>): string | undefined {
-  return typeof data.call_id === "string" && data.call_id
-    ? data.call_id
-    : undefined;
-}
-
-const act = () => useAgentStore.getState();
-
 // i18n hook for Agent component — used inside the component below
 // (declared at module scope for helper usage is fine since t() reads from i18n singleton)
 
 const STREAM_FLUSH_INTERVAL_MS = 80;
 const TIMELINE_WINDOW_SIZE = 160;
-const SWARM_PROMPT_PREFIX =
-  "[Swarm Team Mode] Use the swarm tool to assemble the best specialist team for this task. Auto-select the most appropriate preset.\n\n";
 const GOAL_KICKOFF_PREFIX = [
   "Start working on this research goal now.",
   "Keep it research-only, use available tools when evidence is needed, add concrete evidence to the goal ledger, and keep going until the goal is complete, blocked, waiting for user input, or budget-limited.",
@@ -127,15 +135,16 @@ function toDisplayPrompt(content: string): {
   content: string;
   meta?: AgentMessageMeta;
 } {
-  const extractedAttachments = extractUploadedAttachments(content);
+  const extractedAttachments = extractUploadedAttachments(stripTradeWidgetContext(content));
   let display = extractedAttachments.content;
   const meta: AgentMessageMeta = { requestText: content };
   if (extractedAttachments.filenames.length > 0) {
     meta.attachments = extractedAttachments.filenames.map((filename) => ({ filename }));
   }
-  if (display.startsWith(SWARM_PROMPT_PREFIX)) {
-    meta.swarmMode = true;
-    display = display.slice(SWARM_PROMPT_PREFIX.length);
+  const prefix = deskPromptPrefix(display);
+  if (prefix) {
+    meta.deskMode = true;
+    display = display.slice(prefix.length);
   }
   if (display.startsWith(GOAL_KICKOFF_PREFIX)) {
     meta.goalMode = true;
@@ -157,6 +166,20 @@ function toDisplayPrompt(content: string): {
   };
 }
 
+/* Thread rows are rebuilt by the store whenever the thread view changes. */
+setTranscriptBuilder((thread, turnMeta, previous) => reuseRows(
+  previous,
+  buildTranscript(thread, turnMeta, {
+    displayUser: toDisplayPrompt,
+    interruptedLabel: i18n.t("agent.activity.interruptedStep" as never),
+    failedLabel: i18n.t("agent.turnFailed" as never),
+  }),
+));
+
+function runIdFromDir(runDir: unknown): string | undefined {
+  return typeof runDir === "string" && runDir ? runDir.split(/[/\\]/).pop() || undefined : undefined;
+}
+
 /* ---------- Connector runtime channel ----------
  * Mandate proposals and live-action chips render as standalone timeline items,
  * never folded into the thinking timeline (SPEC Consent §2 grouping note). They
@@ -167,102 +190,37 @@ interface ProposalItem {
   kind: "proposal";
   timestamp: number;
   proposal: MandateProposal;
+  committed: MandateCommitted | null;
 }
 interface LiveActionItem {
   kind: "live_action";
   timestamp: number;
   action: LiveAction;
 }
-interface AgentAuditItem {
-  kind: "agent_audit";
-  timestamp: number;
-  audit: AgentAudit;
-}
-interface TradePlanWidgetItem {
-  kind: "trade_plan_widget";
-  timestamp: number;
-  widget: TradePlanWidget;
-}
-interface AutonomousProposalItem {
-  kind: "autonomous_proposal";
-  timestamp: number;
-  proposal: AutonomousAgentProposal;
-}
 interface ScheduledProposalItem {
   kind: "scheduled_proposal";
   timestamp: number;
   proposal: ScheduledResearchProposal;
 }
-type LiveItem = ProposalItem | ScheduledProposalItem | LiveActionItem | AgentAuditItem | TradePlanWidgetItem | AutonomousProposalItem;
+interface ProjectAttachedItem {
+  kind: "project_attached";
+  timestamp: number;
+  event: ProjectAttachedEvent;
+}
+type LiveItem = ProposalItem | ScheduledProposalItem | LiveActionItem | ProjectAttachedItem;
 
-function proposalSessionId(
-  proposal: AutonomousAgentProposal,
-  fallbackSessionId: string,
-): string {
-  return proposal.orchestrator_session_id || proposal.session_id || fallbackSessionId;
+function projectAttachedKey(event: ProjectAttachedEvent): string {
+  return [event.turn_id ?? "", event.reason, event.from ?? "", event.to ?? ""].join(":");
 }
 
-function upsertAutonomousProposalItems(
-  items: LiveItem[],
-  proposal: AutonomousAgentProposal,
-  sessionId: string,
-): LiveItem[] {
-  if (!proposal.proposal_id || !["ready", "incomplete"].includes(proposal.status ?? "")) return items;
-  const orchSid = proposalSessionId(proposal, sessionId);
-
-  const marked = items.map((item) => {
-    if (item.kind !== "autonomous_proposal") return item;
-    const itemSid = proposalSessionId(item.proposal, sessionId);
-    if (
-      itemSid === orchSid &&
-      item.proposal.proposal_id !== proposal.proposal_id &&
-      !item.proposal.committed_agent_id
-    ) {
-      return {
-        ...item,
-        proposal: { ...item.proposal, superseded: true },
-      };
-    }
-    return item;
-  });
-
-  const existingIdx = marked.findIndex(
-    (item) =>
-      item.kind === "autonomous_proposal" &&
-      item.proposal.proposal_id === proposal.proposal_id,
-  );
-  if (existingIdx >= 0) {
-    const next = [...marked];
-    const existing = next[existingIdx];
-    if (existing.kind === "autonomous_proposal") {
-      next[existingIdx] = {
-        ...existing,
-        proposal: { ...proposal, superseded: proposal.superseded ?? false },
-      };
-    }
-    return next;
-  }
-
-  return [...marked, { kind: "autonomous_proposal", timestamp: Date.now(), proposal }];
-}
-
-function AgentAuditChip({ audit }: { audit: AgentAudit }) {
-  const kind = audit.kind?.replace(/_/g, " ") || "audit";
-  return (
-    <div className="flex gap-3">
-      <AgentAvatar />
-      <div className="flex-1 min-w-0">
-        <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/5 px-2.5 py-1 text-xs text-violet-700 dark:text-violet-300">
-          <Activity className="h-3 w-3 shrink-0" />
-          <span className="shrink-0 font-medium uppercase tracking-wide text-[10px]">Agent</span>
-          <span className="shrink-0 font-medium">{kind}</span>
-          {audit.outcome && (
-            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">· {audit.outcome}</span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+/** One chat line per attach change, whether it arrived live, from history, or both. */
+function withProjectLines(items: LiveItem[], lines: Array<{ timestamp: number; event: ProjectAttachedEvent }>): LiveItem[] {
+  const added = lines.filter((line) => !items.some(
+    (item) => item.kind === "project_attached" && sameProjectChange(item.event, line.event),
+  ));
+  return added.length
+    ? [...items, ...added.map((line): LiveItem => ({ kind: "project_attached", ...line }))]
+    : items;
 }
 
 function isTerminalGoalStatus(status: string): boolean {
@@ -270,12 +228,7 @@ function isTerminalGoalStatus(status: string): boolean {
 }
 
 function goalKickoffPrompt(objective: string): string {
-  return [
-    "Start working on this research goal now.",
-    "Keep it research-only, use available tools when evidence is needed, add concrete evidence to the goal ledger, and keep going until the goal is complete, blocked, waiting for user input, or budget-limited.",
-    "",
-    `Goal: ${objective}`,
-  ].join("\n");
+  return `${GOAL_KICKOFF_PREFIX}${objective}`;
 }
 
 function goalContinuePrompt(snapshot: GoalSnapshot): string {
@@ -292,69 +245,21 @@ function goalContinuePrompt(snapshot: GoalSnapshot): string {
   ].join("\n");
 }
 
-function isObserveAgent(agent: AutonomousAgentInstance | null | undefined): boolean {
-  return (agent?.mandate_config as { agent_mode?: string } | undefined)?.agent_mode === "observe";
-}
-
-function widgetApprovalState(
-  widget: TradePlanWidget,
-  agent: AutonomousAgentInstance | null | undefined,
-): "pending" | "approved" | "informational" {
-  if (!agent || isObserveAgent(agent)) return "informational";
-  if (widget.meta?.revision_source === "watcher" || agent.plan_revision_source === "watcher") {
-    return "informational";
-  }
-  const awaiting =
-    agent.bootstrap_status === "awaiting_plan_approval" || Boolean(agent.plan_approval_required);
-  const activeId = agent.active_trade_plan_widget_id;
-  if (awaiting && activeId && widget.widget_id === activeId) {
-    return "pending";
-  }
-  if (agent.approved_trade_plan_widget_id && widget.widget_id === agent.approved_trade_plan_widget_id) {
-    return "approved";
-  }
-  if (awaiting) {
-    return "pending";
-  }
-  return "informational";
-}
-
 /* ---------- Component ---------- */
-interface AgentProps {
-  embedded?: boolean;
-  backToAutonomous?: () => void;
-  onAutonomousAgentCommitted?: (agentId: string, sessionId: string) => void;
-  autonomousAgent?: AutonomousAgentInstance | null;
-  autonomousAgentId?: string | null;
-  autonomousAgentLoadState?: "idle" | "loading" | "ready" | "error";
-  onAutonomousAgentRefresh?: () => void;
-  newsScenarioMode?: boolean;
-  onNewsScenarioWidget?: (widget: TradePlanWidget) => void;
-  boundPipelineAsOf?: string;
-  pipelineStale?: boolean;
-}
-
-export function Agent({
-  embedded: _embedded,
-  backToAutonomous: _backToAutonomous,
-  onAutonomousAgentCommitted,
-  autonomousAgent,
-  autonomousAgentId,
-  autonomousAgentLoadState = "idle",
-  onAutonomousAgentRefresh,
-  newsScenarioMode = false,
-  onNewsScenarioWidget,
-  boundPipelineAsOf: _boundPipelineAsOf,
-  pipelineStale = false,
-}: AgentProps = {}) {
+export function Agent(props: AgentProps = {}) {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const listRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
-  const livePanelRef = useRef<LiveRuntimePanelHandle>(null);
+  const draftLocation = useLocation();
+  const paperDraft = !searchParams.has("session") && typeof draftLocation.state?.paperDraft === "string"
+    ? draftLocation.state.paperDraft as string : undefined;
+  const projectDraft = !searchParams.has("session") ? draftLocation.state?.projectDraft as
+    { id: string; name: string; text: string } | undefined : undefined;
+  const initialDraft = projectDraft?.text ?? paperDraft;
+  const liveRuntimeRef = useRef<LiveRuntimePanelHandle>(null);
   const goalOpenRequestRef = useRef(0);
   const sseSessionRef = useRef<string | null>(null);
-  const sseAgentRef = useRef<string | null>(null);
   const prevSseStatusRef = useRef<string>("disconnected");
   const genRef = useRef(0);
   const pendingGoalSessionRef = useRef<string | null>(null);
@@ -362,47 +267,39 @@ export function Agent({
   const lastEventRef = useRef(0);
   const sseTimeoutMsRef = useRef(90_000);
 
-  /* tool_progress coalescing — keep latest payload per invocation, flush once per rAF. */
-  const pendingProgressRef = useRef<Map<string, PendingToolProgress>>(new Map());
+  /* tool.progress coalescing — keep the latest delta per live item, apply once per rAF. */
+  const pendingProgressRef = useRef<Map<string, Record<string, unknown>>>(new Map());
   const progressRafRef = useRef(0);
   const pendingTextRef = useRef("");
   const pendingReasoningRef = useRef<boolean | null>(null);
   const streamFlushTimerRef = useRef(0);
-  const pendingSwarmEventsRef = useRef<Map<string, unknown[]>>(new Map());
-  const swarmRafRef = useRef(0);
-  const toolCallSeqRef = useRef(0);
+  const pendingDeskEventsRef = useRef<Map<string, unknown[]>>(new Map());
+  const deskRafRef = useRef(0);
   const replayAttemptSeenRef = useRef(false);
   const replayCheckTimerRef = useRef(0);
   const smoothScrollingRef = useRef(false);
   const smoothScrollTimerRef = useRef(0);
+  const historyScrollTimerRef = useRef(0);
   const titleBeforeCompletionRef = useRef<string | null>(null);
   const completedAttemptIdsRef = useRef<Set<string>>(new Set());
+  /* Turns whose terminal attempt event is already handled (or that had ended
+     before this stream connected), so a replayed one changes nothing. */
+  const settledTurnsRef = useRef<Set<string>>(new Set());
 
-  const [swarmPreset, setSwarmPreset] = useState<{ name: string; title: string } | null>(null);
+  const [deskMode, setDeskMode] = useState(false);
   const [goalComposerActive, setGoalComposerActive] = useState(false);
   const [goalSnapshot, setGoalSnapshot] = useState<GoalSnapshot | null>(null);
 
   /* Connector runtime channel state (SPEC Consent §1/§4/§5) */
   const [liveItems, setLiveItems] = useState<LiveItem[]>([]);
+  // Bumped when the stream reports an attach change, so the project control refetches.
+  const [projectRefresh, setProjectRefresh] = useState(0);
   const [visibleRowCount, setVisibleRowCount] = useState(TIMELINE_WINDOW_SIZE);
   const visibleRowsSessionRef = useRef<string | null>(null);
   const [llmSettings, setLlmSettings] = useState<LLMSettings | null>(null);
-  const [committedMandates, setCommittedMandates] = useState<Record<string, MandateCommitted>>({});
-  const [committedAutonomous, setCommittedAutonomous] = useState<Record<string, { agent_id?: string; name?: string }>>({});
-  const [orchestratorMissingProposal, setOrchestratorMissingProposal] = useState(false);
-  const [reasoningActive, setReasoningActive] = useState(false);
-  const [tradingConnectors, setTradingConnectors] = useState<TradingConnectorsResponse | null>(null);
-  const [connectorCheck, setConnectorCheck] = useState<ConnectorCheckSnapshot | null>(null);
-
-  /* Trade-stack research side panel (hub plan + TradingAgents debate) */
-  const [researchTicker, setResearchTicker] = useState<string | null>(null);
-  const [researchAssetType, setResearchAssetType] = useState("options");
-  const [planArtifact, setPlanArtifact] = useState<HubPlanArtifact | null>(null);
-  const [debateArtifact, setDebateArtifact] = useState<AgentDebateArtifact | null>(null);
-  const [debateRunning, setDebateRunning] = useState(false);
-  const [debateError, setDebateError] = useState<string | null>(null);
-  const [sessionLoadError, setSessionLoadError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [runtimeIdentity, setRuntimeIdentity] = useState<RuntimeIdentity>({});
+  const [sessionModel, setSessionModel] = useState<SessionModelSelection | null>(null);
 
   const messages = useAgentStore(s => s.messages);
   const streamingText = useAgentStore(s => s.streamingText);
@@ -410,108 +307,39 @@ export function Agent({
   const sessionId = useAgentStore(s => s.sessionId);
   const activity = useAgentStore(s => s.activity);
   const reasoningTail = useAgentStore(s => s.reasoningTail);
-  const swarmRuns = useAgentStore(s => s.swarmRuns);
+  const deskRuns = useAgentStore(s => s.deskRuns);
   const sessionLoading = useAgentStore(s => s.sessionLoading);
+  const evidenceReturn = useMemo(() => {
+    if (sessionLoading) return;
+    if (!sessionId && typeof draftLocation.state?.evidenceReturn === "string") {
+      return draftLocation.state.evidenceReturn;
+    }
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (msg.type !== "user") continue;
+      const link = selectionReturn(msg.meta?.requestText || msg.content);
+      if (link) return link;
+    }
+  }, [draftLocation.state, sessionLoading, messages, sessionId]);
+  const queuedInputs = useAgentStore(s => s.thread.queued);
   const previousStatusRef = useRef(status);
 
+  const [taskRevision, refreshTasks] = useState(0);
   const { connect, disconnect, onStatusChange } = useSSE();
+
+  /* Live token totals for the in-flight attempt, fed by `llm_usage` events. */
+  const {
+    input: usageInput,
+    output: usageOutput,
+    record: recordLlmUsage,
+    reset: resetLlmUsage,
+  } = useLlmUsageCounter();
 
   const urlSessionId = searchParams.get("session");
   const urlAgentId = searchParams.get("agent");
-  const isOrchestratorView = urlAgentId === "orchestrator";
-
   const visibleRuntimeIdentity = runtimeIdentity.sessionId === urlSessionId
     ? runtimeIdentity
     : {};
-  const isDraftCreateView = isOrchestratorView || autonomousAgent?.status === "draft";
-  const isEmbeddedAutonomousView = Boolean(_embedded && urlAgentId && urlAgentId !== "orchestrator" && autonomousAgent?.status !== "draft");
-  const shouldHydrateAutonomousProposal = useMemo(() => {
-    const sid = sessionId || urlSessionId;
-    if (!sid || !_embedded || !urlAgentId) return false;
-    if (urlAgentId === "orchestrator") return true;
-    if (autonomousAgent?.status === "draft") return true;
-    // Draft record still loading after refresh — URL session id matches persisted proposal.
-    if (autonomousAgentLoadState === "loading") return true;
-    return false;
-  }, [_embedded, autonomousAgent?.status, autonomousAgentLoadState, sessionId, urlAgentId, urlSessionId]);
-
-  useEffect(() => {
-    if (!isEmbeddedAutonomousView || !autonomousAgent) return;
-    if (isObserveAgent(autonomousAgent)) return;
-    const wid = autonomousAgent.active_trade_plan_widget_id;
-    const awaiting =
-      autonomousAgent.bootstrap_status === "awaiting_plan_approval" ||
-      Boolean(autonomousAgent.plan_approval_required);
-    if (!wid || !awaiting) return;
-    let cancelled = false;
-    void api
-      .getTradeWidget(wid)
-      .then((widget) => {
-        if (cancelled || !widget?.widget_id) return;
-        setLiveItems((items) => {
-          if (
-            items.some(
-              (item) =>
-                item.kind === "trade_plan_widget" &&
-                item.widget.widget_id === widget.widget_id,
-            )
-          ) {
-            return items;
-          }
-          return [
-            ...items.filter(
-              (item) =>
-                !(
-                  item.kind === "trade_plan_widget" &&
-                  item.widget.underlying === widget.underlying
-                ),
-            ),
-            {
-              kind: "trade_plan_widget",
-              timestamp: Date.now(),
-              widget: { ...widget, meta: { ...widget.meta, superseded: false } },
-            },
-          ];
-        });
-      })
-      .catch(() => null);
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    isEmbeddedAutonomousView,
-    autonomousAgent?.active_trade_plan_widget_id,
-    autonomousAgent?.bootstrap_status,
-    autonomousAgent?.plan_approval_required,
-  ]);
-
-  useEffect(() => {
-    if (!urlAgentId || urlAgentId === "orchestrator") return;
-    if (autonomousAgent?.status === "draft") return;
-    if (autonomousAgentLoadState === "loading") return;
-    // Stop showing orchestrator proposal cards after promotion to an active agent.
-    setLiveItems((items) =>
-      items.filter(
-        (item) =>
-          item.kind !== "autonomous_proposal" ||
-          committedAutonomous[item.proposal.proposal_id] != null,
-      ),
-    );
-  }, [urlAgentId, autonomousAgent?.status, autonomousAgentLoadState, committedAutonomous]);
-
-  useEffect(() => {
-    const previous = previousStatusRef.current;
-    previousStatusRef.current = status;
-    if (previous === "streaming" && status !== "streaming") {
-      requestAnimationFrame(() => {
-        const selection = window.getSelection();
-        if (selection && !selection.isCollapsed) return;
-        const active = document.activeElement;
-        if (active && active !== document.body && !active.closest("[data-agent-composer]")) return;
-        composerRef.current?.focus();
-      });
-    }
-  }, [status]);
 
   /* Smart scroll — only auto-scroll when near bottom */
   const isNearBottom = useCallback(() => {
@@ -555,6 +383,17 @@ export function Agent({
     });
   }, [isNearBottom]);
 
+  const trade = useAgentTradeExtensions({ props, sessionId, urlSessionId, urlAgentId, scrollToBottom });
+  const { sseHandlers: tradeSseHandlers, onTurnCompleted: onTradeTurnCompleted, reset: resetTradeItems } = trade;
+
+  const scheduleHistoryScroll = useCallback(() => {
+    window.clearTimeout(historyScrollTimerRef.current);
+    historyScrollTimerRef.current = window.setTimeout(() => {
+      historyScrollTimerRef.current = 0;
+      forceScrollToBottom();
+    }, 50);
+  }, [forceScrollToBottom]);
+
   const flushPendingStreamUpdate = useCallback(() => {
     window.clearTimeout(streamFlushTimerRef.current);
     streamFlushTimerRef.current = 0;
@@ -589,363 +428,25 @@ export function Agent({
     act().clearStreaming();
   }, [cancelPendingStreamFlush]);
 
-  const archiveActivity = useCallback((
-    terminalState: "stopped" | "timeout" | "failed" | "done",
-    endedAt = Date.now(),
-  ): AgentActivity | null => {
-    const store = act();
-    store.setActivityState(terminalState, endedAt);
-    const finished = act().activity;
-    if (!finished) return null;
-    const [activityMessage] = buildToolTimelineMessages(finished.steps, {
-      activity: finished,
-      idPrefix: "live_",
-    });
-    useAgentStore.setState((state) => ({
-      messages: [
-        ...state.messages.filter(
-          (message) => message.meta?.activity?.attemptId !== finished.attemptId,
-        ),
-        activityMessage,
-      ],
-      activity: null,
-      toolCalls: [],
-    }));
-    return finished;
-  }, []);
-
-  const persistPartialAnswer = useCallback((
-    attempt: AgentActivity | null,
-    content: string,
-  ) => {
-    if (!attempt || !content.trim()) return;
-    act().addMessage({
-      id: `partial_${attempt.attemptId}`,
-      type: "answer",
-      content,
-      meta: { partialAttemptId: attempt.attemptId },
-      timestamp: Date.now(),
-    });
-  }, []);
-
-  const applyPersistedAutonomousProposal = useCallback(
-    (proposal: AutonomousAgentProposal | null | undefined, sid: string): boolean => {
-      if (!proposal?.proposal_id || !["ready", "incomplete"].includes(proposal.status ?? "")) {
-        return false;
-      }
-      setOrchestratorMissingProposal(false);
-      setLiveItems((items) => upsertAutonomousProposalItems(items, proposal, sid));
-      return true;
-    },
-    [],
-  );
-
-  const hydrateAutonomousProposal = useCallback(
-    async (
-      sid: string,
-      opts?: { retryMs?: number; scroll?: boolean; markMissingIfAbsent?: boolean },
-    ): Promise<boolean> => {
-      if (!sid) return false;
-      const apply = (proposal: AutonomousAgentProposal | null | undefined) => {
-        const ok = applyPersistedAutonomousProposal(proposal, sid);
-        if (ok && opts?.scroll) scrollToBottom();
-        return ok;
-      };
-      try {
-        const latest = await api.getLatestAutonomousProposal(sid);
-        if (apply(latest.proposal)) return true;
-        if (opts?.retryMs) {
-          await new Promise((resolve) => setTimeout(resolve, opts.retryMs));
-          const retry = await api.getLatestAutonomousProposal(sid);
-          if (apply(retry.proposal)) return true;
-        }
-      } catch {
-        /* persisted proposal hydrate is best-effort */
-      }
-      if (opts?.markMissingIfAbsent) {
-        setLiveItems((items) => {
-          const hasCard = items.some(
-            (item) =>
-              item.kind === "autonomous_proposal" &&
-              !item.proposal.committed_agent_id &&
-              !item.proposal.superseded,
-          );
-          setOrchestratorMissingProposal(!hasCard);
-          return items;
-        });
-      }
-      return false;
-    },
-    [applyPersistedAutonomousProposal, scrollToBottom],
-  );
-
-  useEffect(() => {
-    const sid = sessionId || urlSessionId;
-    if (!shouldHydrateAutonomousProposal || !sid) return;
-    void hydrateAutonomousProposal(sid, { scroll: true });
-  }, [shouldHydrateAutonomousProposal, sessionId, urlSessionId, hydrateAutonomousProposal]);
-
-  /* Track scroll position to show/hide scroll button */
-  useEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const onScroll = () => {
-      if (smoothScrollingRef.current) return;
-      if (isNearBottom()) setShowScrollBtn(false);
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [isNearBottom]);
-
-  useEffect(() => {
-    onStatusChange((s) => {
-      act().setSseStatus(s);
-      if (s === "connected") {
-        const connectedSid = sseSessionRef.current;
-        window.clearTimeout(replayCheckTimerRef.current);
-        replayCheckTimerRef.current = window.setTimeout(() => {
-          const store = act();
-          if (
-            connectedSid &&
-            sseSessionRef.current === connectedSid &&
-            !replayAttemptSeenRef.current &&
-            store.status !== "streaming"
-          ) {
-            store.clearStreamingSession(connectedSid);
-          }
-        }, 300);
-      }
-      if (s === "reconnecting" && prevSseStatusRef.current === "connected") toast.warning(t('agent.connectionLostReconnect'));
-      else if (s === "connected" && prevSseStatusRef.current === "reconnecting") toast.success(t('agent.connectionRestored'));
-      prevSseStatusRef.current = s;
-    });
-  }, [onStatusChange]);
-
-  const handleDebateUpdate = useCallback(
-    (debate: AgentDebateArtifact | null, running: boolean, error?: string | null) => {
-      setDebateArtifact(debate);
-      setDebateRunning(running);
-      setDebateError(error ?? null);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!debateRunning || !researchTicker) return;
-    let cancelled = false; // a response for the previous ticker must not overwrite the current one
-    let failures = 0;
-    const poll = async () => {
-      try {
-        const res = await api.getAgentDebate(researchTicker);
-        if (cancelled) return;
-        failures = 0;
-        if (res.debate) {
-          setDebateArtifact(res.debate);
-          setDebateRunning(false);
-          setDebateError(null);
-        } else if (!res.running && res.status !== "running") {
-          setDebateRunning(Boolean(res.running));
-        }
-      } catch (error) {
-        if (cancelled) return;
-        // Transient errors are retried, but not forever and not silently.
-        failures += 1;
-        if (failures >= 5) {
-          setDebateRunning(false);
-          setDebateError(`Debate status unavailable: ${error instanceof Error ? error.message : "request failed"}`);
-        }
-      }
-    };
-    const id = window.setInterval(poll, 8000);
-    void poll();
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [debateRunning, researchTicker]);
-
-  const doDisconnect = useCallback(() => {
+  /** End the in-flight turn on this page; whatever it streamed stays as a cut-off response. */
+  const endLiveTurn = useCallback(() => {
+    const streamed = act().streamingText + pendingTextRef.current;
     cancelPendingStreamFlush();
-    window.clearTimeout(replayCheckTimerRef.current);
-    disconnect();
-    sseSessionRef.current = null;
-  }, [cancelPendingStreamFlush, disconnect]);
+    act().updateThread((thread) => discardLiveAssistant(thread, streamed, Date.now()));
+    act().clearStreaming();
+    useAgentStore.setState({ activity: null, toolCalls: [] });
+    act().setStatus("idle");
+  }, [cancelPendingStreamFlush]);
 
-  const loadGoalSnapshot = useCallback(async (sid?: string | null) => {
-    const targetSession = sid || act().sessionId;
-    goalOpenRequestRef.current = 0;
-    if (!targetSession) {
-      setGoalSnapshot(null);
-      return;
-    }
-    try {
-      const snapshot = await api.getGoal(targetSession); // null = session has no goal (200)
-      if (act().sessionId !== targetSession) return;
-      setGoalSnapshot(snapshot);
-    } catch (error) {
-      if (act().sessionId !== targetSession) return;
-      if (error instanceof ApiError && error.status === 404) { // unknown session
-        setGoalSnapshot(null);
-      } else {
-        toast.error(error instanceof Error ? error.message : t('agent.failedToLoadGoal'));
-      }
-    }
+  /** Drop the optimistic copy of a message once the thread records it. */
+  const dropPendingSend = useCallback((requestText: string) => {
+    useAgentStore.setState((state) => {
+      const messages = state.messages.filter((message) => !(
+        message.meta?.pendingSend && message.meta.requestText === requestText
+      ));
+      return messages.length === state.messages.length ? {} : { messages };
+    });
   }, []);
-
-  const loadSessionMessages = useCallback(async (sid: string, gen: number) => {
-    try {
-      const msgs = await api.getSessionMessages(sid);
-      if (genRef.current !== gen) return;
-      const agentMsgs: StoredAgentMessage[] = [];
-      let latestRuntimeIdentity: RuntimeIdentity | null = null;
-      for (const m of msgs) {
-        const meta = m.metadata as Record<string, unknown> | undefined;
-        const runId = meta?.run_id as string | undefined;
-        const metrics = meta?.metrics as Record<string, number> | undefined;
-        const elapsedMs = typeof meta?.elapsed_ms === "number" ? meta.elapsed_ms : undefined;
-        if (
-          m.role === "assistant"
-          && (
-            typeof meta?.provider === "string"
-            || typeof meta?.model === "string"
-            || typeof meta?.reasoning_effort === "string"
-          )
-        ) {
-          latestRuntimeIdentity = {
-            sessionId: sid,
-            provider: typeof meta?.provider === "string" ? meta.provider : undefined,
-            model: typeof meta?.model === "string" ? meta.model : undefined,
-            reasoningEffort: typeof meta?.reasoning_effort === "string"
-              ? meta.reasoning_effort
-              : undefined,
-          };
-        }
-        const ts = new Date(m.created_at).getTime();
-        // The reply is committed when the attempt ends, so created_at is the
-        // end. The start comes from the persisted attempt start when present,
-        // else is backed out of the attempt's elapsed time; only legacy rows
-        // without either fall back to the first tool call.
-        const startedAtSec = typeof meta?.started_at === "number" ? meta.started_at : NaN;
-        const attemptStartedAt = Number.isFinite(startedAtSec) && startedAtSec > 0
-          ? startedAtSec * 1000
-          : elapsedMs != null
-            ? ts - elapsedMs
-            : undefined;
-        const toolTimeline = m.role === "assistant"
-          ? buildToolTimelineMessages(m.tool_trail ?? [], {
-              fallbackTimestamp: ts,
-              idPrefix: `${m.message_id}_`,
-              attemptId: m.linked_attempt_id || `${m.message_id}_attempt`,
-              state: meta?.status === "failed"
-                ? "failed"
-                : meta?.status === "cancelled"
-                  ? "stopped"
-                  : "done",
-              startedAt: attemptStartedAt,
-              endedAt: ts,
-            })
-          : [];
-        agentMsgs.push(...toolTimeline);
-        const lastToolTimestamp = toolTimeline.length > 0
-          ? toolTimeline[toolTimeline.length - 1].timestamp
-          : ts - 1;
-        const assistantTs = Math.max(ts, lastToolTimestamp + 1);
-        if (m.role === "user") {
-          const displayPrompt = toDisplayPrompt(m.content);
-          agentMsgs.push({
-            id: m.message_id,
-            type: "user",
-            content: displayPrompt.content,
-            meta: displayPrompt.meta,
-            timestamp: ts,
-          });
-        } else if (runId) {
-          // Show text answer first (if non-empty), then chart card
-          if (m.content && m.content !== "Strategy execution completed.") {
-            agentMsgs.push({ id: m.message_id + "_ans", type: "answer", content: m.content, elapsed_ms: elapsedMs, timestamp: assistantTs });
-          }
-          if (metrics && Object.keys(metrics).length > 0) {
-            agentMsgs.push({ id: m.message_id, type: "run_complete", content: "", runId, metrics, timestamp: assistantTs + 1 });
-          } else {
-            // Fetch run data to check report-worthiness; show fallback card if fetch fails
-            let fetchedMetrics: Record<string, number> | undefined;
-            let fetchedCurve: Array<{ time: string; equity: number }> | undefined;
-            let showCard = false;
-            try {
-              const runData = await api.getRun(runId);
-              if (isReportWorthyRun(runData)) {
-                fetchedMetrics = runData.metrics;
-                fetchedCurve = runData.equity_curve?.map((e) => ({ time: e.time, equity: Number(e.equity) }));
-                showCard = true;
-              }
-              // succeeded but not report-worthy (plain chat turn) → skip card
-            } catch {
-              // fetch failed (auth/404/network) → can't tell, show link as fallback
-              showCard = true;
-            }
-            if (showCard) {
-              agentMsgs.push({
-                id: m.message_id,
-                type: "run_complete",
-                content: "",
-                runId,
-                metrics: fetchedMetrics,
-                equityCurve: fetchedCurve,
-                timestamp: assistantTs + 1,
-              });
-            }
-          }
-        } else {
-          agentMsgs.push({ id: m.message_id, type: "answer", content: m.content, elapsed_ms: elapsedMs, timestamp: assistantTs });
-        }
-      }
-      if (genRef.current !== gen) return;
-      // A background session's SSE stream disconnects the moment you navigate
-      // away (doDisconnect() in the session-switch effect), so the
-      // session_completed event that would normally clear streamingSessionId
-      // never arrives -- the sidebar's "thinking" spinner for that session
-      // sticks around for the rest of the tab's life, even long after the
-      // turn actually finished. Reopening the session re-fetches its
-      // committed history right here; if the newest stored message is
-      // already the assistant's reply, the turn is done, so release the
-      // stale marker instead of leaving it dangling.
-      if (
-        act().streamingSessionId === sid
-        && msgs.length > 0
-        && msgs[msgs.length - 1].role === "assistant"
-      ) {
-        act().clearStreamingSession(sid);
-      }
-      act().loadHistory(agentMsgs);
-      // The live activity is carried across a same-session re-mount so its
-      // clock survives, but if the attempt finished while we were away its
-      // committed reply is now in history: the durable row above supersedes
-      // the live one, which would otherwise sit at "Working" until the safety
-      // timeout fired.
-      const liveActivity = act().activity;
-      if (
-        liveActivity
-        && msgs.some((message) => (
-          message.role === "assistant"
-          && message.linked_attempt_id === liveActivity.attemptId
-        ))
-      ) {
-        useAgentStore.setState({ activity: null, toolCalls: [] });
-        if (act().status === "streaming") act().setStatus("idle");
-      }
-      act().setSessionLoading(false);
-      act().cacheSession(sid, agentMsgs);
-      setRuntimeIdentity(latestRuntimeIdentity ?? {});
-      setTimeout(() => forceScrollToBottom(), 50);
-    } catch (error) {
-      if (genRef.current !== gen) return;
-      setRuntimeIdentity({});
-      act().setSessionLoading(false);
-      const message = error instanceof Error ? error.message : t('agent.failedToLoadSession');
-      setSessionLoadError(message);
-      toast.error(message);
-    }
-  }, [forceScrollToBottom, t]);
 
   const markBackgroundCompletion = useCallback((
     completedSessionId: string,
@@ -978,37 +479,266 @@ export function Agent({
     };
   }, []);
 
+  useEffect(() => {
+    if (!urlSessionId) {
+      setSessionModel(null);
+      return;
+    }
+    let active = true;
+    if (typeof api.getSessionModel !== "function") return;
+    api.getSessionModel(urlSessionId).then((selection) => {
+      if (active) setSessionModel(selection);
+    }).catch(() => {
+      if (active) setSessionModel(null);
+    });
+    return () => { active = false; };
+  }, [urlSessionId]);
+
+  const fillComposer = useCallback((prompt: string) => {
+    composerRef.current?.fill(prompt, "example");
+  }, []);
+
+  useEffect(() => {
+    const previous = previousStatusRef.current;
+    previousStatusRef.current = status;
+    if (previous === "streaming" && status !== "streaming") {
+      requestAnimationFrame(() => {
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed) return;
+        const active = document.activeElement;
+        if (
+          active &&
+          active !== document.body &&
+          !active.closest("[data-agent-composer]")
+        ) {
+          return;
+        }
+        composerRef.current?.focus();
+      });
+    }
+  }, [status]);
+
+  /* Track scroll position to show/hide scroll button */
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      if (smoothScrollingRef.current) return;
+      if (isNearBottom()) setShowScrollBtn(false);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [isNearBottom]);
+
+  useEffect(() => {
+    onStatusChange((s) => {
+      act().setSseStatus(s);
+      if (s === "connected") {
+        refreshTasks(n => n + 1);
+        const connectedSid = sseSessionRef.current;
+        window.clearTimeout(replayCheckTimerRef.current);
+        replayCheckTimerRef.current = window.setTimeout(() => {
+          const store = act();
+          if (
+            connectedSid &&
+            sseSessionRef.current === connectedSid &&
+            !replayAttemptSeenRef.current &&
+            store.status !== "streaming"
+          ) {
+            store.clearStreamingSession(connectedSid);
+          }
+        }, 300);
+      }
+      if (s === "reconnecting" && prevSseStatusRef.current === "connected") toast.warning(t('agent.connectionLostReconnect'));
+      else if (s === "connected" && prevSseStatusRef.current === "reconnecting") toast.success(t('agent.connectionRestored'));
+      prevSseStatusRef.current = s;
+    });
+  }, [onStatusChange, t]);
+
+  const doDisconnect = useCallback(() => {
+    cancelPendingStreamFlush();
+    window.clearTimeout(replayCheckTimerRef.current);
+    window.clearTimeout(historyScrollTimerRef.current);
+    disconnect();
+    sseSessionRef.current = null;
+  }, [cancelPendingStreamFlush, disconnect]);
+
+  const loadGoalSnapshot = useCallback(async (sid?: string | null) => {
+    const targetSession = sid || act().sessionId;
+    goalOpenRequestRef.current = 0;
+    if (!targetSession) {
+      setGoalSnapshot(null);
+      return;
+    }
+    try {
+      const snapshot = await api.getGoal(targetSession);
+      if (act().sessionId !== targetSession) return;
+      setGoalSnapshot(snapshot);
+    } catch (error) {
+      if (act().sessionId !== targetSession) return;
+      if (error instanceof ApiError && error.status === 404) {
+        setGoalSnapshot(null);
+      } else {
+        toast.error(error instanceof Error ? error.message : t('agent.failedToLoadGoal'));
+      }
+    }
+  }, []);
+
+  const loadSessionMessages = useCallback(async (sid: string, gen: number): Promise<boolean> => {
+    setHistoryError(null);
+    try {
+      const [thread, pending] = await Promise.all([
+        readThread((after, limit) => api.getSessionThread(sid, { after, limit }), () => genRef.current !== gen),
+        api.listPendingInputs(sid).catch(() => null),
+      ]);
+      if (genRef.current !== gen) return false;
+      const previewIds = new Set<string>();
+      const starts = new Map(thread.items.filter(item => item.type === "turn_start").map(item => [item.turn_id, item]));
+      for (const item of thread.items) {
+        if (item.type !== "turn_end" || starts.get(item.turn_id)?.origin === "background") continue;
+        const runId = item.display?.run_id || runIdFromDir(item.run_dir);
+        if (runId) previewIds.add(runId);
+      }
+      const previewEntries = await Promise.all(
+        [...previewIds].map(async (runId) => [runId, await api.getRunPreview(runId).catch(() => null)] as const),
+      );
+      const previews = new Map(previewEntries);
+      const projectLines = projectChangesFromThread(thread.items);
+      let latestRuntimeIdentity: RuntimeIdentity | null = null;
+      for (const item of thread.items) {
+        if (item.type === "turn_start" && (item.provider || item.model)) {
+          latestRuntimeIdentity = {
+            sessionId: sid,
+            provider: item.provider || undefined,
+            model: item.model || undefined,
+          };
+        }
+      }
+      for (const item of thread.items) {
+        if (item.type === "turn_end" && item.display?.reasoning_effort !== undefined && latestRuntimeIdentity) {
+          latestRuntimeIdentity.reasoningEffort = item.display.reasoning_effort;
+        }
+      }
+      const historyMeta: Record<string, TurnMeta> = {};
+      for (const item of thread.items) {
+        if (item.type !== "turn_end") continue;
+        const runId = item.display?.run_id || runIdFromDir(item.run_dir);
+        const turnMeta: TurnMeta = historyReply(item);
+        if (runId) {
+          turnMeta.runId = runId;
+          turnMeta.card = hasStoredMetrics(item.display?.metrics)
+            ? { metrics: item.display!.metrics } : runCardFields(previews.get(runId) ?? null);
+          if (turnMeta.card && !turnMeta.card.equityCurve) turnMeta.card.equityCurve = [];
+        }
+        const start = starts.get(item.turn_id);
+        if (start?.ts) turnMeta.startedAt = start.ts * 1000;
+        historyMeta[item.turn_id] = turnMeta;
+      }
+      if (genRef.current !== gen) return false;
+      useAgentStore.setState((state) => {
+        const turnMeta = { ...historyMeta };
+        for (const [turnId, live] of Object.entries(state.turnMeta)) {
+          turnMeta[turnId] = { ...turnMeta[turnId], ...live };
+        }
+        return { turnMeta };
+      });
+      act().updateThread((view) => mergeThreadPage(view, thread, Date.now()));
+      void Promise.resolve().then(() => api.desk.runs(sid)).then((runs) => {
+        if (genRef.current !== gen) return;
+        for (const run of runs.slice().reverse()) {
+          if (!run.lead || act().deskRuns[run.id]) continue;
+          const card = buildDeskStatusFromStarted({
+            run_id: run.id, kind: "desk", display_name: run.lead.title,
+            preset: run.definition_id, status: run.status, created_at: run.created_at,
+          });
+          if (card) act().upsertDeskStatus({ ...card, deskLead: true });
+        }
+      }).catch(() => {});
+      if (projectLines.length) setLiveItems((items) => withProjectLines(items, projectLines));
+      if (pending) {
+        act().updateThread((view) => withPendingInputs(view, pending.items ?? []));
+      }
+      if (act().streamingSessionId === sid && thread.items[thread.items.length - 1]?.type === "turn_end") act().clearStreamingSession(sid);
+      const liveActivity = act().activity;
+      if (liveActivity && endedTurns(act().thread).has(liveActivity.attemptId)) {
+        useAgentStore.setState({ activity: null, toolCalls: [] });
+        if (act().status === "streaming") act().setStatus("idle");
+      }
+      act().setSessionLoading(false);
+      act().cacheSession(sid, act().messages);
+      setRuntimeIdentity(latestRuntimeIdentity ?? {});
+      scheduleHistoryScroll();
+      return true;
+    } catch (error) {
+      if (genRef.current !== gen) return false;
+      setRuntimeIdentity({});
+      act().setSessionLoading(false);
+      setHistoryError(error instanceof Error ? error.message : t("settings.unknownError"));
+      return true;
+    }
+  }, [scheduleHistoryScroll, t]);
+
   const refreshSessionMessages = useCallback(async (sid: string) => {
     const gen = genRef.current + 1;
     genRef.current = gen;
     await loadSessionMessages(sid, gen);
   }, [loadSessionMessages]);
 
-  const syncCompletedAttempt = useCallback(async (sid: string, attemptId?: string) => {
-    if (!attemptId) return false;
-    for (let i = 0; i < 3; i += 1) {
+  const [draftModel, setDraftModel] = useState<ModelChoice>();
+  const currentSelection = sessionModel?.session_id === sessionId ? sessionModel : null;
+  const override = sessionId ? (currentSelection?.source === "session" ? currentSelection : null) : draftModel ?? null;
+  const [readiness, setReadiness] = useState<LLMReadiness | null>(null);
+  const [checkingModel, setCheckingModel] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setCheckingModel(true);
+    async function check() {
       try {
-        const storedMessages = await api.getSessionMessages(sid);
-        const completed = storedMessages.some(
-          (message) => message.role === "assistant" && message.linked_attempt_id === attemptId,
-          );
-        if (completed) {
-          act().clearStreamingSession(sid);
-          markBackgroundCompletion(sid, attemptId);
-          if (act().sessionId !== sid) return true;
-          clearStreamingView();
-          act().setStatus("idle");
-          useAgentStore.setState({ toolCalls: [], activity: null });
-          await refreshSessionMessages(sid);
-          return true;
-        }
+        const result = await api.getLLMReadiness(override, controller.signal);
+        if (!controller.signal.aborted) setReadiness(result);
       } catch {
-        return false;
+        if (!controller.signal.aborted) setReadiness(null);
+      } finally {
+        if (!controller.signal.aborted) setCheckingModel(false);
       }
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 800));
     }
-    return false;
-  }, [clearStreamingView, markBackgroundCompletion, refreshSessionMessages]);
+    void check();
+    return () => controller.abort();
+  }, [override, sessionId]);
+  useEffect(() => { if (sessionId) setDraftModel(undefined); }, [sessionId]);
+  const changeSessionModel = async (selection: ModelChoice) => {
+    if (!sessionId) return setDraftModel(selection);
+    const next = await api.setSessionModel(sessionId, selection);
+    if (act().sessionId === sessionId) setSessionModel(next);
+  };
+  const clearSessionModel = async () => {
+    if (!sessionId) return setDraftModel(undefined);
+    const next = await api.clearSessionModel(sessionId);
+    if (act().sessionId === sessionId) setSessionModel(next);
+  };
+
+  const compactSession = useCallback(async () => {
+    if (!sessionId || status === "streaming") return;
+    try {
+      await api.compactSession(sessionId);
+      await refreshSessionMessages(sessionId);
+      toast.success(t("agent.contextCompacted" as never));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("agent.compactFailed" as never));
+    }
+  }, [refreshSessionMessages, sessionId, status, t]);
+
+  const forkFromTurn = useCallback(async (turnId: string) => {
+    if (!sessionId) return;
+    try {
+      const fork = await api.forkSession(sessionId, turnId);
+      useSessionsStore.getState().upsert(fork);
+      setSearchParams({ session: fork.session_id });
+      toast.success(t("agent.sessionForked" as never));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("agent.forkFailed" as never));
+    }
+  }, [sessionId, setSearchParams, t]);
 
   const setupSSE = useCallback((sid: string) => {
     if (sseSessionRef.current === sid) return;
@@ -1017,642 +747,249 @@ export function Agent({
     replayAttemptSeenRef.current = false;
     disconnect();
     sseSessionRef.current = sid;
-    sseAgentRef.current = urlAgentId;
+    // A turn that had ended before this stream connected is old news: its
+    // terminal event may be replayed, but it must not toast, retitle or
+    // re-add anything.
+    settledTurnsRef.current = new Set(endedTurns(act().thread).keys());
 
     const touch = () => { lastEventRef.current = Date.now(); };
-    const identifyActivity = (
-      data: Record<string, unknown>,
-      state: "thinking" | "working" | "responding",
-    ): boolean => {
+    const turnIsOver = (turnId: string): boolean => {
+      if (!turnId) return false;
       const store = act();
-      const attemptId = String(data.attempt_id || "");
-      if (attemptId && store.messages.some((message) => (
-        message.meta?.activity?.attemptId === attemptId
-        && ["stopped", "timeout"].includes(message.meta.activity.state)
-      ))) {
-        return false;
-      }
+      const meta = store.turnMeta[turnId];
+      return Boolean(meta?.timedOut || meta?.stopRequested) || endedTurns(store.thread).has(turnId);
+    };
+    const identifyActivity = (
+      turnId: string,
+      state: "thinking" | "working" | "responding",
+      startedAtSec?: unknown,
+    ): boolean => {
+      if (turnIsOver(turnId)) return false;
+      const store = act();
       const current = store.activity;
-      // `attempt.started` carries the backend's wall-clock start (epoch
+      // `run.started` carries the backend's wall-clock start (epoch
       // seconds). On a replayed stream that is the original start, so the
       // elapsed timer resumes from the truth rather than from reconnect time.
-      const startedAtSec = Number(data.started_at);
-      const startedAt = Number.isFinite(startedAtSec) && startedAtSec > 0
-        ? startedAtSec * 1000
+      const startedAtNumber = Number(startedAtSec);
+      const startedAt = Number.isFinite(startedAtNumber) && startedAtNumber > 0
+        ? startedAtNumber * 1000
         : undefined;
       if (!current) {
-        store.startActivity(attemptId || `pending-${Date.now()}`, startedAt);
+        store.startActivity(turnId || `pending-${Date.now()}`, startedAt);
       } else if (
-        attemptId &&
-        current.attemptId !== attemptId &&
+        turnId &&
+        current.attemptId !== turnId &&
         current.attemptId.startsWith("pending-")
       ) {
-        store.setActivityAttemptId(attemptId);
-      } else if (attemptId && current.attemptId !== attemptId) {
-        store.startActivity(attemptId, startedAt);
+        store.setActivityAttemptId(turnId);
+      } else if (turnId && current.attemptId !== turnId) {
+        store.startActivity(turnId, startedAt);
       }
       act().setActivityState(state);
       return true;
     };
+    const markStreaming = () => {
+      if (act().status !== "streaming") act().setStatus("streaming");
+    };
+    /** The turn ended: drop this page's live state for it. */
+    const endTurnHere = (turnId: string) => {
+      const activity = act().activity;
+      if (activity && activity.attemptId !== turnId) return;
+      endLiveTurn();
+    };
+    const applyItem = (eventType: string, data: Record<string, unknown>, streamed = "") => {
+      act().updateThread((view) => applyThreadEvent(view, eventType, data, Date.now(), streamed));
+    };
+    const userMessageCount = () => act().messages.filter((message) => message.type === "user").length;
 
-    connect(api.sseUrl(sid, { replay: "active" }), {
-      text_delta: (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        if (!identifyActivity(d, "responding")) return;
-        if (act().status !== "streaming") act().setStatus("streaming");
-        queueStreamUpdate(String(d.delta || ""), false);
-      },
-      reasoning_delta: (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        if (!identifyActivity(d, "thinking")) return;
-        // The backend sends a bounded rolling tail — replace, never append.
-        act().setReasoningTail(String(d.tail ?? ""));
-        queueStreamUpdate("", true);
-        if (act().status !== "streaming") act().setStatus("streaming");
-      },
-      stream_reset: (d) => {
-        touch();
-        if (!identifyActivity(d, "thinking")) return;
-        clearStreamingView();
-        if (act().status !== "streaming") act().setStatus("streaming");
-        scrollToBottom();
-      },
-      thinking_done: () => { touch(); /* don't flush — keep streaming text visible */ },
+    const onItem = (eventType: "item.started" | "item.delta" | "item.completed") => (d: Record<string, unknown>) => {
+      touch();
+      replayAttemptSeenRef.current = true;
+      const kind = String(d.kind || "");
+      const turnId = String(d.turn_id || "");
+      const liveId = typeof d.live_id === "string" ? d.live_id : undefined;
+      const item = (d.item && typeof d.item === "object" ? d.item : {}) as Record<string, unknown>;
+      const recorded = typeof d.seq === "number";
 
-      tool_call: (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        if (!identifyActivity(d, "working")) return;
-        queueStreamUpdate("", false);
-        const toolName = String(d.tool || "");
-        const callId = eventCallId(d);
-        toolCallSeqRef.current += 1;
-        // Only update toolCalls tracker (no message creation during streaming)
-        act().addToolCall({
-          id: callId ?? `${toolName}#${toolCallSeqRef.current}`, tool: toolName,
-          arguments: (d.arguments as Record<string, string>) ?? {},
-          status: "running", timestamp: Date.now(),
-        });
-        scrollToBottom();
-      },
-
-      tool_result: (d) => {
-        touch();
-        const toolName = String(d.tool || "");
-        const callId = eventCallId(d);
-        // Drop any in-flight coalesced progress for this invocation.
-        pendingProgressRef.current.delete(toolProgressKey(callId, toolName));
-        // Only update tracker (no message creation during streaming)
-        act().updateRunningToolCall(callId, toolName, {
-          status: d.status === "ok" ? "ok" : "error",
-          preview: String(d.preview || ""),
-          elapsed_ms: Number(d.elapsed_ms || 0),
-          elapsed_s: undefined,
-          progress: undefined,
-        });
-        if (toolName === "run_swarm") {
-          const fallback = buildSwarmStatusFromToolResultPreview(String(d.preview || ""));
-          if (fallback && !act().swarmRuns[fallback.runId]) {
-            act().upsertSwarmStatus(fallback);
-          }
-        }
-      },
-
-      tool_heartbeat: (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        if (!identifyActivity(d, "working")) return;
-        // Keep streaming state alive during long-running tools (swarm, backtest)
-        if (act().status !== "streaming") act().setStatus("streaming");
-        const toolName = String(d.tool || "");
-        if (!toolName) return;
-        act().updateRunningToolCall(eventCallId(d), toolName, {
-          elapsed_s: Number(d.elapsed_s || 0),
-        });
-      },
-
-      tool_progress: (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        const toolName = String(d.tool || "");
-        if (!toolName) return;
-        const callId = eventCallId(d);
-        const payload: NonNullable<ToolCallEntry["progress"]> = {};
-        if (typeof d.stage === "string" && d.stage) payload.stage = d.stage;
-        if (typeof d.message === "string" && d.message) payload.message = d.message;
-        if (typeof d.current === "number") payload.current = d.current;
-        if (typeof d.total === "number") payload.total = d.total;
-        // Coalesce: keep latest payload per invocation, flush once per animation frame.
-        pendingProgressRef.current.set(
-          toolProgressKey(callId, toolName),
-          { callId, tool: toolName, progress: payload },
-        );
-        if (progressRafRef.current) return;
-        progressRafRef.current = requestAnimationFrame(() => {
-          progressRafRef.current = 0;
-          const pending = pendingProgressRef.current;
-          if (pending.size === 0) return;
-          const store = act();
-          for (const { callId: pendingCallId, tool, progress } of pending.values()) {
-            store.updateRunningToolCall(pendingCallId, tool, { progress });
-          }
-          pending.clear();
-        });
-      },
-
-      compact: () => { touch(); },
-
-      "message.received": (d) => {
-        touch();
-        if (String(d.role || "") !== "user") return;
-        const messageId = String(d.message_id || "");
-        const requestText = String(d.content || "");
-        if (!messageId || !requestText || act().messages.some((msg) => msg.id === messageId)) return;
-        const now = Date.now();
-        const optimisticDuplicate = act().messages.some((msg) => (
-          msg.type === "user" &&
-          msg.meta?.requestText === requestText &&
-          now - msg.timestamp < 10_000
-        ));
-        if (optimisticDuplicate) return;
-        const displayPrompt = toDisplayPrompt(requestText);
-        act().addMessage({
-          id: messageId,
-          type: "user",
-          content: displayPrompt.content,
-          meta: displayPrompt.meta,
-          timestamp: now,
-        });
-        scrollToBottom();
-      },
-
-      "attempt.created": (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        if (!identifyActivity(d, "thinking")) return;
-        // Backend has created a new attempt — ensure streaming state is active
-        // even if we connected mid-stream (SSE replay / page reload).
-        if (act().status !== "streaming") act().setStatus("streaming");
-      },
-
-      "attempt.started": (d) => {
-        touch();
-        replayAttemptSeenRef.current = true;
-        if (!identifyActivity(d, "thinking")) return;
-        // Backend has begun executing the attempt. Re-affirm streaming state
-        // so the UI shows a working indicator for reconnects and fresh loads.
-        if (act().status !== "streaming") act().setStatus("streaming");
-      },
-
-      "attempt.completed": async (d) => {
-        touch();
-        setReasoningActive(false);
-        const attemptId = String(d.attempt_id || "");
-        markBackgroundCompletion(sid, attemptId);
-        if (act().sessionId !== sid) {
-          act().clearStreamingSession(sid);
+      if (eventType === "item.delta") {
+        if (kind === "run.usage") {
+          if (turnId && !turnIsOver(turnId)) recordLlmUsage(turnId, Number(d.iter || 0), d);
           return;
         }
-        if (attemptId && act().messages.some(
-          (message) => (
-            message.meta?.activity?.attemptId === attemptId
-            && message.meta.activity.state === "done"
-          ),
-        )) {
+        if (kind === "text.delta" || kind === "reasoning.delta") {
+          if (!identifyActivity(turnId, kind === "text.delta" ? "responding" : "thinking")) return;
+          markStreaming();
+          if (liveId && act().thread.liveAssistant?.liveId !== liveId) {
+            // Joined mid-response: whatever was shown belongs to an older one.
+            cancelPendingStreamFlush();
+            act().clearStreaming();
+          }
+          applyItem(eventType, d);
+          if (kind === "text.delta") {
+            queueStreamUpdate(String(d.delta || ""), false);
+          } else {
+            // The backend sends a bounded rolling tail — replace, never append.
+            act().setReasoningTail(String(d.tail ?? ""));
+            queueStreamUpdate("", true);
+          }
+          return;
+        }
+        if (kind === "text.reset") {
+          if (turnIsOver(turnId)) return;
           clearStreamingView();
-          act().setStatus("idle");
+          markStreaming();
+          scrollToBottom();
           return;
         }
-        const streamedAnswer = act().streamingText + pendingTextRef.current;
-        flushPendingStreamUpdate();
-        // No live activity means we never saw this attempt run (connected after
-        // the fact); rebuild its timing from the event rather than from now.
-        const eventStartedSec = Number(d.started_at);
-        const eventElapsedMs = Number(d.elapsed_ms);
-        const eventEndedSec = Number(d.ended_at);
-        const completedEndedAt = Number.isFinite(eventEndedSec) && eventEndedSec > 0
-          ? eventEndedSec * 1000
-          : Date.now();
-        const completedStartedAt = Number.isFinite(eventStartedSec) && eventStartedSec > 0
-          ? eventStartedSec * 1000
-          : Number.isFinite(eventElapsedMs) && eventElapsedMs > 0
-            ? completedEndedAt - eventElapsedMs
-            : undefined;
-        if (!act().activity) {
-          act().startActivity(attemptId || `completed-${Date.now()}`, completedStartedAt);
-        } else if (attemptId && act().activity?.attemptId !== attemptId) {
-          act().setActivityAttemptId(attemptId);
-        }
-        // A client that joined mid-attempt may have started its clock late; the
-        // backend's start is authoritative for the durable row.
-        const liveStart = act().activity?.startedAt;
-        if (
-          completedStartedAt !== undefined
-          && liveStart !== undefined
-          && completedStartedAt < liveStart
-        ) {
-          useAgentStore.setState((state) => ({
-            activity: state.activity ? { ...state.activity, startedAt: completedStartedAt } : null,
-          }));
-        }
-        const s = act();
-        const completedTools = s.activity?.steps ?? s.toolCalls;
-        const completedActivity = archiveActivity("done", completedEndedAt);
-        const completedAttemptId = completedActivity?.attemptId || attemptId;
-        useAgentStore.setState((state) => ({
-          messages: state.messages.filter(
-            (message) => message.meta?.partialAttemptId !== completedAttemptId,
-          ),
-        }));
-
-        // Clear streaming text after freezing the durable activity summary.
-        s.clearStreaming();
-
-        // Add final answer
-        const runDir = String(d.run_dir || "");
-        const runId = runDir ? runDir.split(/[/\\]/).pop() : undefined;
-        const summary = String(d.summary || "");
-        const finalAnswer = summary.trim() ? summary : streamedAnswer;
-        if (finalAnswer) {
-          s.addMessage({
-            id: "",
-            type: "answer",
-            content: finalAnswer,
-            elapsed_ms: Number(d.elapsed_ms || 0) || undefined,
-            timestamp: Date.now(),
+        if (kind === "tool.progress") {
+          if (identifyActivity(turnId, "working")) markStreaming();
+          // Coalesce: keep the latest delta per live item, apply once per frame.
+          pendingProgressRef.current.set(liveId ?? turnId, d);
+          if (progressRafRef.current) return;
+          progressRafRef.current = requestAnimationFrame(() => {
+            progressRafRef.current = 0;
+            const pendingDeltas = [...pendingProgressRef.current.values()];
+            pendingProgressRef.current.clear();
+            if (pendingDeltas.length === 0) return;
+            act().updateThread((view) => pendingDeltas.reduce(
+              (next, delta) => applyThreadEvent(next, "item.delta", delta, Date.now()),
+              view,
+            ));
           });
-        }
-        if (d.provider || d.model) {
-          setRuntimeIdentity({
-            sessionId: sid,
-            provider: d.provider ? String(d.provider) : undefined,
-            model: d.model ? String(d.model) : undefined,
-            reasoningEffort: typeof d.reasoning_effort === "string"
-              ? d.reasoning_effort
-              : undefined,
-          });
-        }
-
-        // First completed exchange → ask the backend for a Codex-style
-        // summary title, then nudge the sidebar to re-list sessions.
-        if (act().messages.filter((message) => message.type === "user").length === 1) {
-          api.autoTitleSession(sid)
-            .then(() => window.dispatchEvent(new Event("vibe:sessions-refresh")))
-            .catch(() => {});
-        }
-
-        // Detect Shadow Account id if render_shadow_report fired successfully this turn
-        const shadowCall = completedTools.find(
-          (tc) => tc.tool === "render_shadow_report" && (tc.status || "ok") === "ok",
-        );
-        const shadowMatch = shadowCall?.preview?.match(/"shadow_id"\s*:\s*"(shadow_[A-Za-z0-9_]+)"/);
-        const shadowId = shadowMatch?.[1];
-
-        // The transcript is already complete. Drop transient state before the
-        // optional report fetch so answer/tool progress never overlap.
-        s.setStatus("idle");
-        scrollToBottom();
-
-        // Show RunCompleteCard when the turn produced backtest metrics or a shadow report
-        if (runId) {
-          let runMetrics: Record<string, number> | undefined;
-          let runCurve: Array<{ time: string; equity: number }> | undefined;
-          let showCard = false;
-          try {
-            const runData = await api.getRun(runId);
-            if (isReportWorthyRun(runData)) {
-              runMetrics = runData.metrics;
-              runCurve = runData.equity_curve?.map(e => ({ time: e.time, equity: Number(e.equity) }));
-              showCard = true;
-            }
-          } catch {
-            showCard = true; // fetch failed → show link as fallback
-          }
-          if (showCard || shadowId) {
-            s.addMessage({
-              id: "", type: "run_complete", content: "", runId,
-              metrics: showCard ? runMetrics : undefined,
-              equityCurve: showCard ? runCurve : undefined,
-              shadowId,
-              timestamp: Date.now(),
-            });
-          }
-        } else if (shadowId) {
-          s.addMessage({ id: "", type: "run_complete", content: "", shadowId, timestamp: Date.now() });
-        }
-
-        if (isDraftCreateView && sid) {
-          void hydrateAutonomousProposal(sid, {
-            retryMs: 2000,
-            scroll: true,
-            markMissingIfAbsent: true,
-          });
-        }
-
-        scrollToBottom();
-      },
-
-      "attempt.failed": (d) => {
-        touch();
-        setReasoningActive(false);
-        const attemptId = String(d.attempt_id || "");
-        if (act().sessionId !== sid) {
-          act().clearStreamingSession(sid);
           return;
         }
-        const archived = act().messages.find(
-          (message) => message.meta?.activity?.attemptId === attemptId,
-        )?.meta?.activity;
-        if (archived?.state === "stopped") {
-          act().setStatus("idle");
+        if (kind === "run.waiting") {
+          if (identifyActivity(turnId, "thinking")) markStreaming();
           return;
         }
-        // Keep the failed turn's tool trail in the timeline.
-        if (!act().activity && archived) {
-          useAgentStore.setState((state) => ({
-            messages: state.messages.map((message) => (
-              message.meta?.activity?.attemptId === attemptId
-                ? {
-                    ...message,
-                    meta: {
-                      ...message.meta,
-                      activity: { ...archived, state: "failed", endedAt: Date.now() },
-                    },
-                  }
-                : message
-            )),
-          }));
-        } else {
-          if (!act().activity) act().startActivity(attemptId || `failed-${Date.now()}`);
-          archiveActivity("failed");
-        }
-        clearStreamingView();
-        act().addMessage({ id: "", type: "error", content: String(d.error || "Execution failed"), timestamp: Date.now() });
-        act().setStatus("idle");
-        // Clear stale toolCalls so the next turn's running indicator doesn't
-        // briefly show the previous turn's progress before fresh events land.
-        useAgentStore.setState({ toolCalls: [] });
-        scrollToBottom();
-      },
+        applyItem(eventType, d);
+        return;
+      }
 
-      "autonomous_agent.proposal": (d) => {
-        touch();
-        const proposal = d as unknown as AutonomousAgentProposal;
-        if (!proposal.proposal_id || !["ready", "incomplete"].includes(proposal.status ?? "")) return;
-        setOrchestratorMissingProposal(false);
-        setLiveItems((items) => upsertAutonomousProposalItems(items, proposal, sid));
-        scrollToBottom();
-      },
+      const liveResponse = act().thread.liveAssistant;
+      const closesResponse = eventType === "item.completed" && liveId !== undefined && liveResponse?.liveId === liveId;
+      const opensResponse = eventType === "item.started" && !recorded && item.type === "assistant";
+      let streamed = "";
+      if (closesResponse || opensResponse) {
+        // The streamed text becomes the recorded item (or, discarded, a cut-off one).
+        streamed = act().streamingText + pendingTextRef.current;
+        cancelPendingStreamFlush();
+        act().clearStreaming();
+      }
+      if (liveId && eventType === "item.completed") pendingProgressRef.current.delete(liveId);
+      applyItem(eventType, d, kind === "item.discarded" ? streamed : "");
 
-      "autonomous_agent.committed": (d) => {
-        touch();
-        const payload = d as { agent_id?: string; vibe_session_id?: string; name?: string };
-        if (!payload.agent_id || !payload.vibe_session_id) return;
-        window.dispatchEvent(new Event("autonomous-agents-refresh"));
-        void refreshSessionMessages(sid);
-        onAutonomousAgentCommitted?.(payload.agent_id, payload.vibe_session_id);
-      },
-
-      "autonomous_agent.intent_updated": (d) => {
-        touch();
-        const payload = d as { summary?: string };
-        const summary = String(payload.summary || "").replace(/\*\*/g, "");
-        if (summary) {
-          toast.message(summary);
-        }
-      },
-
-      "session.promoted": (d) => {
-        touch();
-        const payload = d as { agent_id?: string; session_id?: string };
-        if (payload.agent_id && payload.session_id) {
-          void refreshSessionMessages(sid);
-          onAutonomousAgentCommitted?.(payload.agent_id, payload.session_id);
-        }
-      },
-
-      "trade_plan.widget": (d) => {
-        touch();
-        const widget = d as unknown as TradePlanWidget;
-        if (!widget.widget_id || widget.type !== "trade_plan.widget") return;
-        if (widget.widget_kind === "news_event_scenario") {
-          onNewsScenarioWidget?.(widget);
-        }
-        setResearchTicker(widget.underlying);
-        setResearchAssetType(
-          widget.asset_type === "stock"
-            ? "stock"
-            : widget.asset_type === "index"
-              ? "index"
-              : "options",
-        );
-        const isAutonomousSession =
-          Boolean(_embedded && urlAgentId && urlAgentId !== "orchestrator");
-        setLiveItems((items) => {
-          if (
-            items.some(
-              (item) =>
-                item.kind === "trade_plan_widget" &&
-                item.widget.widget_id === widget.widget_id,
-            )
-          ) {
-            return items;
-          }
-          if (isAutonomousSession) {
-            const withoutSameUnderlying = items.filter(
-              (item) =>
-                !(
-                  item.kind === "trade_plan_widget" &&
-                  item.widget.underlying === widget.underlying
-                ),
-            );
-            return [
-              ...withoutSameUnderlying,
-              {
-                kind: "trade_plan_widget",
-                timestamp: Date.now(),
-                widget: {
-                  ...widget,
-                  meta: {
-                    ...widget.meta,
-                    superseded: false,
-                    revision_source:
-                      widget.meta?.revision_source ||
-                      (autonomousAgent?.plan_revision_source === "watcher"
-                        ? "watcher"
-                        : undefined),
-                  },
-                },
-              },
-            ];
-          }
-          return [
-            ...items,
-            { kind: "trade_plan_widget", timestamp: Date.now(), widget },
-          ];
+      if (item.type === "user" && recorded) dropPendingSend(contentText(item.content));
+      if (opensResponse && identifyActivity(turnId, "thinking")) markStreaming();
+      if (kind === "tool.started" && identifyActivity(turnId, "working")) {
+        markStreaming();
+        act().addToolCall({
+          id: String(item.tool_call_id || liveId || ""),
+          tool: String(item.name || ""),
+          arguments: (item.arguments as Record<string, string> | undefined) ?? {},
+          status: "running",
+          timestamp: Date.now(),
         });
-        scrollToBottom();
-      },
-
-      "autonomous_agent.plan_ready": () => {
-        touch();
-        window.dispatchEvent(new Event("autonomous-agents-refresh"));
-      },
-
-      "autonomous_agent.plan_approved": () => {
-        touch();
-        window.dispatchEvent(new Event("autonomous-agents-refresh"));
-      },
-
-      "plan.stale": (d) => {
-        touch();
-        const ticker = String(d.ticker || "");
-        const status = String(d.status || "stale");
-        const reasons = Array.isArray(d.reasons) ? (d.reasons as string[]) : [];
-        if (ticker) setResearchTicker(ticker);
-        const reasonText = reasons.length ? reasons.join(", ") : "market moved";
-        toast.warning(`Plan for ${ticker} may be outdated (${status}: ${reasonText})`);
-        setPlanArtifact((prev) => {
-          const prevTicker = (prev?.ticker || prev?.underlying || "").toUpperCase();
-          if (!prev || prevTicker !== ticker.toUpperCase()) return prev;
-          return {
-            ...prev,
-            staleness: {
-              status,
-              reasons,
-              suggested_action: String(d.suggested_action || "refresh"),
-            },
-          };
-        });
-      },
-
-      "research.artifact": (d) => {
-        touch();
-        const ticker = String(d.ticker || "");
-        const artifact = d.artifact as HubPlanArtifact | undefined;
-        if (ticker) setResearchTicker(ticker);
-        if (d.asset_type) setResearchAssetType(String(d.asset_type));
-        if (artifact) setPlanArtifact(artifact);
-      },
-
-      "research.debate": (d) => {
-        touch();
-        const ticker = String(d.ticker || "");
-        if (ticker) setResearchTicker(ticker);
-        const status = String(d.status || "");
-        if (status === "started" || status === "running") {
-          setDebateRunning(true);
-          setDebateError(null);
-          return;
-        }
-        if (status === "error") {
-          setDebateRunning(false);
-          setDebateError(String(d.message || "Agent debate failed"));
-          return;
-        }
-        if (status === "ready" && d.debate) {
-          setDebateRunning(false);
-          setDebateError(null);
-          setDebateArtifact(d.debate as AgentDebateArtifact);
-        }
-      },
-
-      "provenance.source": (d) => {
-        touch();
-        const source = d.source as ProvenanceSource | undefined;
-        if (source?.ref_id) {
-          const store = useProvenanceStore.getState();
-          const wasEmpty = store.sources.length === 0;
-          store.upsertSource(source);
-          if (wasEmpty) {
-            store.setDrawerOpen(true);
-            store.setActiveSection("sources");
+      }
+      if (kind === "tool.completed" || kind === "tool.failed") {
+        act().updateRunningToolCall(
+          typeof item.tool_call_id === "string" ? item.tool_call_id : undefined,
+          String(item.name || ""),
+          { status: kind === "tool.completed" ? "ok" : "error" },
+        );
+        if (item.name === "run_swarm" || item.name === "run_desk") {
+          const fallback = buildDeskStatusFromToolResultPreview(contentText(item.content));
+          if (fallback && !act().deskRuns[fallback.runId]) {
+            const deskLead = fallback.deskLead || item.name === "run_desk";
+            act().upsertDeskStatus({ ...fallback, deskLead });
+            if (!deskLead) void hydrateDeskRunDetail(fallback.runId);
           }
         }
-      },
+      }
+      scrollToBottom();
+    };
 
-      "mandate.committed": (d) => {
-        touch();
-        const committed = d as unknown as MandateCommitted;
-        if (!committed.proposal_id) return;
-        setCommittedMandates((prev) => ({ ...prev, [committed.proposal_id as string]: committed }));
-        // A fresh mandate may bring up the runner; the runtime panel re-polls now.
-        livePanelRef.current?.handleMandateCommitted();
-        scrollToBottom();
-      },
+    const onRunEnd = async (eventType: "run.completed" | "run.failed" | "run.cancelled" | "run.waiting_user", d: Record<string, unknown>) => {
+      touch();
+      const turnId = String(d.turn_id || "");
+      if (!turnId || settledTurnsRef.current.has(turnId)) return;
+      settledTurnsRef.current.add(turnId);
+      markBackgroundCompletion(sid, turnId);
+      applyItem(eventType, d);
+      if (act().sessionId !== sid) {
+        act().clearStreamingSession(sid);
+        return;
+      }
+      const runId = runIdFromDir(d.run_dir);
+      const startedAt = Number(d.started_at);
+      act().setTurnMeta(turnId, {
+        content: String(d.summary || ""),
+        ...(runId ? { runId } : {}),
+        ...(Number.isFinite(startedAt) && startedAt > 0 ? { startedAt: startedAt * 1000 } : {}),
+        ...(eventType === "run.failed" ? { error: String(d.error || t("agent.turnFailed" as never)) } : {}),
+      });
+      if (d.provider || d.model) {
+        setRuntimeIdentity({
+          sessionId: sid,
+          provider: d.provider ? String(d.provider) : undefined,
+          model: d.model ? String(d.model) : undefined,
+          reasoningEffort: typeof d.reasoning_effort === "string" ? d.reasoning_effort : undefined,
+        });
+      }
+      endTurnHere(turnId);
+      if (eventType === "run.completed") onTradeTurnCompleted(sid);
+      const reporting = act().thread.entries.some(entry =>
+        entry.turnId === turnId && entry.type === "turn_start" && entry.item.origin === "background");
+      if (!reporting && userMessageCount() === 1 && eventType === "run.completed") {
+        api.autoTitleSession(sid).then(() => useSessionsStore.getState().refresh()).catch(() => {});
+      }
+      if (runId && !reporting) {
+        const card = runCardFields(await api.getRunPreview(runId).catch(() => null));
+        if (card && act().sessionId === sid) act().setTurnMeta(turnId, { card });
+      }
+      scrollToBottom();
+    };
 
-      "live.halted": (d) => {
-        touch();
-        const halted = d as unknown as LiveHalted;
-        // Preemptive kill switch: the server has cancelled resting orders and may have
-        // flattened positions (SPEC §7.5 #6). Reflect the halted state across surfaces;
-        // the RunnerStatus panel re-polls so its per-broker rows show "halted".
-        livePanelRef.current?.handleHalted(halted);
-        toast.warning(t('agent.connectorHalted'));
-      },
+    connect(() => {
+      // Resume from the newest item this page holds: every recorded item
+      // after it is re-read from the thread, however long the stream was down.
+      const view = act().sessionId === sid ? act().thread : null;
+      return api.sseUrl(
+        sid,
+        view?.loaded ? { replay: "active", cursor: view.cursor } : { replay: "active" },
+      );
+    }, {
+      "item.started": onItem("item.started"),
+      "item.delta": onItem("item.delta"),
+      "item.completed": onItem("item.completed"),
 
-      "live.resumed": (d) => {
-        touch();
-        // Kill switch cleared via a privileged surface action (SPEC Consent §4);
-        // clear the halted banner and re-poll runtime status.
-        void d;
-        livePanelRef.current?.handleResumed();
-        toast.success(t('agent.connectionRestored'));
+      "background.started": () => refreshTasks(n => n + 1),
+      "background.completed": async (d) => {
+        refreshTasks(n => n + 1);
+        // The initial turn may have closed before the backtest wrote its artifacts.
+        if (d.tool !== "backtest" || d.status !== "completed" || act().sessionId !== sid) return;
+        const turnId = String(d.attempt_id || "");
+        const runId = act().turnMeta[turnId]?.runId;
+        if (!runId) return;
+        const card = runCardFields(await api.getRunPreview(runId).catch(() => null));
+        if (card && act().sessionId === sid) act().setTurnMeta(turnId, { card });
       },
-
-      "live.action": (d) => {
+      "run.started": (d) => {
         touch();
-        const action = d as unknown as LiveAction;
-        if (!action.kind) return;
-        setLiveItems((items) => [...items, { kind: "live_action", timestamp: Date.now(), action }]);
-        livePanelRef.current?.handleLiveAction(action);
-        scrollToBottom();
+        replayAttemptSeenRef.current = true;
+        if (act().activity?.attemptId !== d.turn_id && !turnIsOver(String(d.turn_id || ""))) resetLlmUsage();
+        applyItem("run.started", d);
+        if (identifyActivity(String(d.turn_id || ""), "thinking", d.started_at)) markStreaming();
       },
+      "run.waiting_user": (d) => { void onRunEnd("run.waiting_user", d); },
+      "run.completed": (d) => { void onRunEnd("run.completed", d); },
+      "run.failed": (d) => { void onRunEnd("run.failed", d); },
+      "run.cancelled": (d) => { void onRunEnd("run.cancelled", d); },
 
-      "agent.action": (d) => {
+      "run.usage": (d) => {
         touch();
-        const audit = d as unknown as AgentAudit;
-        if (!audit.kind) return;
-        setLiveItems((items) => [...items, { kind: "agent_audit", timestamp: Date.now(), audit }]);
-        scrollToBottom();
-      },
-
-      // A user stop is its own terminal event now, so it no longer arrives as
-      // attempt.failed and no longer needs the pre-marked "stopped" workaround
-      // to avoid showing an error bubble.
-      "attempt.cancelled": (d) => {
-        touch();
-        const attemptId = String(d.attempt_id || "");
-        if (act().sessionId !== sid) {
-          act().clearStreamingSession(sid);
-          return;
-        }
-        const archived = act().messages.find(
-          (message) => message.meta?.activity?.attemptId === attemptId,
-        )?.meta?.activity;
-        if (archived && archived.state !== "stopped") {
-          useAgentStore.setState((state) => ({
-            messages: state.messages.map((message) => (
-              message.meta?.activity?.attemptId === attemptId
-                ? {
-                    ...message,
-                    meta: {
-                      ...message.meta,
-                      activity: { ...archived, state: "stopped", endedAt: Date.now() },
-                    },
-                  }
-                : message
-            )),
-          }));
-        } else if (!archived) {
-          if (!act().activity) act().startActivity(attemptId || `cancelled-${Date.now()}`);
-          archiveActivity("stopped");
-        }
-        clearStreamingView();
-        act().setStatus("idle");
-        scrollToBottom();
+        replayAttemptSeenRef.current = true;
+        recordLlmUsage(String(d.turn_id || ""), Number(d.iter || 0), d);
       },
 
       "goal.created": () => {
@@ -1663,9 +1000,18 @@ export function Agent({
       "swarm.started": (d) => {
         touch();
         replayAttemptSeenRef.current = true;
-        const status = buildSwarmStatusFromStarted(d);
+        const status = buildDeskStatusFromStarted(d);
         if (!status) return;
-        act().upsertSwarmStatus(status);
+        const definitionLoading = status.kind === "desk" && status.revision === undefined;
+        act().upsertDeskStatus(definitionLoading ? { ...status, definitionLoading } : status);
+        if (definitionLoading) void hydrateDeskRunDetail(status.runId);
+        scrollToBottom();
+      },
+
+      "desk.started": (d) => {
+        const card = buildDeskStatusFromStarted({ ...d, kind: "desk", display_name: d.title });
+        if (!card || act().sessionId !== sid || act().deskRuns[card.runId]) return;
+        act().upsertDeskStatus({ ...card, deskLead: true });
         scrollToBottom();
       },
 
@@ -1676,19 +1022,19 @@ export function Agent({
         const runId = String(d.run_id || "");
         const event = d.event;
         if (!runId || !event) return;
-        const pending = pendingSwarmEventsRef.current.get(runId) ?? [];
+        const pending = pendingDeskEventsRef.current.get(runId) ?? [];
         pending.push(event);
-        pendingSwarmEventsRef.current.set(runId, pending);
-        if (swarmRafRef.current) return;
-        swarmRafRef.current = requestAnimationFrame(() => {
-          swarmRafRef.current = 0;
-          const batches = pendingSwarmEventsRef.current;
-          pendingSwarmEventsRef.current = new Map();
+        pendingDeskEventsRef.current.set(runId, pending);
+        if (deskRafRef.current) return;
+        deskRafRef.current = requestAnimationFrame(() => {
+          deskRafRef.current = 0;
+          const batches = pendingDeskEventsRef.current;
+          pendingDeskEventsRef.current = new Map();
           const store = act();
           for (const [pendingRunId, events] of batches) {
-            store.updateSwarmStatus(pendingRunId, (current) => (
-              events.reduce<SwarmRunStatus>(
-                (next, pendingEvent) => applySwarmEvent(next, pendingEvent),
+            store.updateDeskStatus(pendingRunId, (current) => (
+              events.reduce<DeskRunStatus>(
+                (next, pendingEvent) => applyDeskEvent(next, pendingEvent),
                 current,
               )
             ));
@@ -1728,6 +1074,20 @@ export function Agent({
         scrollToBottom();
       },
 
+      "mandate.committed": (d) => {
+        touch();
+        const committed = d as unknown as MandateCommitted;
+        if (!committed.proposal_id) return;
+        setLiveItems((items) => items.map((item) => (
+          item.kind === "proposal" && item.proposal.proposal_id === committed.proposal_id
+            ? { ...item, committed }
+            : item
+        )));
+        // A fresh mandate may bring up the runner; refresh the runtime panel now.
+        liveRuntimeRef.current?.handleMandateCommitted();
+        scrollToBottom();
+      },
+
       "scheduled_research.proposal": (d) => {
         touch();
         const proposal = d as unknown as ScheduledResearchProposal;
@@ -1739,10 +1099,73 @@ export function Agent({
         scrollToBottom();
       },
 
+      "live.halted": (d) => {
+        touch();
+        const halted = d as unknown as LiveHalted;
+        // Preemptive kill switch: the server has cancelled resting orders and may have
+        // flattened positions (SPEC §7.5 #6). Reflect the halted state across surfaces;
+        // the RunnerStatus panel re-polls so its per-broker rows show "halted".
+        liveRuntimeRef.current?.handleHalted(halted);
+        toast.warning(t('agent.connectorHalted'));
+      },
+
+      "live.resumed": (d) => {
+        touch();
+        // Kill switch cleared via a privileged surface action (SPEC Consent §4);
+        // clear the halted banner and re-poll runtime status.
+        void d;
+        liveRuntimeRef.current?.handleResumed();
+        toast.success(t('agent.connectionRestored'));
+      },
+
+      "live.action": (d) => {
+        touch();
+        const action = d as unknown as LiveAction;
+        if (!action.kind) return;
+        setLiveItems((items) => [...items, { kind: "live_action", timestamp: Date.now(), action }]);
+        liveRuntimeRef.current?.handleLiveAction(action);
+        scrollToBottom();
+      },
+
+      "project.attached": (d) => {
+        touch();
+        const event = parseProjectAttached(d);
+        if (!event) return;
+        // Sort the line right after the tool result the frame follows.
+        const last = act().messages.reduce((latest, message) => Math.max(latest, message.timestamp), 0);
+        setLiveItems((items) => withProjectLines(items, [{ timestamp: last ? last + 0.5 : Date.now(), event }]));
+        setProjectRefresh((value) => value + 1);
+        scrollToBottom();
+      },
+
+      "session.project": () => {
+        touch();
+        setProjectRefresh((value) => value + 1);
+      },
+
+      ...tradeSseHandlers(sid, { touch, refreshSession: refreshSessionMessages }),
+
       heartbeat: () => {},
       reconnect: (d) => { act().setSseStatus("reconnecting", Number(d.attempt ?? 0)); },
     });
-  }, [connect, disconnect, hydrateAutonomousProposal, isDraftCreateView, loadGoalSnapshot, newsScenarioMode, onAutonomousAgentCommitted, onNewsScenarioWidget, refreshSessionMessages, scrollToBottom, urlAgentId]);
+  }, [
+    cancelPendingStreamFlush,
+    clearStreamingView,
+    connect,
+    disconnect,
+    dropPendingSend,
+    endLiveTurn,
+    loadGoalSnapshot,
+    markBackgroundCompletion,
+    queueStreamUpdate,
+    recordLlmUsage,
+    resetLlmUsage,
+    scrollToBottom,
+    t,
+    tradeSseHandlers,
+    onTradeTurnCompleted,
+    refreshSessionMessages,
+  ]);
 
   useEffect(() => {
     const { sessionId: curSid, messages: curMsgs, cacheSession, reset, getCachedSession, switchSession } = act();
@@ -1754,28 +1177,29 @@ export function Agent({
       setRuntimeIdentity({});
       // Live-channel timeline items are per-session; clear on switch.
       setLiveItems([]);
-      setCommittedMandates({});
-      livePanelRef.current?.resetSession();
-      useProvenanceStore.getState().reset();
+      resetTradeItems();
+      liveRuntimeRef.current?.resetSession();
       if (curSid && curMsgs.length > 0) cacheSession(curSid, curMsgs);
 
       // Atomic switch: cache hit = instant, cache miss = show loading skeleton
       const cached = getCachedSession(urlSessionId);
       switchSession(urlSessionId, cached);
       if (cached) {
-        setTimeout(() => forceScrollToBottom(), 50);
+        scheduleHistoryScroll();
       }
       // Cached rows provide an instant shell; REST remains authoritative for a
       // turn that completed while this session was off-screen.
-      loadSessionMessages(urlSessionId, gen);
-      setupSSE(urlSessionId);
+      // Connect once the history is in: the stream resumes from its cursor.
+      void loadSessionMessages(urlSessionId, gen).then((current) => {
+        if (current) setupSSE(urlSessionId);
+      });
     } else if (urlSessionId && urlSessionId === curSid && sseSessionRef.current !== urlSessionId) {
       // #229: returning to the SAME session after the page was unmounted (user
       // navigated away and back). The store kept our messages, but the unmount
       // cleanup tore down the SSE stream, so a running attempt stopped updating
       // and the UI looked frozen until the safety timeout fired. Re-hydrate like
       // a reload: reset the transient streaming view first (so replay=active
-      // rebuilds the in-flight turn from the backend ring buffer instead of
+      // rebuilds the in-flight turn from the active item stream instead of
       // duplicating deltas onto the preserved text), refresh committed history
       // (covers an attempt that finished while we were away), then re-subscribe.
       const gen = genRef.current + 1;
@@ -1784,8 +1208,8 @@ export function Agent({
       const seed = curMsgs.length > 0 ? curMsgs : getCachedSession(urlSessionId);
       // switchSession() drops the live activity so replay can rebuild its
       // steps without duplicating them — but the attempt's start time is not
-      // something replay can restore once the ring buffer has rotated past
-      // `attempt.started`. Re-seed the still-running activity with its
+      // something replay can restore once the active stream has rotated past
+      // `run.started`. Re-seed the still-running activity with its
       // original startedAt so the elapsed clock does not restart at 0s.
       const liveActivity = act().activity;
       switchSession(urlSessionId, seed);
@@ -1794,47 +1218,28 @@ export function Agent({
         store.startActivity(liveActivity.attemptId, liveActivity.startedAt);
         store.setActivityState(liveActivity.state);
       }
-      loadSessionMessages(urlSessionId, gen);
-      setupSSE(urlSessionId);
+      // Connect once the history is in: the stream resumes from its cursor.
+      void loadSessionMessages(urlSessionId, gen).then((current) => {
+        if (current) setupSSE(urlSessionId);
+      });
     } else if (!urlSessionId && curSid) {
       genRef.current += 1;
       doDisconnect();
       setRuntimeIdentity({});
+      setHistoryError(null);
       setLiveItems([]);
-      setCommittedMandates({});
-      livePanelRef.current?.resetSession();
+      resetTradeItems();
+      liveRuntimeRef.current?.resetSession();
       if (curSid && curMsgs.length > 0) cacheSession(curSid, curMsgs);
       reset();
     }
-  }, [urlSessionId, urlAgentId, doDisconnect, loadSessionMessages, setupSSE, forceScrollToBottom]);
+  }, [urlSessionId, doDisconnect, loadSessionMessages, setupSSE, scheduleHistoryScroll]);
 
-  const refreshTradingConnectors = useCallback(async () => {
-    try {
-      const payload = await api.getTradingConnectors();
-      setTradingConnectors(payload);
-      const selected = payload.profiles.find((p) => p.selected);
-      if (!selected) {
-        setConnectorCheck(null);
-        return payload;
-      }
-      const check = await api.checkTradingConnector(selected.id);
-      setConnectorCheck({
-        status: check.status,
-        error: typeof check.error === "string" ? check.error : undefined,
-        broker: typeof check.broker === "string" ? check.broker : undefined,
-        broker_display: typeof check.broker_display === "string" ? check.broker_display : undefined,
-        analyze_mode: typeof check.analyze_mode === "boolean" ? check.analyze_mode : undefined,
-        host: typeof check.host === "string" ? check.host : undefined,
-        switch_url: typeof check.switch_url === "string" ? check.switch_url : undefined,
-        warning: typeof check.warning === "string" ? check.warning : undefined,
-        token_sync_warning: typeof check.token_sync_warning === "string" ? check.token_sync_warning : undefined,
-      });
-      return payload;
-    } catch (error) {
-      console.warn("Failed to load trading connectors", error);
-      return null;
-    }
-  }, []);
+  /* The live token counter belongs to one session; zero it on a real switch,
+     not on callback-identity churn of the rehydration effect above. */
+  useEffect(() => {
+    resetLlmUsage();
+  }, [sessionId, resetLlmUsage]);
 
   useEffect(() => {
     if (!sessionId) {
@@ -1847,6 +1252,19 @@ export function Agent({
     }
     loadGoalSnapshot(sessionId);
   }, [sessionId, loadGoalSnapshot]);
+
+  useEffect(() => () => {
+    // Invalidate pending history loads before they can schedule another scroll.
+    genRef.current += 1;
+    doDisconnect();
+    cancelAnimationFrame(progressRafRef.current);
+    pendingProgressRef.current.clear();
+    cancelAnimationFrame(deskRafRef.current);
+    pendingDeskEventsRef.current.clear();
+    cancelAnimationFrame(rafRef.current);
+    window.clearTimeout(smoothScrollTimerRef.current);
+    window.clearTimeout(replayCheckTimerRef.current);
+  }, [doDisconnect]);
 
   useEffect(() => {
     api.getLLMSettings().then((s) => {
@@ -1867,35 +1285,129 @@ export function Agent({
     lastEventRef.current = Date.now();
     const timer = setInterval(() => {
       if (lastEventRef.current && Date.now() - lastEventRef.current > sseTimeoutMsRef.current && act().status === "streaming") {
-        flushPendingStreamUpdate();
-        const partialAnswer = act().streamingText;
-        const timedOutActivity = archiveActivity("timeout");
-        act().clearStreaming();
-        persistPartialAnswer(timedOutActivity, partialAnswer);
-        act().setStatus("idle");
+        // Stop waiting, not the turn: it may still finish, and Re-attach
+        // resumes the stream from the thread cursor.
+        const activity = act().activity;
+        if (activity) {
+          act().setTurnMeta(activity.attemptId, {
+            timedOut: true,
+            localEndedAt: Date.now(),
+            startedAt: act().turnMeta[activity.attemptId]?.startedAt ?? activity.startedAt,
+          });
+        }
+        endLiveTurn();
         toast.warning(t('agent.executionTimedOut'));
       }
     }, 10_000);
     return () => clearInterval(timer);
-  }, [archiveActivity, flushPendingStreamUpdate, persistPartialAnswer, status, t]);
+  }, [endLiveTurn, status, t]);
+
+  /** A session this page just created has an empty thread: its stream starts at cursor 0. */
+  const adoptNewSession = useCallback((sid: string) => {
+    act().setSessionId(sid);
+    act().updateThread((view) => ({ ...view, loaded: true }));
+  }, []);
+
+  const createChat = useCallback(async (title: string) => {
+    if (!projectDraft) return api.createSession(title.slice(0, 50), draftModel);
+    const session = await api.createSession(title.slice(0, 50), draftModel, "explicit");
+    try {
+      const { project } = await api.setSessionProject(session.session_id, projectDraft.id);
+      if (project?.project_id !== projectDraft.id || !project.pinned || project.status !== "active") {
+        throw new Error();
+      }
+      return session;
+    } catch {
+      // Never send the research request to an unrelated or unbound project.
+      throw new ApiError(t("projects.attach.error"), 409, "project_attach_failed");
+    }
+  }, [draftModel, projectDraft, t]);
 
   const ensureGoalSession = useCallback(async (title: string): Promise<string> => {
     let sid = act().sessionId;
     if (sid) return sid;
-    const session = await api.createSession(title.slice(0, 50));
+    const session = await createChat(title);
+    useSessionsStore.getState().upsert(session);
     sid = session.session_id;
     pendingGoalSessionRef.current = sid;
-    act().setSessionId(sid);
-    setSearchParams({ session: sid }, { replace: true });
+    adoptNewSession(sid);
+    setSearchParams({ session: sid }, { replace: true, state:{evidenceReturn:draftLocation.state?.evidenceReturn} });
     setupSSE(sid);
     return sid;
-  }, [setSearchParams, setupSSE]);
+  }, [adoptNewSession, createChat, setSearchParams, setupSSE]);
+
+  /** Send a message that starts a turn. A session busy elsewhere queues it instead. */
+  const sendTurn = useCallback(async (sid: string, requestText: string) => {
+    setupSSE(sid);
+    const sent = await api.sendMessage(sid, requestText);
+    if (isQueuedMessage(sent)) {
+      dropPendingSend(requestText);
+      act().updateThread((view) => addQueuedInput(view, { inputId: sent.input_id, content: requestText }));
+      if (sent.attempt_id && act().activity?.attemptId.startsWith("pending-")) {
+        act().setActivityAttemptId(sent.attempt_id);
+      }
+      return;
+    }
+    if (act().activity?.attemptId.startsWith("pending-")) {
+      act().setActivityAttemptId(sent.attempt_id);
+    }
+  }, [dropPendingSend, setupSSE]);
+
+  /** While a turn runs, a message waits on the server and joins after the current step. */
+  const queuePrompt = useCallback(async (
+    prompt: string,
+    attachments: ComposerAttachment[],
+  ) => {
+    const sid = act().sessionId;
+    if (!sid) return false as const;
+    const finalPrompt = buildChatPrompt(prompt, attachments, deskMode);
+    if (promptExceedsLimit(finalPrompt, MAX_MESSAGE_CHARS)) {
+      toast.error(t('agent.messageTooLong', { limit: formatNumber(MAX_MESSAGE_CHARS) }));
+      return false as const;
+    }
+    if (deskMode) setDeskMode(false);
+    try {
+      const sent = await api.sendMessage(sid, finalPrompt);
+      if (isQueuedMessage(sent)) {
+        act().updateThread((view) => addQueuedInput(view, { inputId: sent.input_id, content: finalPrompt }));
+      } else {
+        // The running turn ended meanwhile, so this message started the next one.
+        const displayPrompt = toDisplayPrompt(finalPrompt);
+        act().addMessage({
+          id: "",
+          type: "user",
+          content: displayPrompt.content,
+          meta: { ...displayPrompt.meta, requestText: finalPrompt, pendingSend: true },
+          timestamp: Date.now(),
+        });
+        if (!act().activity) act().startActivity(sent.attempt_id);
+        act().setStatus("streaming");
+      }
+      forceScrollToBottom();
+    } catch (error) {
+      const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE
+        : error instanceof ApiError && error.status === 409 ? error.message : t('agent.queue.failed' as never);
+      toast.error(message);
+      return false as const;
+    }
+  }, [forceScrollToBottom, deskMode, t]);
 
   const runPrompt = useCallback(async (
     prompt: string,
     attachments: ComposerAttachment[] = [],
   ) => {
-    if ((!prompt.trim() && attachments.length === 0) || status === "streaming") return;
+    if (!prompt.trim() && attachments.length === 0) return;
+    if (status === "streaming") {
+      if (!goalComposerActive) return queuePrompt(prompt, attachments);
+      return;
+    }
+    const chatPrompt = buildChatPrompt(prompt, attachments, deskMode);
+    const finalPrompt = goalComposerActive ? chatPrompt : withTradeWidgetContext(chatPrompt);
+    const limit = goalComposerActive ? MAX_GOAL_CHARS : MAX_MESSAGE_CHARS;
+    if (promptExceedsLimit(goalComposerActive ? prompt : finalPrompt, limit)) {
+      toast.error(t('agent.messageTooLong', { limit: formatNumber(limit) }));
+      return false as const;
+    }
     clearStreamingView();
 
     if (goalComposerActive) {
@@ -1911,57 +1423,47 @@ export function Agent({
           id: "",
           type: "user",
           content: prompt,
-          meta: { goalMode: true, requestText: kickoff },
+          meta: { goalMode: true, requestText: kickoff, pendingSend: true },
           timestamp: Date.now(),
         });
         act().startActivity(`pending-${Date.now()}`);
         act().setStatus("streaming");
         forceScrollToBottom();
-        setupSSE(sid);
-        const sent = await api.sendMessage(sid, kickoff);
-        if (act().activity?.attemptId.startsWith("pending-")) {
-          act().setActivityAttemptId(sent.attempt_id);
-        }
-        void syncCompletedAttempt(sid, sent.attempt_id);
+        await sendTurn(sid, kickoff);
       } catch (error) {
-        if (act().activity) archiveActivity("failed");
+        useAgentStore.setState({ activity: null, toolCalls: [] });
         act().setStatus("idle");
         const message = error instanceof Error ? error.message : t('agent.failedToStartGoal');
         toast.error(message);
         act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
+        return false as const;
       }
       return;
     }
 
-    let finalPrompt = prompt;
-    const messageMeta: AgentMessageMeta = {};
+    const displayPrompt = toDisplayPrompt(prompt);
+    if (finalPrompt !== chatPrompt) displayPrompt.content = toDisplayPrompt(finalPrompt).content;
+    const messageMeta: AgentMessageMeta = { ...displayPrompt.meta };
 
     // Swarm mode: let agent auto-select the right preset
-    if (swarmPreset) {
-      messageMeta.swarmMode = true;
-      setSwarmPreset(null);
-      finalPrompt = `${SWARM_PROMPT_PREFIX}${prompt}`;
+    if (deskMode) {
+      messageMeta.deskMode = true;
+      setDeskMode(false);
     }
 
     if (attachments.length > 0) {
       messageMeta.attachments = attachments.map(({ filename }) => ({ filename }));
-      finalPrompt = prependUploadedAttachments(finalPrompt, attachments);
     }
     messageMeta.requestText = finalPrompt;
-
-    const widgetContext = formatTradeWidgetContextBlock();
-    const displayPrompt = toDisplayPrompt(finalPrompt);
-    const apiPrompt = widgetContext ? `${widgetContext}\n\n${finalPrompt}` : finalPrompt;
-
+    messageMeta.pendingSend = true;
     act().addMessage({
       id: "",
       type: "user",
-      content: isTradeWidgetModified(getTradeWidgetAdjustment())
-        ? `${displayPrompt.content}\n\n_(includes your trade plan leg adjustments)_`
-        : displayPrompt.content,
+      content: displayPrompt.content,
       meta: messageMeta,
       timestamp: Date.now(),
     });
+    act().startActivity(`pending-${Date.now()}`);
     act().setStatus("streaming");
     forceScrollToBottom();
 
@@ -1970,35 +1472,34 @@ export function Agent({
       if (!sid) {
         const sessionTitle = prompt.trim()
           || attachments.map(({ filename }) => filename).join(", ");
-        const session = await api.createSession(sessionTitle.slice(0, 50));
+        const session = await createChat(sessionTitle);
+        useSessionsStore.getState().upsert(session);
         sid = session.session_id;
-        act().setSessionId(sid);
-        setSearchParams({ session: sid }, { replace: true });
+        adoptNewSession(sid);
+        setSearchParams({ session: sid }, { replace: true, state:{evidenceReturn:draftLocation.state?.evidenceReturn} });
       }
-      setupSSE(sid);
-      const sent = await api.sendMessage(sid, apiPrompt);
-      if (act().activity?.attemptId.startsWith("pending-")) {
-        act().setActivityAttemptId(sent.attempt_id);
-      }
-      void syncCompletedAttempt(sid, sent.attempt_id);
+      await sendTurn(sid, finalPrompt);
     } catch (error) {
-      archiveActivity("failed");
+      useAgentStore.setState({ activity: null, toolCalls: [] });
       act().setStatus("error");
-      const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE : t('agent.failedToSend');
+      const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE
+        : error instanceof ApiError && ['message_too_long', 'network_error', 'request_timeout', 'project_attach_failed'].includes(error.code || '') ? error.message : t('agent.failedToSend');
       toast.error(message);
       act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
+      return false as const;
     }
   }, [
-    archiveActivity,
+    adoptNewSession,
     clearStreamingView,
     ensureGoalSession,
+    createChat,
     forceScrollToBottom,
     goalComposerActive,
+    queuePrompt,
+    sendTurn,
     setSearchParams,
-    setupSSE,
     status,
-    swarmPreset,
-    syncCompletedAttempt,
+    deskMode,
     t,
   ]);
 
@@ -2008,47 +1509,65 @@ export function Agent({
 
   const handleCancel = useCallback(async () => {
     if (!sessionId) {
-      flushPendingStreamUpdate();
-      const partialAnswer = act().streamingText;
-      const stoppedActivity = archiveActivity("stopped");
-      act().clearStreaming();
-      persistPartialAnswer(stoppedActivity, partialAnswer);
-      act().setStatus("idle");
-      act().clearStreaming();
+      endLiveTurn();
       return;
     }
+    const generation = genRef.current;
+    const turnId = act().activity?.attemptId;
     try {
-      await api.cancelSession(sessionId);
-      flushPendingStreamUpdate();
-      const partialAnswer = act().streamingText;
-      const stoppedActivity = archiveActivity("stopped");
-      act().clearStreaming();
-      persistPartialAnswer(stoppedActivity, partialAnswer);
-      act().setStatus("idle");
+      const result = await api.cancelSession(sessionId);
+      if (generation !== genRef.current || act().sessionId !== sessionId || act().activity?.attemptId !== turnId) return;
+      // Cancelling the session only stops the ReAct loop; a Desk tool call that
+      // already returned keeps its workers running. Tell the Desk endpoint too
+      // and settle the cards locally, so the user sees "cancelled" immediately
+      // instead of a card that stays "running" until the last worker notices.
+      const activeDeskRuns = Object.values(deskRuns).filter(
+        (run) => !run.deskLead && (run.status === "pending" || run.status === "running"),
+      );
+      for (const run of activeDeskRuns) {
+        act().updateDeskStatus(run.runId, stopDeskRun);
+        void api.cancelDeskRun(run.runId).catch(() => {
+          // Already finished or unknown to this runtime — the local status is
+          // what the card shows either way.
+        });
+      }
+      // The turn shows as stopped now; its recorded end confirms it. Events
+      // still in flight for it no longer restart the live view.
+      if (turnId) act().setTurnMeta(turnId, { stopRequested: true, localEndedAt: Date.now() });
+      endLiveTurn();
+      const pending = result?.pending_inputs;
+      if (pending) act().updateThread((view) => withPendingInputs(view, pending));
       toast.info(t('agent.cancelRequestSent'));
     } catch {
       // The attempt is still live. Preserve its activity, buffered text and
       // streaming status so a failed cancel request does not strand the turn.
       toast.error(t('agent.cancelFailed'));
     }
-  }, [
-    archiveActivity,
-    flushPendingStreamUpdate,
-    persistPartialAnswer,
-    sessionId,
-    t,
-  ]);
+  }, [endLiveTurn, sessionId, deskRuns, t]);
 
   useEffect(() => {
     if (status !== "streaming") return;
     const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.repeat) return;
+      if (event.key !== "Escape" || event.repeat || event.defaultPrevented ||
+          event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       void handleCancel();
     };
-    document.addEventListener("keydown", cancelOnEscape);
-    return () => document.removeEventListener("keydown", cancelOnEscape);
+    // Dialogs and menus handle Escape first, including document-level listeners.
+    window.addEventListener("keydown", cancelOnEscape);
+    return () => window.removeEventListener("keydown", cancelOnEscape);
   }, [handleCancel, status]);
+
+  const handleDiscardQueued = useCallback(async (inputId: string) => {
+    if (!sessionId) return;
+    try {
+      await api.discardPendingInput(sessionId, inputId);
+      act().updateThread((view) => removeQueuedInput(view, inputId));
+    } catch {
+      // 404: a turn is taking it right now; its delivered event moves it.
+      toast.error(t("agent.queue.discardFailed" as never));
+    }
+  }, [sessionId, t]);
 
   const handleContinueGoal = useCallback(async () => {
     if (!sessionId || !goalSnapshot || status === "streaming") return;
@@ -2057,7 +1576,7 @@ export function Agent({
       id: "",
       type: "user",
       content: t("agent.continueGoalMessage" as never, { goal: goalSnapshot.goal.objective }),
-      meta: { goalMode: true, requestText: prompt },
+      meta: { goalMode: true, requestText: prompt, pendingSend: true },
       timestamp: Date.now(),
     });
     act().startActivity(`pending-${Date.now()}`);
@@ -2065,24 +1584,15 @@ export function Agent({
     forceScrollToBottom();
     composerRef.current?.focus();
     try {
-      setupSSE(sessionId);
-      const sent = await api.sendMessage(sessionId, prompt);
-      if (act().activity?.attemptId.startsWith("pending-")) {
-        act().setActivityAttemptId(sent.attempt_id);
-      }
-      void syncCompletedAttempt(sessionId, sent.attempt_id);
+      await sendTurn(sessionId, prompt);
     } catch (error) {
-      archiveActivity("failed");
+      useAgentStore.setState({ activity: null, toolCalls: [] });
       act().setStatus("error");
       const message = isAuthRequiredError(error) ? AUTH_REQUIRED_MESSAGE : t('agent.failedToContinue');
       toast.error(message);
       act().addMessage({ id: "", type: "error", content: message, timestamp: Date.now() });
     }
-  }, [archiveActivity, forceScrollToBottom, goalSnapshot, sessionId, setupSSE, status, syncCompletedAttempt, t]);
-
-  const handleGoalSnapshotChange = useCallback((snapshot: GoalSnapshot | null) => {
-    setGoalSnapshot(snapshot);
-  }, []);
+  }, [forceScrollToBottom, goalSnapshot, sendTurn, sessionId, status, t]);
 
   const handleRetry = useCallback((errorMsg: AgentMessage) => {
     if (status === "streaming") return;
@@ -2107,28 +1617,22 @@ export function Agent({
 
   const handleReattachActivity = useCallback((timedOut: AgentActivity) => {
     if (!sessionId || status === "streaming") return;
-    useAgentStore.setState((state) => ({
-      messages: state.messages.filter((message) => (
-        message.meta?.activity?.attemptId !== timedOut.attemptId
-        && message.meta?.partialAttemptId !== timedOut.attemptId
-      )),
-      activity: {
-        ...timedOut,
-        state: "thinking",
-        steps: [],
-        endedAt: undefined,
-      },
-      toolCalls: [],
-      streamingText: "",
-    }));
+    // Follow the turn again: the stream resumes from the thread cursor, so
+    // everything it recorded meanwhile arrives first.
+    act().setTurnMeta(timedOut.attemptId, { timedOut: false, localEndedAt: undefined });
+    act().startActivity(timedOut.attemptId, timedOut.startedAt);
     act().setStatus("streaming");
     sseSessionRef.current = null;
     setupSSE(sessionId);
     forceScrollToBottom();
   }, [forceScrollToBottom, sessionId, setupSSE, status]);
 
+  const handleGoalSnapshotChange = useCallback((snapshot: GoalSnapshot | null) => {
+    setGoalSnapshot(snapshot);
+  }, []);
+
   const handleStartGoal = useCallback(() => {
-    setSwarmPreset(null);
+    setDeskMode(false);
     setGoalComposerActive(true);
   }, []);
 
@@ -2136,13 +1640,13 @@ export function Agent({
     setGoalComposerActive(false);
   }, []);
 
-  const handleStartSwarm = useCallback(() => {
+  const handleStartDesk = useCallback(() => {
     setGoalComposerActive(false);
-    setSwarmPreset({ name: "auto", title: "Agent Swarm" });
+    setDeskMode(true);
   }, []);
 
-  const handleCancelSwarm = useCallback(() => {
-    setSwarmPreset(null);
+  const handleCancelDesk = useCallback(() => {
+    setDeskMode(false);
   }, []);
 
   const handleExport = useCallback(() => {
@@ -2154,26 +1658,30 @@ export function Agent({
         lines.push(`## User (${time})`, ``, msg.content, ``);
       } else if (msg.type === "answer") {
         lines.push(`## Assistant (${time})`, ``, msg.content, ``);
+      } else if (msg.type === "commentary") {
+        lines.push(`> ${msg.content.split("\n").join("\n> ")}`, ``);
       } else if (msg.type === "error") {
         lines.push(`## Error (${time})`, ``, msg.content, ``);
       } else if (msg.type === "tool_call") {
         lines.push(`> Tool call: ${msg.tool || "unknown"}`, ``);
       } else if (msg.type === "swarm_status") {
-        const swarmStatus = msg.swarmRunId ? swarmRuns[msg.swarmRunId] : msg.swarmStatus;
-        lines.push(`> Swarm status: ${swarmStatus?.preset || "swarm"} ${swarmStatus?.status || ""}`, ``);
+        const deskStatus = msg.deskRunId ? deskRuns[msg.deskRunId] : msg.deskStatus;
+        const preset = deskStatus?.preset;
+        const summary = [
+          t("desk.title"),
+          preset !== "swarm" ? preset : undefined,
+          deskStatus && t(STATUS_TRANSLATION_KEYS[deskStatus.status]),
+        ].filter(Boolean).join(" · ");
+        lines.push(`> ${summary}`, ``);
       } else if (msg.type === "run_complete") {
         lines.push(`> Backtest complete: ${msg.runId || ""}`, ``);
       }
     }
     const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `chat_${new Date().toISOString().slice(0, 10)}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [messages, swarmRuns]);
+    downloadBlob(blob, `chat_${new Date().toISOString().slice(0, 10)}.md`);
+  }, [messages, deskRuns, t]);
 
+  const groups = useMemo(() => groupMessages(messages), [messages]);
   const hasCompletedTurn = useMemo(() => {
     let latestUserIndex = -1;
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -2186,23 +1694,23 @@ export function Agent({
       .slice(latestUserIndex + 1)
       .some((message) => message.type === "answer" || message.type === "run_complete");
   }, [messages]);
-
   useEffect(() => {
     visibleRowsSessionRef.current = sessionId;
     setVisibleRowCount(TIMELINE_WINDOW_SIZE);
   }, [sessionId]);
 
-  const groups = useMemo(() => groupMessages(messages), [messages]);
-
   /* Merge message groups with live-channel items, ordered by timestamp, so a
    * mandate proposal / live-action chip renders inline at the point it arrived. */
   type TimelineRow =
     | { sort: number; render: "group"; group: MsgGroup; key: string }
-    | { sort: number; render: "live"; item: LiveItem; key: string };
+    | { sort: number; render: "live"; item: LiveItem; key: string }
+    | { sort: number; render: "trade"; item: TradeItem; key: string };
   const timelineRows = useMemo<TimelineRow[]>(() => {
     const rows: TimelineRow[] = groups.map((g, i) => {
       const ts = g.kind === "timeline" ? g.msgs[0].timestamp : g.msg.timestamp;
-      const key = g.kind === "timeline" ? `g_${g.msgs[0].id || g.msgs[0].timestamp}` : `g_${g.msg.id || g.msg.timestamp}_${i}`;
+      const key = g.kind === "timeline"
+        ? `${sessionId ?? "draft"}_timeline_${g.msgIdx}_${g.msgs[0].id || g.msgs[0].timestamp}`
+        : `${sessionId ?? "draft"}_message_${g.msgIdx}_${g.msg.id || g.msg.timestamp}_${i}`;
       return { sort: ts, render: "group", group: g, key };
     });
     for (const item of liveItems) {
@@ -2210,17 +1718,16 @@ export function Agent({
         ? `${sessionId ?? "draft"}_lp_${item.proposal.proposal_id}`
         : item.kind === "scheduled_proposal"
           ? `${sessionId ?? "draft"}_srp_${item.proposal.proposal_id}`
-        : item.kind === "autonomous_proposal"
-          ? `${sessionId ?? "draft"}_ap_${item.proposal.proposal_id}`
-        : item.kind === "trade_plan_widget"
-          ? `${sessionId ?? "draft"}_tw_${item.widget.widget_id}`
-          : item.kind === "agent_audit"
-            ? `${sessionId ?? "draft"}_aa_${item.audit.audit_id || item.timestamp}`
-          : `${sessionId ?? "draft"}_la_${item.action.audit_id || item.timestamp}`;
+          : item.kind === "project_attached"
+            ? `${sessionId ?? "draft"}_pa_${projectAttachedKey(item.event)}_${item.timestamp}`
+            : `${sessionId ?? "draft"}_la_${item.action.audit_id || item.timestamp}`;
       rows.push({ sort: item.timestamp, render: "live", item, key });
     }
+    for (const item of trade.items) {
+      rows.push({ sort: item.timestamp, render: "trade", item, key: `${sessionId ?? "draft"}_${trade.itemKey(item)}` });
+    }
     return rows.sort((a, b) => a.sort - b.sort);
-  }, [groups, liveItems]);
+  }, [groups, liveItems, trade.items, sessionId]);
 
   const visibleCountForSession = visibleRowsSessionRef.current === sessionId
     ? visibleRowCount
@@ -2251,30 +1758,78 @@ export function Agent({
     });
   }, [timelineRows.length]);
 
-  const hasLiveItems = liveItems.length > 0 || Object.keys(committedMandates).length > 0;
+  const [jump, setJump] = useState<{ session: typeof sessionId; index: number; id: string } | null>(null);
+  const jumpToQuestion = useCallback((index: number) => {
+    const row = timelineRows.findIndex(item => item.render === "group" && item.group.msgIdx === index);
+    const question = messages[index];
+    if (row < 0 || question?.type !== "user") return;
+    window.clearTimeout(historyScrollTimerRef.current);
+    cancelAnimationFrame(rafRef.current);
+    setVisibleRowCount(count => Math.max(count, timelineRows.length - row));
+    setJump({ session: sessionId, index, id: question.id });
+  }, [timelineRows, messages, sessionId]);
+  useLayoutEffect(() => {
+    if (!jump) return;
+    setJump(null);
+    if (jump.session !== sessionId || messages[jump.index]?.id !== jump.id) return;
+    const target = listRef.current?.querySelector<HTMLElement>(`[data-msg-idx="${jump.index}"]`);
+    if (!target) return;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({
+      block: "center",
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [jump, messages, sessionId]);
 
-  return (
-    <LiveRuntimePanel
-      ref={livePanelRef}
-      sessionId={sessionId}
-      hasLiveItems={hasLiveItems}
-      connectors={tradingConnectors}
-      connectorCheck={connectorCheck}
-      alongside={refreshTradingConnectors}
-    >
-    {/* A row: the context drawer sits beside the chat column, not below it. */}
-    <div className="flex flex-1 min-w-0 overflow-hidden h-full relative">
-    <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-      <ModelRuntimeBar
+  const showWelcome = !sessionLoading && !historyError && messages.length === 0 && !trade.autonomousView;
+  const modelControl = <ModelRuntimeBar compact={showWelcome} sessionKey={sessionId ?? ""} draftModel={sessionId ? undefined : draftModel}
         settings={llmSettings}
         runtimeProvider={visibleRuntimeIdentity.provider}
         runtimeModel={visibleRuntimeIdentity.model}
         runtimeReasoningEffort={visibleRuntimeIdentity.reasoningEffort}
-      />
+        sessionModel={currentSelection}
+        readiness={readiness}
+        checking={checkingModel}
+        onSelectionChange={changeSessionModel}
+        onClearSelection={clearSessionModel}
+      />;
+  return (
+    <ResearchWorkspace session={sessionId} ask={fillComposer}>
+    {/* A row: the context drawer sits beside the chat column, not below it. */}
+    <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden relative">
+    <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
+      {!showWelcome && <div className="flex justify-end px-4">
+        <QuestionNavigator key={sessionId} messages={messages} onJump={jumpToQuestion} />
+        {modelControl}
+      </div>}
+      {sessionId && (
+        <div className="flex items-center justify-between gap-3 border-b border-border/40 px-6 py-1">
+          <ProjectAttachControl sessionId={sessionId} refreshKey={projectRefresh} />
+          <button
+            type="button"
+            onClick={() => void compactSession()}
+            disabled={status === "streaming"}
+            className="rounded px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t("agent.compactContext" as never)}
+          </button>
+        </div>
+      )}
+      {historyError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs">
+          <span>{t("layout.sessionsLoadFailed")} {historyError}</span>
+          <button type="button" onClick={() => {
+            if (!sessionId) return;
+            act().setSessionLoading(true);
+            void refreshSessionMessages(sessionId);
+          }} className="ms-auto rounded-md border px-2 py-1">{t("connection.retry")}</button>
+        </div>
+      )}
       <div
         ref={listRef}
         data-streaming={status === "streaming" ? "true" : undefined}
-        className="chat-scroll-container flex-1 overflow-auto p-6 relative"
+        className={showWelcome ? "hidden" : "chat-scroll-container flex-1 overflow-auto p-6 relative"}
       >
         <div
           className={[
@@ -2295,55 +1850,8 @@ export function Agent({
               ))}
             </div>
           )}
-          {sessionLoadError && (
-            <div className="rounded-xl border border-red-500/40 bg-red-500/5 px-4 py-3 text-sm text-red-800 dark:text-red-200">
-              <p className="font-medium">Could not load session messages</p>
-              <p className="mt-1 text-xs opacity-90">{sessionLoadError}</p>
-              {sessionId && (
-                <button
-                  type="button"
-                  onClick={() => void refreshSessionMessages(sessionId)}
-                  className="mt-2 rounded-lg border border-red-600/30 px-2.5 py-1 text-xs font-medium hover:bg-red-500/10"
-                >
-                  Retry
-                </button>
-              )}
-            </div>
-          )}
-          {!sessionLoading && messages.length === 0 && (
-            isDraftCreateView ? (
-              <OrchestratorWelcome onExample={runPrompt} />
-            ) : isEmbeddedAutonomousView ? (
-              <AutonomousSessionEmptyState
-                agent={autonomousAgent}
-                agentId={autonomousAgentId ?? urlAgentId}
-                loadState={autonomousAgentLoadState}
-              />
-            ) : (
-              <WelcomeScreen onExample={runPrompt} />
-            )
-          )}
-
-          {isDraftCreateView && orchestratorMissingProposal && (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-xs text-amber-900 dark:text-amber-100">
-              <p className="font-medium">No proposal card yet</p>
-              <p className="mt-1 text-amber-800/90 dark:text-amber-200/90">
-                The orchestrator must call <span className="font-mono">propose_autonomous_agent</span> to create the
-                confirmation card. Prose alone does not render a card.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setOrchestratorMissingProposal(false);
-                  runPrompt("Please call propose_autonomous_agent with the settings we discussed.");
-                }}
-                className="mt-2 rounded-lg border border-amber-600/30 px-2.5 py-1 text-[11px] font-medium hover:bg-amber-500/10"
-              >
-                Ask to create the card
-              </button>
-            </div>
-          )}
-
+          {trade.autonomousView && !sessionLoading && !historyError && messages.length === 0 && trade.emptyState(submitComposerPrompt)}
+          {trade.missingProposalNotice(submitComposerPrompt)}
           {visibleTimelineStart > 0 && (
             <button
               type="button"
@@ -2360,15 +1868,23 @@ export function Agent({
               mountRowCountRef.current !== null &&
               rowIdx >= mountRowCountRef.current
             );
+            if (row.render === "trade") {
+              return (
+                <div key={row.key} className={shouldAnimate ? "msg-enter" : undefined}>
+                  {trade.renderItem(row.item, submitComposerPrompt)}
+                </div>
+              );
+            }
             if (row.render === "live") {
               if (row.item.kind === "proposal") {
                 return (
-                  <MandateProposalCard
-                    key={row.key}
-                    proposal={row.item.proposal}
-                    committed={committedMandates[row.item.proposal.proposal_id] ?? null}
-                    onAdjust={runPrompt}
-                  />
+                  <div key={row.key} className={shouldAnimate ? "msg-enter" : undefined}>
+                    <MandateProposalCard
+                      proposal={row.item.proposal}
+                      committed={row.item.committed}
+                      onAdjust={submitComposerPrompt}
+                    />
+                  </div>
                 );
               }
               if (row.item.kind === "scheduled_proposal") {
@@ -2378,50 +1894,12 @@ export function Agent({
                   </div>
                 );
               }
-              if (row.item.kind === "autonomous_proposal") {
-                const ap = row.item;
+              if (row.item.kind === "project_attached") {
                 return (
-                  <AutonomousAgentProposalCard
-                    key={row.key}
-                    proposal={ap.proposal}
-                    committed={committedAutonomous[ap.proposal.proposal_id] ?? null}
-                    onAdjust={runPrompt}
-                    onDismiss={() => {
-                      setLiveItems((items) =>
-                        items.filter(
-                          (item) =>
-                            !(
-                              item.kind === "autonomous_proposal" &&
-                              item.proposal.proposal_id === ap.proposal.proposal_id
-                            ),
-                        ),
-                      );
-                    }}
-                    onCommitted={(agentId, sessionId) => {
-                      setCommittedAutonomous((prev) => ({
-                        ...prev,
-                        [ap.proposal.proposal_id]: { agent_id: agentId, name: ap.proposal.name },
-                      }));
-                      onAutonomousAgentCommitted?.(agentId, sessionId);
-                    }}
-                  />
+                  <div key={row.key} className={shouldAnimate ? "msg-enter" : undefined}>
+                    <ProjectAttachedLine event={row.item.event} />
+                  </div>
                 );
-              }
-              if (row.item.kind === "trade_plan_widget") {
-                const approvalState = widgetApprovalState(row.item.widget, autonomousAgent);
-                return (
-                  <TradePlanWidgetCard
-                    key={row.key}
-                    widget={row.item.widget}
-                    autonomousMode={isEmbeddedAutonomousView}
-                    approvalState={approvalState}
-                    agentId={autonomousAgentId ?? urlAgentId ?? undefined}
-                    onPlanApprovalChange={onAutonomousAgentRefresh}
-                  />
-                );
-              }
-              if (row.item.kind === "agent_audit") {
-                return <AgentAuditChip key={row.key} audit={row.item.audit} />;
               }
               return (
                 <div key={row.key} className={shouldAnimate ? "msg-enter" : undefined}>
@@ -2447,17 +1925,39 @@ export function Agent({
                 </div>
               );
             }
-            const swarmStatus = g.msg.swarmRunId
-              ? swarmRuns[g.msg.swarmRunId] ?? g.msg.swarmStatus
-              : g.msg.swarmStatus;
-            if (g.msg.type === "swarm_status" && swarmStatus) {
+            if (g.msg.type === "turn_status" && g.msg.meta?.activity) {
+              const turnActivity = g.msg.meta.activity;
               return (
                 <div
                   key={row.key}
                   data-msg-idx={g.msgIdx}
                   className={shouldAnimate ? "msg-enter" : undefined}
                 >
-                  <SwarmStatusCard status={swarmStatus} />
+                  <ActivityLine
+                    activity={turnActivity}
+                    variant="summary"
+                    onContinue={handleContinueActivity}
+                    onReattach={() => handleReattachActivity(turnActivity)}
+                  />
+                </div>
+              );
+            }
+            const deskStatus = g.msg.deskRunId
+              ? deskRuns[g.msg.deskRunId] ?? g.msg.deskStatus
+              : g.msg.deskStatus;
+            if (g.msg.type === "plan" && g.msg.plan) return <div key={row.key} data-msg-idx={g.msgIdx}><PlanCard steps={g.msg.plan.steps} /></div>;
+            if (g.msg.type === "question" && g.msg.question) return <div key={row.key} data-msg-idx={g.msgIdx}><QuestionCard questionId={g.msg.question.question_id} prompt={g.msg.question.prompt} options={g.msg.question.options} allowFreeText={g.msg.question.allow_free_text} onAnswer={submitComposerPrompt} /></div>;
+            if (g.msg.type === "image" && g.msg.images) return <div key={row.key} data-msg-idx={g.msgIdx}><ImageResult images={g.msg.images} /></div>;
+            if (g.msg.type === "swarm_status" && deskStatus) {
+              return (
+                <div
+                  key={row.key}
+                  data-msg-idx={g.msgIdx}
+                  className={shouldAnimate ? "msg-enter" : undefined}
+                >
+                  {deskStatus.deskLead
+                    ? <DeskLeadCard runId={deskStatus.runId} title={deskStatus.display_name} />
+                    : <DeskStatusCard status={deskStatus} />}
                 </div>
               );
             }
@@ -2467,7 +1967,17 @@ export function Agent({
                 data-msg-idx={g.msgIdx}
                 className={shouldAnimate ? "msg-enter" : undefined}
               >
+                {g.msg.meta?.background && <p className="mb-2 text-xs font-medium text-muted-foreground">{t("agent.taskResult")}</p>}
                 <MessageBubble msg={g.msg} onRetry={g.msg.type === "error" ? handleRetry : undefined} />
+                {g.msg.type === "answer" && g.msg.meta?.turnId && (
+                  <button
+                    type="button"
+                    onClick={() => void forkFromTurn(g.msg.meta?.turnId || "")}
+                    className="mt-2 rounded border border-border/60 px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted"
+                  >
+                    {t("agent.forkFromHere" as never)}
+                  </button>
+                )}
               </div>
             );
           })}
@@ -2477,20 +1987,24 @@ export function Agent({
             <div className="flex gap-3 msg-enter">
               <AgentAvatar />
               <div className="flex-1 min-w-0 space-y-2">
-                {activity && <ActivityLine activity={activity} reasoningTail={reasoningTail} />}
+                {/* The steps themselves are rows above; this line is the turn's clock and verb. */}
+                {activity && <ActivityLine activity={activity} reasoningTail={reasoningTail} showSteps={false} />}
+                <LlmUsageCounter input={usageInput} output={usageOutput} />
                 {streamingText && (
                   <div aria-live="polite" aria-atomic="false">
                     <MarkdownContent content={streamingText} streaming showCursor />
                   </div>
                 )}
-                {reasoningActive && !streamingText && (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3 w-3 animate-spin text-primary shrink-0" />
-                    <span>{t('agent.reasoning')}</span>
-                  </div>
-                )}
               </div>
             </div>
+          )}
+
+          {queuedInputs.length > 0 && (
+            <QueuedInputs
+              inputs={queuedInputs}
+              display={toDisplayPrompt}
+              onDiscard={handleDiscardQueued}
+            />
           )}
 
         </div>
@@ -2504,63 +2018,75 @@ export function Agent({
             <ArrowDown className="h-3 w-3" /> {t('agent.newMessages')}
           </button>
         )}
-        <ConversationTimeline messages={messages} containerRef={listRef} />
+        <ConversationTimeline messages={messages} containerRef={listRef} onJump={jumpToQuestion} />
       </div>
 
-      <div className="border-t p-4 bg-background/80 backdrop-blur-sm">
+      <div className={showWelcome ? "welcome-start flex-1 overflow-auto px-4 pb-8" : "shrink-0"}>
+      <WelcomeScreen showWelcome={showWelcome} onExample={fillComposer}>
+      <div
+        data-agent-composer
+        className={showWelcome ? "" : "border-t p-4 bg-background/80 backdrop-blur-sm"}
+      >
+        {sessionId && <BackgroundTasks key={sessionId} sid={sessionId} revision={taskRevision} />}
         <div className="max-w-3xl mx-auto">
-          <Composer
-            ref={composerRef}
-            streaming={status === "streaming"}
-            activityVerb={activity?.verb}
-            hasCompletedTurn={hasCompletedTurn}
-            showExport={sessionId != null}
-            canExport={messages.length > 0}
-            goalComposerActive={goalComposerActive}
-            swarmPreset={swarmPreset}
-            blockedReason={newsScenarioMode && pipelineStale
-              ? "Restart the advisor session to use the refreshed Analysis snapshot."
-              : null}
-            panels={<>
-          {goalSnapshot && !goalComposerActive && (
-            <GoalPanel
-              key={goalSnapshot.goal.goal_id}
-              snapshot={goalSnapshot}
-              sessionId={sessionId}
+          <LiveRuntimePanel
+            ref={liveRuntimeRef}
+            sessionId={sessionId}
+            // Project lines are research context, not live-trading activity.
+            hasLiveItems={trade.items.length > 0 || liveItems.some((item) => item.kind !== "project_attached")}
+            connectors={trade.connectors}
+            connectorCheck={trade.connectorCheck}
+            alongside={trade.refreshConnectors}
+          >
+            {evidenceReturn && /^\/(?:projects|runs|run|portfolio)(?:[/?]|$)/.test(evidenceReturn) && <Link className="text-xs underline" to={evidenceReturn}>↩ {t("casebook.askSelection")}</Link>}
+            {projectDraft && !sessionId && <Link to={"/projects/" + encodeURIComponent(projectDraft.id)}
+              className="mb-2 inline-block text-sm text-primary underline underline-offset-2">
+              {t("projects.attach.label")} · {projectDraft.name}
+            </Link>}
+            <Composer
+              ref={composerRef}
+              sessionKey={sessionId ?? (initialDraft ? "draft:" + draftLocation.key : "")}
+              initialDraft={sessionId ? undefined : initialDraft}
+              paperLabel={paperDraft ? draftLocation.state?.paperLabel || t("paper.title") : undefined}
+              modelControl={showWelcome ? modelControl : undefined}
               streaming={status === "streaming"}
-              openRequest={goalOpenRequestRef.current}
-              onSnapshotChange={handleGoalSnapshotChange}
-              onContinue={handleContinueGoal}
+              canQueue={sessionId != null && !goalComposerActive}
+              activityLabel={activity ? t(`agent.activity.verbs.${activity.verb}` as never) : undefined}
+              hasCompletedTurn={hasCompletedTurn}
+              showExport={sessionId != null}
+              canExport={messages.length > 0}
+              goalComposerActive={goalComposerActive}
+              deskMode={deskMode}
+              blockedReason={trade.blockedReason}
+              panels={
+                goalSnapshot && !goalComposerActive ? (
+                  <GoalPanel
+                    key={goalSnapshot.goal.goal_id}
+                    snapshot={goalSnapshot}
+                    sessionId={sessionId}
+                    streaming={status === "streaming"}
+                    openRequest={goalOpenRequestRef.current}
+                    onSnapshotChange={handleGoalSnapshotChange}
+                    onContinue={handleContinueGoal}
+                  />
+                ) : undefined
+              }
+              onSubmit={runPrompt}
+              onCancel={handleCancel}
+              onExport={handleExport}
+              onStartGoal={handleStartGoal}
+              onCancelGoal={handleCancelGoalComposer}
+              onStartDesk={handleStartDesk}
+              onCancelDesk={handleCancelDesk}
             />
-          )}
-            </>}
-            onSubmit={runPrompt}
-            onCancel={handleCancel}
-            onExport={handleExport}
-            onStartGoal={handleStartGoal}
-            onCancelGoal={handleCancelGoalComposer}
-            onStartSwarm={handleStartSwarm}
-            onCancelSwarm={handleCancelSwarm}
-          />
+          </LiveRuntimePanel>
         </div>
       </div>
+      </WelcomeScreen>
+      </div>
     </div>
-    <ContextDrawer
-      sessionId={sessionId}
-      agentId={
-        isEmbeddedAutonomousView
-          ? (autonomousAgentId ?? urlAgentId ?? undefined)
-          : undefined
-      }
-      ticker={newsScenarioMode ? null : researchTicker}
-      assetType={researchAssetType}
-      planArtifact={newsScenarioMode ? null : planArtifact}
-      debateArtifact={newsScenarioMode ? null : debateArtifact}
-      debateRunning={newsScenarioMode ? false : debateRunning}
-      debateError={newsScenarioMode ? null : debateError}
-      onDebateUpdate={handleDebateUpdate}
-    />
+    {trade.drawer}
     </div>
-    </LiveRuntimePanel>
+    </ResearchWorkspace>
   );
 }

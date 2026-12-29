@@ -15,8 +15,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from src.agent.loop import AgentLoop
+from src.agent.runtime import AgentRuntime
 from src.agent.tools import BaseTool, ToolRegistry
+from tests.scripted_llm_helpers import make_registry
 
 
 class _EchoTool(BaseTool):
@@ -56,6 +57,7 @@ class _ScriptedLLM:
         timeout: int | None = None,
         idle_timeout_s: float | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_waiting_chunk: Callable[[], None] | None = None,
     ) -> _Response:
         self.messages_history.append(list(messages))
         return self.responses.pop(0)
@@ -64,10 +66,10 @@ class _ScriptedLLM:
         return _Response()
 
 
-def _agent(tmp_path: Path, llm: _ScriptedLLM, tool: _EchoTool) -> AgentLoop:
-    registry = ToolRegistry()
+def _agent(tmp_path: Path, llm: _ScriptedLLM, tool: _EchoTool) -> AgentRuntime:
+    registry = make_registry()
     registry.register(tool)
-    agent = AgentLoop(registry=registry, llm=llm, max_iterations=4)
+    agent = AgentRuntime(registry=registry, llm=llm, max_iterations=4)
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     agent.memory.run_dir = str(run_dir)
@@ -90,10 +92,9 @@ class TestForcedToolCallRetry:
         )
         agent = _agent(tmp_path, llm, tool)
 
-        result = agent.run(
-            "Please retry now and report what tools you called.",
-            session_config={"session_kind": "autonomous_agent"},
-        )
+        agent.session_config = {"session_kind": "autonomous_agent"}
+
+        result = agent.run("Please retry now and report what tools you called.")
 
         assert tool.calls == 1
         assert result["status"] == "success"
@@ -115,10 +116,9 @@ class TestForcedToolCallRetry:
         )
         agent = _agent(tmp_path, llm, tool)
 
-        result = agent.run(
-            "Please retry now.",
-            session_config={"session_kind": "autonomous_agent"},
-        )
+        agent.session_config = {"session_kind": "autonomous_agent"}
+
+        result = agent.run("Please retry now.")
 
         assert tool.calls == 0
         assert result["status"] == "success"
@@ -135,19 +135,12 @@ class TestForcedToolCallRetry:
         )
         agent = _agent(tmp_path, llm, tool)
 
-        agent.run(
-            "Please retry now.",
-            session_config={"session_kind": "autonomous_agent"},
-        )
+        agent.session_config = {"session_kind": "autonomous_agent"}
 
-        import json
+        agent.run("Please retry now.")
 
-        trace_path = Path(agent.memory.run_dir) / "trace.jsonl"
-        events = [
-            json.loads(line).get("type")
-            for line in trace_path.read_text().splitlines()
-            if line.strip()
-        ]
+        thread_path = next(Path(agent.memory.run_dir).rglob("thread.jsonl"))
+        events = thread_path.read_text()
         assert "forced_tool_call_retry" in events
         assert "forced_tool_call_retry_exhausted" in events
 
@@ -156,7 +149,7 @@ class TestForcedToolCallRetry:
         llm = _ScriptedLLM([_Response(content="Here is my answer with no tool call.")])
         agent = _agent(tmp_path, llm, tool)
 
-        result = agent.run("Please retry now.", session_config={})
+        result = agent.run("Please retry now.")
 
         assert tool.calls == 0
         assert result["status"] == "success"
@@ -167,10 +160,9 @@ class TestForcedToolCallRetry:
         llm = _ScriptedLLM([_Response(content="A normal answer, not a retry.")])
         agent = _agent(tmp_path, llm, tool)
 
-        result = agent.run(
-            "What is my current mandate?",
-            session_config={"session_kind": "autonomous_agent"},
-        )
+        agent.session_config = {"session_kind": "autonomous_agent"}
+
+        result = agent.run("What is my current mandate?")
 
         assert tool.calls == 0
         assert result["status"] == "success"

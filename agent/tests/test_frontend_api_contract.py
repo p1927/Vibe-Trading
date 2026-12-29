@@ -48,7 +48,9 @@ def _literal_end(text: str, i: int) -> int:
             depth += 1
             j += 2
             continue
-        if depth and c == "}":
+        if depth and c == "{":  # object literal inside an interpolation
+            depth += 1
+        elif depth and c == "}":
             depth -= 1
         elif not depth and c == q:
             return j
@@ -137,6 +139,9 @@ def test_every_frontend_call_has_a_backend_route() -> None:
     missing, wrong_method = [], []
     for (method, path), src in sorted(extract_calls().items()):
         matches = [m for m, _p, pat in table if pat.match(path)]
+        if not matches and "{x}" in path:  # a union-typed segment (`/{id}/${action}`) fills a literal route segment
+            call = re.compile("^" + re.escape(path).replace(re.escape("{x}"), "[^/]+") + "$")
+            matches = [m for m, route_path, _ in table if call.match(route_path)]
         if not matches:
             missing.append(f"{method} {path}  ({src})")
         elif method not in matches:

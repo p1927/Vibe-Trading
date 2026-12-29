@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api_server
+from src import ui_services
 from src.api import helpers, live_routes, runs_routes, scheduled_routes
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.store import ScheduledResearchJobStore
@@ -25,7 +26,7 @@ from src.scheduled_research.store import ScheduledResearchJobStore
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 
@@ -180,17 +181,17 @@ def test_corrupt_run_artifact_is_logged_not_silently_absent(tmp_path: Path, capl
     listy.write_text("[1, 2]", encoding="utf-8")
     csv_bad = tmp_path / "bad.csv"
     csv_bad.write_bytes(b"\xff\xfe\x00bad")
-    with caplog.at_level(logging.WARNING, logger=runs_routes.logger.name):
-        assert runs_routes._load_json_file(bad) is None
-        assert runs_routes._load_json_file(listy) is None
-        assert runs_routes._load_csv_to_dict(csv_bad) == []
+    with caplog.at_level(logging.WARNING, logger=ui_services.logger.name):
+        assert ui_services.load_json_file(bad) is None
+        assert ui_services.load_json_file(listy) is None
+        assert ui_services.load_csv_records(csv_bad) == []
     assert [r.levelno for r in caplog.records].count(logging.WARNING) == 3
 
 
 def test_absent_run_artifact_is_quiet(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.WARNING, logger=runs_routes.logger.name):
-        assert runs_routes._load_json_file(tmp_path / "nope.json") is None
-        assert runs_routes._load_csv_to_dict(tmp_path / "nope.csv") == []
+    with caplog.at_level(logging.WARNING, logger=ui_services.logger.name):
+        assert ui_services.load_json_file(tmp_path / "nope.json") is None
+        assert ui_services.load_csv_records(tmp_path / "nope.csv") == []
     assert caplog.records == []
 
 
@@ -202,7 +203,7 @@ def test_run_code_refuses_a_symlinked_source(tmp_path: Path, client: TestClient,
     outside.write_text("SECRET = 1", encoding="utf-8")
     (code / "signal_engine.py").symlink_to(outside)
     response = client.get("/runs/r1/code")
-    assert response.status_code == 200 and response.json() == {}
+    assert response.status_code == 404 and "SECRET" not in response.text
 
 
 # ---- scheduled routes: one id rule for every {job_id} route ------------------------------------
@@ -212,7 +213,7 @@ def test_colon_job_id_is_readable_like_every_other_job_route(
     tmp_path: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
-    monkeypatch.setattr(scheduled_routes, "_scheduled_research_store", store)
+    monkeypatch.setattr("src.scheduled_research.store._default_store_path", lambda: store.path)
     store.upsert(
         ScheduledResearchJob(
             id="recording_wake:abc123", prompt="p", schedule="60000", next_run_at=1_700_000_000_000,

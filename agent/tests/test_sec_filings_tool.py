@@ -85,6 +85,29 @@ def test_success_lists_filings_with_document_urls():
     assert "metric" not in payload["data"]
 
 
+def test_filing_limit_pages_through_all_accessions_in_order():
+    expected = _SUBMISSIONS["filings"]["recent"]["accessionNumber"]
+    tool = SecFilingsTool()
+    offset = 0
+    with (
+        patch.object(sft, "cik_for", return_value="0000320193"),
+        patch.object(sft, "get_submissions", return_value=_SUBMISSIONS),
+    ):
+        for index, accession in enumerate(expected):
+            page = json.loads(tool.execute(ticker="AAPL", limit=1, offset=offset))
+            last = index == len(expected) - 1
+            filings = page["data"]["filings"]
+            assert [row["accession_number"] for row in filings] == [accession]
+            assert page["paging"] == {
+                "total": len(expected),
+                "offset": index,
+                "returned": 1,
+                "next_offset": None if last else index + 1,
+                "complete": last,
+            }
+            offset = page["paging"]["next_offset"]
+
+
 def test_form_filter_keeps_only_matching_forms():
     with patch.object(sft, "cik_for", return_value="0000320193"), patch.object(
         sft, "get_submissions", return_value=_SUBMISSIONS
@@ -148,3 +171,22 @@ def test_submissions_failure_is_caught_as_error_envelope():
     payload = json.loads(out)
     assert payload["ok"] is False
     assert "429" in payload["error"]
+
+
+def test_ownership_document_exposes_saved_record_and_event_reaction_paths():
+    """Form4's XML early return must retain the concrete project entry hints."""
+    from copy import deepcopy
+    document = deepcopy(_SUBMISSIONS)
+    recent = document['filings']['recent']
+    recent['form'][0] = '4'
+    recent['primaryDocument'][0] = 'xslF345X06/form4.xml'
+    recent['acceptanceDateTime'] = ['2023-11-03T21:06:00Z', '', '']
+    with patch.object(sft, 'cik_for', return_value='320193'), \
+         patch.object(sft, 'get_submissions', return_value=document), \
+         patch('src.projects.updates.indexed_ownership', return_value=(None, {'rows':[{'code':'S'}]}, 'https://www.sec.gov/form4.xml')):
+        output = json.loads(SecFilingsTool().execute(ticker='AAPL', accession_number='0000320193-23-000106'))
+    assert output['ok'] and output['data']['ownership']['rows'] == [{'code':'S'}]
+    assert 'schema:ownership/v1' in output['project_hint']
+    assert 'instrument:AAPL.US' in output['project_hint']
+    assert 'event-reaction/v1' in output['reaction_hint']
+    assert 'market_result' in output['reaction_hint']

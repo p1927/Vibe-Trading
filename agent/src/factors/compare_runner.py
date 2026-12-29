@@ -19,8 +19,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Iterable
 
-from src.factors import bench_runner
 from src.factors.registry import Registry
+from src.factors.universes.registry import fundamental_source_note
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def _zoo_of(reg: Registry, alpha_id: str) -> str:
         return ""
 
 
-def _zoo_progress_cb(on_progress: ProgressCb | None, base: int, total: int) -> bench_runner.ProgressCb | None:
+def _zoo_progress_cb(on_progress: ProgressCb | None, base: int, total: int) -> ProgressCb | None:
     """Wrap a global progress callback so a per-zoo bench reports global counts."""
     if on_progress is None:
         return None
@@ -93,13 +93,14 @@ def compare_alphas(
     sort: str = "ir",
     registry: Registry | None = None,
     on_progress: ProgressCb | None = None,
+    on_stage: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Bench a hand-picked set of alphas head-to-head and rank them.
 
     Args:
         alpha_ids: The alpha ids to compare (>= 2 after de-duplication). Ids not
             found in the registry are reported under ``skipped``, not raised.
-        universe: Universe key (``csi300`` / ``sp500`` / ``btc-usdt``).
+        universe: Panel universe key from ``src.factors.universes.registry.BENCH_UNIVERSES``.
         period: ``YYYY-YYYY`` or ``YYYY-MM-DD/YYYY-MM-DD`` window.
         sort: Ranking metric — one of :data:`SORT_KEYS` (default ``"ir"``).
             An unrecognised value falls back to ``"ir"``.
@@ -116,6 +117,10 @@ def compare_alphas(
         (fewer than two resolvable ids, or no alpha could be evaluated),
         ``status="error"`` with an ``error`` message and the same key set.
     """
+    # Building the chat tool schema only needs SORT_KEYS. Load the
+    # statistical stack when an actual comparison is requested.
+    from src.factors import bench_runner
+
     reg = registry if registry is not None else Registry()
     if sort not in SORT_KEYS:
         sort = "ir"
@@ -145,6 +150,7 @@ def compare_alphas(
 
     total = sum(len(v) for v in by_zoo.values())
     rows: list[dict[str, Any]] = []
+    universe_meta: dict[str, Any] = {}
     base = 0
     for zoo, zids in sorted(by_zoo.items()):
         sub = bench_runner.run_bench(
@@ -155,13 +161,22 @@ def compare_alphas(
             only=zids,
             registry=reg,
             on_progress=_zoo_progress_cb(on_progress, base, total),
+            on_stage=on_stage,
         )
         if sub.get("status") == "ok":
+            universe_meta = sub.get("meta") or universe_meta
             for raw in sub.get("rows", []) or []:
                 row = dict(raw)
                 row.setdefault("zoo", zoo)
                 rows.append(row)
             skipped.extend(sub.get("skipped", []) or [])
+            skipped.extend(
+                {
+                    "id": aid,
+                    "reason": f"excluded on {universe}: fund:* inputs need {fundamental_source_note()}",
+                }
+                for aid in sub.get("universe_excluded", []) or []
+            )
         else:
             reason = sub.get("error", "bench failed")
             skipped.extend({"id": aid, "reason": reason} for aid in zids)
@@ -204,6 +219,7 @@ def compare_alphas(
         "n_compared": len(ranking),
         "n_skipped": len(skipped),
         "winner": ranking[0]["id"],
+        "meta": universe_meta,
         "ranking": ranking,
         "skipped": skipped,
     }

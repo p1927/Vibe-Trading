@@ -28,7 +28,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # hub_context`, matching `autonomous_agents/store.py`'s pattern), so one patch is enough.
     # See .claude/backlog item 2026-08-25-prediction-ledger-get-hub-dir-not-monkeypatch-isolated.
     monkeypatch.setattr(hub_context, "get_hub_dir", lambda: tmp)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 

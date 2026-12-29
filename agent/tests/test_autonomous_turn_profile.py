@@ -8,11 +8,12 @@ from typing import Any
 
 import pytest
 
-from src.agent.context import ContextBuilder
-from src.agent.memory import WorkspaceMemory
-from src.agent.skills import SkillsLoader
+from src.product.context import ContextBuilder
+from src.product.resources.memory import WorkspaceMemory
+from src.product.resources.skills import SkillsLoader
 from src.agent.tools import ToolRegistry
 from src.session import autonomous_agent_profile as profile
+from tests.scripted_llm_helpers import make_registry
 
 _AGENT = {"session_kind": "autonomous_agent", "autonomous_agent_id": "aa_t", "agent_mode": "trade"}
 
@@ -30,7 +31,7 @@ class _Tool:
 
 
 def _registry(*names: str) -> ToolRegistry:
-    reg = ToolRegistry()
+    reg = make_registry()
     for n in names:
         reg.register(_Tool(n))
     return reg
@@ -99,7 +100,7 @@ def test_scheduler_turn_system_prompt_is_the_agent_prompt(monkeypatch) -> None:
     prompt = ContextBuilder(reg, WorkspaceMemory(), SkillsLoader(), session_config=cfg).build_system_prompt()
     assert "autonomous trading agent" in prompt and "`strategy_revision` turn" in prompt
     assert "mcp_openalgo_get_quote" not in prompt  # no prose tool list; the schemas carry it
-    assert "Backtest" not in prompt and "Shadow Account" not in prompt  # no research-agent routing
+    assert "Request Triage" not in prompt and "Shadow Account" not in prompt  # no research-agent routing
     assert "- options-strategy:" in prompt and "- trade-journal:" not in prompt  # turn-kind skills only
     chat = ContextBuilder(reg, WorkspaceMemory(), SkillsLoader(), session_config=_AGENT).build_system_prompt()
     assert "mcp_openalgo_get_quote" not in chat  # agent chat turns drop the duplicate prose list too

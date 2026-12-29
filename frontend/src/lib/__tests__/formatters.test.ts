@@ -1,13 +1,23 @@
+import i18n from "@/i18n";
 import {
   getMetricLabel,
   formatMetricVal,
   metricSentiment,
   abbreviateNum,
   DISPLAY_ORDER,
-  METRIC_LABELS,
 } from "../formatters";
 
 describe("getMetricLabel", () => {
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  it.each(["en", "zh-CN"])("only uses own labels in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    for (const key of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+      expect(getMetricLabel(key)).toBe(key);
+    }
+    expect(getMetricLabel("sharpe")).toBe(language === "en" ? "Sharpe" : "夏普比率");
+  });
+
   it("returns human label for known keys", () => {
     expect(getMetricLabel("sharpe")).toBe("Sharpe");
     expect(getMetricLabel("max_drawdown")).toBe("Max DD");
@@ -137,10 +147,9 @@ describe("abbreviateNum", () => {
 });
 
 describe("DISPLAY_ORDER", () => {
-  it("contains all keys from METRIC_LABELS", () => {
-    const labelKeys = Object.keys(METRIC_LABELS);
-    for (const key of labelKeys) {
-      expect(DISPLAY_ORDER).toContain(key);
+  it("has a localized label for every display key", () => {
+    for (const key of DISPLAY_ORDER) {
+      expect(getMetricLabel(key)).not.toBe(key);
     }
   });
 });

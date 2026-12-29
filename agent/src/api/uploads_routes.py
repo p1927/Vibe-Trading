@@ -14,7 +14,8 @@ from typing import Any, Awaitable, Callable
 from fastapi import Depends, FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from src.config.paths import get_uploads_dir
+from src.api._compat import _api_host, host_attr
+from src.config.paths import get_runtime_root, get_uploads_dir
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -26,13 +27,40 @@ _UPLOAD_CHUNK_SIZE = 1024 * 1024  # 1 MB
 
 _BLOCKED_UPLOAD_EXT = {
     # binaries / executables we should never accept
-    ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".app", ".dmg",
-    ".so", ".dll", ".dylib",
+    ".exe",
+    ".msi",
+    ".bat",
+    ".cmd",
+    ".com",
+    ".scr",
+    ".app",
+    ".dmg",
+    ".so",
+    ".dll",
+    ".dylib",
     # executable-adjacent source, shell, config, and template files
-    ".py", ".pyw", ".sh", ".bash", ".zsh", ".fish", ".ps1",
-    ".yaml", ".yml", ".j2", ".jinja", ".jinja2", ".template",
+    ".py",
+    ".pyw",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".fish",
+    ".ps1",
+    ".yaml",
+    ".yml",
+    ".j2",
+    ".jinja",
+    ".jinja2",
+    ".template",
     # archives — don't auto-extract; user can unpack locally
-    ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz",
+    ".zip",
+    ".rar",
+    ".7z",
+    ".tar",
+    ".gz",
+    ".tgz",
+    ".bz2",
+    ".xz",
 }
 
 _BLOCKED_UPLOAD_NAMES = {
@@ -64,9 +92,7 @@ def register_uploads_routes(
     ``sys.modules``. Prefer the explicit form in new call sites.
     """
     if require_auth is None:
-        import sys as _sys
-
-        host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
+        host = _api_host()
         if host is None:  # pragma: no cover - only triggers on unusual import setups
             raise RuntimeError(
                 "register_uploads_routes: api_server module not in sys.modules; "
@@ -74,45 +100,38 @@ def register_uploads_routes(
             )
         require_auth = host.require_auth
 
-    # Resolve host attributes at call time so existing tests and operator
-    # overrides like ``monkeypatch.setattr(api_server, "UPLOADS_DIR", ...)`` work.
-    def _host_uploads_dir() -> Path:
-        import sys as _sys
+    @app.get("/api/reports/{report_id}", dependencies=[Depends(require_auth)])
+    async def get_generated_report(report_id: str):
+        """Download only a staged generated PDF via an opaque ID."""
+        from src.tools.report_artifacts import report_path
 
-        host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-        return host.UPLOADS_DIR if host else UPLOADS_DIR
-
-    def _host_max_upload_size() -> int:
-        import sys as _sys
-
-        host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-        return host.MAX_UPLOAD_SIZE if host else MAX_UPLOAD_SIZE
-
-    def _host_chunk_size() -> int:
-        import sys as _sys
-
-        host = _sys.modules.get("api_server") or _sys.modules.get("agent.api_server")
-        return host._UPLOAD_CHUNK_SIZE if host else _UPLOAD_CHUNK_SIZE
+        path = report_path(report_id)
+        if path is None:
+            raise HTTPException(status_code=404, detail="Report not found")
+        return FileResponse(path, media_type="application/pdf", filename=path.name)
 
     @app.get("/shadow-reports/{shadow_id}", dependencies=[Depends(require_auth)])
     async def get_shadow_report(shadow_id: str, format: str = "html"):
         """Serve a rendered Shadow Account report.
 
-        Reports live under ``~/.vibe-trading/shadow_reports/<shadow_id>.{html,pdf}``.
+        Reports live under ``<runtime-root>/shadow_reports/<shadow_id>.{html,pdf}``
+        (``~/.vibe-trading`` unless ``VIBE_TRADING_HOME`` overrides it).
         """
         if not _SHADOW_ID_RE.match(shadow_id):
             raise HTTPException(status_code=400, detail="invalid shadow_id")
         if format not in ("html", "pdf"):
             raise HTTPException(status_code=400, detail="format must be html or pdf")
 
-        from src.config.paths import get_runtime_root
-
         reports_dir = get_runtime_root() / "shadow_reports"
         path = reports_dir / f"{shadow_id}.{format}"
         if not path.exists():
-            raise HTTPException(status_code=404, detail=f"Shadow report not found: {shadow_id}.{format}")
+            raise HTTPException(
+                status_code=404, detail=f"Shadow report not found: {shadow_id}.{format}"
+            )
 
-        media_type = "text/html; charset=utf-8" if format == "html" else "application/pdf"
+        media_type = (
+            "text/html; charset=utf-8" if format == "html" else "application/pdf"
+        )
         return FileResponse(
             path,
             media_type=media_type,
@@ -137,36 +156,36 @@ def register_uploads_routes(
                 detail="This file type is not allowed for upload.",
             )
 
-        uploads_dir = _host_uploads_dir()
-        max_size = _host_max_upload_size()
-        chunk_size = _host_chunk_size()
+        uploads_dir = host_attr("UPLOADS_DIR", UPLOADS_DIR)
+        max_size = host_attr("MAX_UPLOAD_SIZE", MAX_UPLOAD_SIZE)
+        chunk_size = host_attr("_UPLOAD_CHUNK_SIZE", _UPLOAD_CHUNK_SIZE)
 
         safe_name = f"{uuid.uuid4().hex}{ext}"
         dest = uploads_dir / safe_name
         total_size = 0
-        buffer = bytearray()
-
-        def _write_upload() -> None:
-            # Runs off the event loop via asyncio.to_thread below — the disk write is the
-            # blocking part of this handler, the chunked read above is a network read from the
-            # client and stays on the loop. See
-            # .claude/backlog/items/2026-08-25-uploads-route-blocking-file-write.md.
-            uploads_dir.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(bytes(buffer))
 
         try:
-            while True:
-                chunk = await file.read(chunk_size)
-                if not chunk:
-                    break
-                total_size += len(chunk)
-                if total_size > max_size:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=f"File too large (limit {max_size // (1024 * 1024)} MB)",
-                    )
-                buffer.extend(chunk)
-            await asyncio.to_thread(_write_upload)
+            # Disk calls run off the event loop (a slow disk must not stall /health) and
+            # chunks are streamed, so memory never holds the whole upload.
+            await asyncio.to_thread(uploads_dir.mkdir, parents=True, exist_ok=True)
+            with await asyncio.to_thread(dest.open, "wb") as handle:
+                while True:
+                    chunk = await file.read(chunk_size)
+                    if not chunk:
+                        break
+                    total_size += len(chunk)
+                    if total_size > max_size:
+                        handle.close()
+                        dest.unlink(missing_ok=True)
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"File too large (limit {max_size // (1024 * 1024)} MB)",
+                        )
+                    await asyncio.to_thread(handle.write, chunk)
+        except asyncio.CancelledError:
+            # The destination is not published until the route returns; never orphan a partial one.
+            dest.unlink(missing_ok=True)
+            raise
         except HTTPException:
             raise
         except OSError as exc:

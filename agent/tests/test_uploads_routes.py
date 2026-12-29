@@ -26,7 +26,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # host-module attribute); conftest removes VIBE_TRADING_HOME, so patching Path.home
     # isolates it.
     monkeypatch.setattr(Path, "home", staticmethod(lambda: home_dir))
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
     return TestClient(api_server.app, client=("127.0.0.1", 50000))
 
 
@@ -129,7 +129,7 @@ def test_upload_does_not_block_health_while_disk_write_is_slow(monkeypatch: pyte
 
     uploads_dir = Path(tempfile.mkdtemp(prefix="uploads_routes_test_"))
     monkeypatch.setattr(api_server, "UPLOADS_DIR", uploads_dir)
-    monkeypatch.setattr(api_server, "_API_KEY", "")
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
 
     # Mocks `Path.mkdir`, not `Path.write_bytes` — both the fixed and pre-fix `upload_file`
     # call `uploads_dir.mkdir(...)` with the same signature, so this mock exercises the same
@@ -141,7 +141,8 @@ def test_upload_does_not_block_health_while_disk_write_is_slow(monkeypatch: pyte
     real_mkdir = Path.mkdir
 
     def _slow_mkdir(self: Path, *a, **kw) -> None:
-        time.sleep(1.5)
+        if self == uploads_dir:  # only the upload's own disk call; app startup mkdirs plenty
+            time.sleep(1.5)
         return real_mkdir(self, *a, **kw)
 
     with TestClient(api_server.app, client=("127.0.0.1", 50000)) as client:

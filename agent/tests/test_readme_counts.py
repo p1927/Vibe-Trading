@@ -31,6 +31,7 @@ code count moves, which is what this file is for.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import functools
 import importlib
@@ -52,6 +53,7 @@ READMES = (
     "README_ko.md",
     "README_ar.md",
     "README_es.md",
+    "README_id.md",
 )
 
 # Feature badges in the order they appear in every README. Each entry is the
@@ -69,8 +71,9 @@ BADGE_ORDER = ("skills", "brokers", "presets", "alphas", "engines", "quantlib")
 # must equal the number of distinct connectors the profile registry exposes.
 # Without that guard the count tests only prove the five READMEs agree with
 # each other, which they did while all five were uniformly wrong — eToro
-# shipped as the 13th connector and the pin stayed at 12.
-EXPECTED_BROKERS = 14
+# shipped as the 13th connector and the pin stayed at 12. Same again for
+# KIS, Upbit, Toss and Scalable Capital, which landed together as 15-18.
+EXPECTED_BROKERS = 20
 
 
 def _read(name: str) -> str:
@@ -82,7 +85,13 @@ def _read(name: str) -> str:
     Returns:
         The file contents.
     """
-    return (REPO_ROOT / name).read_text(encoding="utf-8")
+    text = (REPO_ROOT / name).read_text(encoding="utf-8")
+    # The language editions link to the same authoritative inventories.
+    for guide in ("capabilities", "cli-and-api", "mcp"):
+        path = f"guides/{guide}.md"
+        assert path in text, f"{name}: missing link to {path}"
+        text += "\n" + (REPO_ROOT / path).read_text(encoding="utf-8")
+    return text
 
 
 def _mcp_tool_names() -> list[str]:
@@ -108,25 +117,32 @@ def _bundled_skill_count() -> int:
     """
     if str(AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(AGENT_DIR))
-    from src.agent.skills import SkillsLoader
+    from src.product.resources.skills import SkillsLoader
 
     loader = SkillsLoader(user_skills_dir=AGENT_DIR / "__no_user_skills__")
     return len(loader.skills)
 
 
+@functools.lru_cache(maxsize=1)
 def _engine_count() -> int:
-    """Count market backtest engines.
+    """Count distinct engines constructed by the market router.
 
-    ``options_portfolio`` is counted separately by the README ("9 engines +
-    options portfolio"), and the shared bases are not engines.
+    Strategy recipes can share the engines directory. Only the market
+    factory selects execution engines, including the composite.
 
     Returns:
         Number of market engines.
     """
-    excluded = {"__init__", "base", "futures_base", "_market_hooks", "options_portfolio"}
-    return len(
-        [p for p in (AGENT_DIR / "backtest" / "engines").glob("*.py") if p.stem not in excluded]
-    )
+    engines = set()
+    for file, factory in (("runner.py", "_select_market_engine"), ("engines/composite.py", "_build_rule_engines")):
+        tree = ast.parse((AGENT_DIR / "backtest" / file).read_text(encoding="utf-8"))
+        router = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == factory)
+        engines.update(
+            n.func.id for n in ast.walk(router)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id.endswith("Engine")
+        )
+    assert "CompositeEngine" in engines
+    return len(engines)
 
 
 def _quantlib_export_count() -> int:
@@ -192,7 +208,7 @@ def _counts() -> dict[str, int]:
     return {
         "skills": _bundled_skill_count(),
         "brokers": EXPECTED_BROKERS,
-        "presets": len(list((AGENT_DIR / "src" / "swarm" / "presets").glob("*.yaml"))),
+        "presets": len(list((AGENT_DIR / "src" / "desk" / "templates").glob("*.yaml"))),
         "alphas": len([p for p in (AGENT_DIR / "src" / "factors" / "zoo").rglob("*.py")
                        if p.stem != "__init__"]),
         "engines": _engine_count(),
@@ -289,7 +305,7 @@ def test_repo_tree_states_the_real_mcp_count(name: str) -> None:
 # Environment variables that make a credential-gated tool register. The
 # repository-tree line has always carried the keyless registry size (the count a
 # fresh install sees), so those gates are closed while measuring it.
-_CREDENTIAL_GATES = ("FRED_API_KEY", "VIBE_TRADING_IWENCAI_KEY", "QVERIS_API_KEY", "VIBE_TW_STOCK_DB")
+_CREDENTIAL_GATES = ("GILDATA_TOKEN", "FRED_API_KEY", "VIBE_TRADING_IWENCAI_KEY", "VIBE_TW_STOCK_DB")
 
 
 @functools.lru_cache(maxsize=1)
@@ -299,7 +315,9 @@ def _keyless_agent_tool_count() -> int:
     Measured in a child interpreter, not in-process: ``_discover_subclasses``
     walks ``BaseTool.__subclasses__()`` and caches the result, so a stub tool
     class defined by any earlier test in the session would be counted too
-    (the full suite measured 107 where a clean process measures 106). Shell
+    (when this was written the full suite measured 107 against a clean
+    process's 106 — do not read those as the current count, only as the size
+    of the contamination). Shell
     tools stay off (as they are for ``serve``), and every credential-gated
     tool is hidden by clearing its gate, so the number does not depend on
     which API keys happen to be configured on the machine running the suite.
@@ -314,7 +332,10 @@ def _keyless_agent_tool_count() -> int:
         [
             sys.executable,
             "-c",
-            "from src.tools import build_registry; print(len(build_registry().tool_names))",
+            "from src.config.accessor import get_env_config; "
+            "from src.product.tool_policy import ToolPolicy; "
+            "from src.tools import build_registry; "
+            "print(len(build_registry(policy=ToolPolicy.from_config(get_env_config())).tool_names))",
         ],
         cwd=AGENT_DIR,
         env=env,
@@ -384,8 +405,8 @@ def test_the_slash_table_is_the_router(name: str) -> None:
     # Scoped to the TUI table: the IM-channels section further down has its own
     # slash table (``/new``, ``/pairing list``) for a different command set.
     lines = _read(name).splitlines()
-    first = next(i for i, l in enumerate(lines) if l.startswith("| `/help`"))
-    last = next(i for i, l in enumerate(lines) if l.startswith("| `/quit`"))
+    first = next(i for i, line in enumerate(lines) if line.startswith("| `/help`"))
+    last = next(i for i, line in enumerate(lines) if line.startswith("| `/quit`"))
     rows = [line.split("`")[1].lstrip("/") for line in lines[first:last + 1]]
     expected = [command.name for command in SLASH_COMMANDS]
 
@@ -546,3 +567,172 @@ def test_all_readmes_agree_with_each_other() -> None:
     for index, key in enumerate(BADGE_ORDER):
         stale = [name for name, badges in per_file.items() if str(counts[key]) not in badges[index]]
         assert not stale, f"{key}: {stale} disagree with the other locales"
+
+
+# ── loader tree line ──────────────────────────────────────────────────────
+
+_LOADER_TREE_RE = re.compile(
+    r"├── loaders/\s*#\s*(?P<count>\d+)\s*\S*[:：]\s*(?P<names>.+)"
+)
+# The six READMEs each carry a repo-tree line that both COUNTS and NAMES the
+# loaders. Nothing pinned it, so it drifted: it read "24 sources" and omitted
+# several loaders while the registry held 27. The count tests
+# only proved the READMEs agreed with each other, and they agreed while all six
+# were wrong — the same failure mode the broker pin above was added for.
+#
+# This asserts against the live registry rather than a constant, so the tree
+# line cannot drift from the code without a test naming the missing source.
+
+
+def _readme_loader_names(text: str) -> list[str]:
+    """Return the loader names a README's tree line lists, in order."""
+    match = _LOADER_TREE_RE.search(text)
+    assert match, "no loaders tree line found"
+    raw = match.group("names")
+    # zh/ja use the ideographic comma; the rest use ASCII.
+    names = [part.strip() for part in re.split(r"[,、]", raw)]
+    return [n for n in names if n]
+
+
+@pytest.mark.parametrize("readme", READMES)
+def test_readme_loader_tree_line_matches_the_registry(readme: str) -> None:
+    """Every README's loaders line must name exactly the registered sources."""
+    from backtest.loaders.registry import LOADER_REGISTRY, _ensure_registered
+
+    _ensure_registered()
+    registered = set(LOADER_REGISTRY)
+
+    text = _read(readme)
+    match = _LOADER_TREE_RE.search(text)
+    assert match, f"{readme}: no loaders tree line"
+    listed = _readme_loader_names(text)
+
+    assert set(listed) == registered, (
+        f"{readme}: tree line names {sorted(set(listed) ^ registered)} "
+        "differently from the loader registry"
+    )
+    assert len(listed) == len(registered), f"{readme}: duplicate name in the tree line"
+    assert int(match.group("count")) == len(registered), (
+        f"{readme}: tree line says {match.group('count')} sources, "
+        f"the registry has {len(registered)}"
+    )
+
+# ---------------------------------------------------------------------------
+# The Data Sources section and the engines tree line
+#
+# `test_readme_loader_tree_line_matches_the_registry` guarded the loaders line
+# of the repo tree, and only that line. The prose two hundred lines above it
+# and the table directly beneath were left unguarded, so they drifted exactly
+# as far as nothing was checking: the intro claimed "23 free market-data
+# sources" against a registry of 27, contradicting the tree line in the same
+# file, and `nobitex` / `wallex` never reached the table at all. The engines
+# tree line said 8 where the code shipped 9 plus the composite, while the
+# feature badge — which is checked — said 10.
+#
+# Anchors are code literals (`source: "auto"`, `engines/`, a backticked
+# source name) so they survive translation, per this file's founding
+# constraint.
+# ---------------------------------------------------------------------------
+
+_SOURCE_INTRO_ANCHOR = 'source: "auto"'
+_ENGINE_TREE_RE = re.compile(r"^│\s+├── engines/\s+#\s+(?P<count>\d+)\s", re.M)
+
+
+def _source_intro_line(text: str) -> str:
+    """Return the Data Sources intro paragraph.
+
+    ``source: "auto"`` appears twice — the intro and a later usage example —
+    and the intro is the first. Anchoring on the literal rather than the
+    heading keeps this locale-independent.
+    """
+    hits = [line for line in text.splitlines() if _SOURCE_INTRO_ANCHOR in line]
+    assert hits, "no Data Sources intro line"
+    return hits[0]
+
+
+@pytest.mark.parametrize("readme", READMES)
+def test_data_sources_prose_states_the_real_source_count(readme: str) -> None:
+    """The headline source count must be the registry's, in every language."""
+    from backtest.loaders.registry import LOADER_REGISTRY, _ensure_registered
+
+    _ensure_registered()
+    line = _source_intro_line(_read(readme))
+    bold = " ".join(re.findall(r"\*\*(.+?)\*\*", line))
+    assert str(len(LOADER_REGISTRY)) in _numbers(bold), (
+        f"{readme}: the Data Sources intro states "
+        f"{sorted(_numbers(bold))} where the registry has {len(LOADER_REGISTRY)}"
+    )
+
+
+@pytest.mark.parametrize("readme", READMES)
+def test_every_registered_source_appears_in_the_data_sources_table(readme: str) -> None:
+    """A source the loader can serve but the table never names is invisible.
+
+    The reader picks a source from this table; one that ships without a row
+    is shipped to nobody. Checked against the registry rather than against
+    the other READMEs, so all six being uniformly wrong still fails.
+    """
+    from backtest.loaders.registry import LOADER_REGISTRY, _ensure_registered
+
+    _ensure_registered()
+    rows = [line for line in _read(readme).splitlines() if line.startswith("| `")]
+    table = " ".join(rows)
+    missing = sorted(n for n in LOADER_REGISTRY if f"`{n}`" not in table)
+    assert not missing, f"{readme}: sources missing from the Data Sources table: {missing}"
+
+
+@pytest.mark.parametrize("readme", READMES)
+def test_repo_tree_states_the_real_engine_count(readme: str) -> None:
+    """The engines tree line names the composite engine separately.
+
+    `_engine_count()` counts every market engine including `composite`, and
+    the tree line reads "N engines + composite ... + options_portfolio", so
+    the number it carries is one less than that count.
+    """
+    match = _ENGINE_TREE_RE.search(_read(readme))
+    assert match, f"{readme}: no engines tree line"
+    assert int(match.group("count")) == _engine_count() - 1, (
+        f"{readme}: engines tree line says {match.group('count')}, "
+        f"the code ships {_engine_count() - 1} plus the composite engine"
+    )
+
+
+# A fallback-chain bullet: "- **<label>** → `a` · `b` · …". The label is
+# translated, so the chains are matched as sequences, not by market name.
+_CHAIN_LINE_RE = re.compile(r"^- \*\*[^*\n]+\*\* → `")
+_CHAIN_RUN_RE = re.compile(r"→ ((?:`[a-z0-9_]+`(?: · )?)+)")
+
+
+def _readme_chains(name: str) -> set[tuple[str, ...]]:
+    """Return every fallback chain a README's bullet list writes out.
+
+    Args:
+        name: README file name relative to the repository root.
+
+    Returns:
+        Each chain as a tuple of source names, in the order written.
+    """
+    chains = set()
+    for line in _read(name).splitlines():
+        if _CHAIN_LINE_RE.match(line):
+            for run in _CHAIN_RUN_RE.findall(line):
+                chains.add(tuple(re.findall(r"`([a-z0-9_]+)`", run)))
+    return chains
+
+
+@pytest.mark.parametrize("readme", READMES)
+def test_fallback_chains_are_written_in_the_order_the_loader_walks(readme: str) -> None:
+    """The bullet list is the order ``source: "auto"`` tries sources in.
+
+    Crypto read okx · ccxt · binance and forex mt5 · yfinance · akshare for
+    months while the loader walked binance before ccxt and akshare before
+    yfinance. Checked both ways against the default chains: a written chain the
+    loader never walks is wrong, and a chain the loader walks that no bullet
+    shows is missing.
+    """
+    from backtest.loaders.registry import _DEFAULT_CHAINS
+
+    code = {tuple(chain) for chain in _DEFAULT_CHAINS.values()}
+    written = _readme_chains(readme)
+    assert not written - code, f"{readme}: chains the loader does not walk: {sorted(written - code)}"
+    assert not code - written, f"{readme}: chains the loader walks but the README omits: {sorted(code - written)}"

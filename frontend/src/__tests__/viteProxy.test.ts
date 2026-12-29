@@ -118,6 +118,10 @@ describe("Vite API proxy config", () => {
     ).toEqual([]);
   });
 
+  it("proxies the portfolio and connections API namespace", () => {
+    expect(keys).toContain("/api");
+  });
+
   it("matcher reports an uncovered path as unproxied and a covered one as proxied", () => {
     // Sanity check on the matcher itself, so the coverage assertion above cannot pass vacuously.
     expect(isProxied("/definitely-not-an-api-prefix/x", keys)).toBe(false);

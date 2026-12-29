@@ -41,7 +41,7 @@ describe("AutonomousAgentHub delete", () => {
   it("a 409 open-positions delete asks twice (delete, then flatten) and flattens only after both yes", async () => {
     const del = vi
       .spyOn(api, "deleteAutonomousAgent")
-      .mockRejectedValueOnce(new ApiError("open positions", 409, { error: "open_positions" }))
+      .mockRejectedValueOnce(new ApiError("open positions", 409, undefined, { error: "open_positions" }))
       .mockResolvedValue(undefined as never);
     mount();
     await openDelete();
@@ -58,7 +58,7 @@ describe("AutonomousAgentHub delete", () => {
   it("declining the flatten question deletes nothing", async () => {
     const del = vi
       .spyOn(api, "deleteAutonomousAgent")
-      .mockRejectedValueOnce(new ApiError("open positions", 409, { error: "open_positions" }));
+      .mockRejectedValueOnce(new ApiError("open positions", 409, undefined, { error: "open_positions" }));
     mount();
     await openDelete();
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));

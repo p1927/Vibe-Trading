@@ -16,13 +16,11 @@ from __future__ import annotations
 
 import json
 import sys
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from typing import Any
 
 import pytest
 
-from src.tools import qveris_tool as qt
-from src.tools import shadow_account_tool as sat
 from src.tools.alpha_zoo_tool import run_alpha_zoo
 from src.tools.block_trades_tool import _clamp_days as block_trades_clamp_days
 from src.tools.fred_macro_tool import _clamp_limit as fred_clamp_limit
@@ -182,126 +180,6 @@ def test_place_order_still_forwards_valid_arguments(monkeypatch: pytest.MonkeyPa
     assert seen["port"] == 7497
 
 
-# ── QVeris: not read-only, spends real credits ────────────────────────────────
-
-
-@pytest.fixture()
-def paid_qveris(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """Configure paid-mode QVeris against a tmp config file (never the real key)."""
-    monkeypatch.setattr(qt, "QVERIS_CONFIG_PATH", tmp_path / "qveris.json")
-    monkeypatch.delenv("QVERIS_API_KEY", raising=False)
-    monkeypatch.delenv("QVERIS_BASE_URL", raising=False)
-    qt.save_qveris_config(
-        qt.QVerisConfig(enabled=True, api_key="sk-test", mode="paid", budget_credits_per_session=50.0)
-    )
-    yield
-
-
-def _forbid_qveris_client(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make any QVeris client construction an outright test failure."""
-
-    def fail(self: Any) -> Any:
-        raise AssertionError("no QVeris client may be built for an invalid request")
-
-    monkeypatch.setattr(qt.QVerisSearchTool, "_client", fail)
-    monkeypatch.setattr(qt.QVerisExecuteTool, "_client", fail)
-
-
-@pytest.mark.parametrize("kwargs", [{}, {"query": None}, {"query": "   "}, {"query": 5}])
-def test_qveris_search_rejects_missing_query(
-    paid_qveris: None, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any]
-) -> None:
-    """A missing query must not be sent to the marketplace as an empty search."""
-    _forbid_qveris_client(monkeypatch)
-
-    payload = json.loads(qt.QVerisSearchTool().execute(**kwargs))
-
-    assert payload["ok"] is False
-    assert "query is required" in payload["error"]
-
-
-@pytest.mark.parametrize("bad_limit", [float("inf"), float("nan"), "many", 0, -3, 2.5, {}])
-def test_qveris_search_rejects_malformed_limit(
-    paid_qveris: None, monkeypatch: pytest.MonkeyPatch, bad_limit: Any
-) -> None:
-    """An explicitly malformed limit errors instead of quietly becoming 20."""
-    _forbid_qveris_client(monkeypatch)
-
-    payload = json.loads(qt.QVerisSearchTool().execute(query="btc", limit=bad_limit))
-
-    assert payload["ok"] is False
-    assert "limit must be a positive integer" in payload["error"]
-
-
-def test_qveris_search_forwards_valid_request(paid_qveris: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A well-formed search still reaches the client with a defaulted limit."""
-    seen: dict[str, Any] = {}
-
-    class FakeClient:
-        def search(self, query: str, **kwargs: Any) -> dict[str, Any]:
-            seen.update({"query": query, **kwargs})
-            return {"results": []}
-
-    monkeypatch.setattr(qt.QVerisSearchTool, "_client", lambda self: FakeClient())
-
-    payload = json.loads(qt.QVerisSearchTool().execute(query="  btc  "))
-
-    assert payload["ok"] is True
-    assert seen["query"] == "btc"
-    assert seen["limit"] == 20
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "expected"),
-    [
-        ({"tool_id": "t1"}, "parameters is required"),
-        ({"tool_id": "t1", "parameters": None}, "parameters is required"),
-        ({"tool_id": "t1", "parameters": "{}"}, "parameters is required"),
-        ({"tool_id": "t1", "parameters": []}, "parameters is required"),
-        ({"parameters": {"x": 1}}, "tool_id is required"),
-        ({"tool_id": "", "parameters": {"x": 1}}, "tool_id is required"),
-        ({"tool_id": "t1", "parameters": {}, "max_response_size": float("inf")}, "max_response_size"),
-        ({"tool_id": "t1", "parameters": {}, "max_response_size": "big"}, "max_response_size"),
-    ],
-)
-def test_qveris_execute_never_bills_an_invalid_request(
-    paid_qveris: None, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any], expected: str
-) -> None:
-    """A schema-invalid billable call is refused before quote/budget/execute."""
-    _forbid_qveris_client(monkeypatch)
-
-    payload = json.loads(qt.QVerisExecuteTool().execute(**kwargs))
-
-    assert payload["ok"] is False
-    assert expected in payload["error"]
-    assert qt._credit_ledger().pending("default") == 0.0
-    assert qt._credit_ledger().spent("default") == 0.0
-
-
-def test_qveris_execute_accepts_a_genuinely_empty_parameters_object(
-    paid_qveris: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`parameters={}` is a valid supplied value — only a MISSING field is refused."""
-    seen: dict[str, Any] = {}
-
-    class FakeClient:
-        def execute(self, tool_id: str, **kwargs: Any) -> dict[str, Any]:
-            seen.update({"tool_id": tool_id, **kwargs})
-            return {"success": True, "cost": 1.0, "result": {}}
-
-    monkeypatch.setattr(qt.QVerisExecuteTool, "_client", lambda self: FakeClient())
-
-    payload = json.loads(
-        qt.QVerisExecuteTool(default_session_id="s1").execute(
-            tool_id="tool_1", parameters={}, expected_cost="1 credit"
-        )
-    )
-
-    assert payload["ok"] is True
-    assert seen["parameters"] == {}
-    assert seen["max_response_size"] == 20480
-
-
 # ── report_audit extract options ──────────────────────────────────────────────
 
 
@@ -436,62 +314,3 @@ def test_web_search_absent_max_results_defaults_to_five(monkeypatch: pytest.Monk
     assert payload["status"] == "ok"
     assert recorder["calls"] == 1
     assert recorder["max_results"] == 5
-
-
-# ── shadow account ───────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("field", ["min_support", "max_rules"])
-def test_extract_shadow_strategy_rejects_malformed_integers(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, field: str
-) -> None:
-    """A malformed rule-mining option errors before the journal is parsed."""
-    journal = tmp_path / "journal.csv"
-    journal.write_text("x\n", encoding="utf-8")
-
-    def fail_extract(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("the journal must not be parsed for malformed options")
-
-    monkeypatch.setattr(sat, "extract_shadow_profile", fail_extract)
-    monkeypatch.setattr(sat, "safe_user_path", lambda raw: journal)
-
-    payload = json.loads(
-        sat.ExtractShadowStrategyTool().execute(journal_path=str(journal), **{field: float("inf")})
-    )
-
-    assert payload["status"] == "error"
-    assert f"{field} must be an integer" in payload["error"]
-
-
-def test_scan_shadow_signals_rejects_malformed_per_market(monkeypatch: pytest.MonkeyPatch) -> None:
-    """per_market is validated before the profile load, so the branch is reached."""
-
-    def fail_load(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("no profile should be loaded for a malformed per_market")
-
-    monkeypatch.setattr(sat, "load_profile", fail_load)
-
-    payload = json.loads(
-        sat.ScanShadowSignalsTool().execute(shadow_id="shadow-1", per_market=float("inf"))
-    )
-
-    assert payload["status"] == "error"
-    assert "per_market must be an integer" in payload["error"]
-
-
-def test_scan_shadow_signals_absent_per_market_defaults_to_three(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An absent per_market defaults to 3 and reaches the scanner."""
-    seen: dict[str, Any] = {}
-
-    monkeypatch.setattr(sat, "load_profile", lambda shadow_id: SimpleNamespace(shadow_id=shadow_id))
-
-    def fake_scan(profile: Any, target_date: Any = None, per_market: int = 3, unavailable: Any = None) -> list[Any]:
-        seen.update({"shadow_id": profile.shadow_id, "target_date": target_date, "per_market": per_market})
-        return []
-
-    monkeypatch.setattr(sat, "scan_today_signals", fake_scan)
-
-    payload = json.loads(sat.ScanShadowSignalsTool().execute(shadow_id="shadow-1"))
-
-    assert payload["status"] == "ok"
-    assert seen == {"shadow_id": "shadow-1", "target_date": None, "per_market": 3}

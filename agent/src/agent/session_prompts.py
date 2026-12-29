@@ -7,6 +7,9 @@ string templates and skill-content lookups, independent of upstream's own
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -108,3 +111,59 @@ def news_scenario_skill_block(skills_loader: "SkillsLoader") -> str:
     if not content or content.startswith("Error:"):
         return ""
     return f"\n## News scenario workflow (preloaded)\n{content}\n"
+
+
+_IST = timezone(timedelta(hours=5, minutes=30))  # IST has no DST
+
+
+def now_label(now: datetime) -> str:
+    """UTC time plus the IST date/time: Indian sessions run on the IST calendar, which
+    is a day ahead of UTC from 18:30 UTC (a UTC-only date mislabels the next trading day)."""
+    return f"{now.strftime('%A, %B %d, %Y %H:%M UTC')} ({now.astimezone(_IST).strftime('%A, %B %d, %Y %H:%M')} IST)"
+
+
+def system_prompt_override(
+    session_config: dict[str, Any],
+    *,
+    tool_descriptions: str,
+    skills_loader: "SkillsLoader",
+    skill_descriptions: str,
+    memory_section: str,
+    now: datetime,
+) -> str | None:
+    """The system prompt of a Trade session kind, or None for the default research prompt."""
+    from src.session.autonomous_agent_profile import (
+        AUTONOMOUS_AGENT_SYSTEM_PROMPT,
+        scheduler_turn_kind,
+        turn_kind_skill_descriptions,
+    )
+
+    session_kind = str(session_config.get("session_kind") or "")
+    turn_kind = scheduler_turn_kind(session_config)
+    fields = {
+        "tool_descriptions": tool_descriptions,
+        "skill_descriptions": skill_descriptions,
+        "memory_section": memory_section,
+        "current_datetime": now_label(now),
+    }
+    if session_kind == "autonomous_orchestrator":
+        base = ORCHESTRATOR_SYSTEM_PROMPT.format(**fields) + orchestrator_skill_block(skills_loader)
+        from src.trade.hub_bridge import ensure_trade_stack_path
+
+        ensure_trade_stack_path()  # an orchestrator session only exists on the Trade stack
+        from trade_integrations.autonomous_agents.intent_orchestrator_footer import (
+            format_orchestrator_arq_footer,
+        )
+
+        return f"{base}{format_orchestrator_arq_footer(session_config)}"
+    if session_kind == "news_scenario_advisor":
+        return NEWS_SCENARIO_SYSTEM_PROMPT.format(**fields) + news_scenario_skill_block(skills_loader)
+    if turn_kind:
+        # D220: a scheduler turn gets the dedicated agent prompt with only its turn kind's skills.
+        return AUTONOMOUS_AGENT_SYSTEM_PROMPT.format(
+            turn_kind=turn_kind,
+            **{**fields, "skill_descriptions": turn_kind_skill_descriptions(skills_loader, turn_kind)},
+        )
+    if str(session_config.get("agent_mode") or "") == "observe":
+        return OBSERVE_AUTONOMOUS_SYSTEM_PROMPT.format(**fields)
+    return None

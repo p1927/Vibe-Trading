@@ -157,30 +157,3 @@ def test_scheduled_run_log_stream_reads_job_store_off_loop(monkeypatch: pytest.M
     )
 
     assert frames[-1].startswith("event: status")
-
-
-def test_swarm_run_events_stream_reads_store_off_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Covers the pre-stream 404 check too: it is the first ``load_run`` on each connection."""
-    import api_server
-    from src.api import swarm_routes
-
-    calls = _StoreCalls()
-    store = SimpleNamespace(
-        load_run=calls.blocking(SimpleNamespace(id="run-off-loop")),
-        read_events=calls.blocking([]),
-        reconcile_run=calls.blocking(SimpleNamespace(status=SimpleNamespace(value="completed"))),
-    )
-    monkeypatch.setattr(swarm_routes, "_swarm_runtime", SimpleNamespace(_store=store))
-    route = next(r for r in api_server.app.routes if getattr(r, "path", "") == "/swarm/runs/{run_id}/events")
-
-    async def _stream() -> AsyncIterator[Any]:
-        response = await route.endpoint(
-            run_id="run-off-loop", request=_FakeRequest(), last_index=0, last_event_id=None
-        )
-        async for chunk in response.body_iterator:
-            yield chunk
-
-    # load_run (404 check), then one poll tick: read_events, load_run, reconcile_run.
-    frames = _drain_with_probe(_stream, calls, 4)
-
-    assert frames[-1].startswith("event: done")

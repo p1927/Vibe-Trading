@@ -1,9 +1,10 @@
 """Alpha bench orchestrator: registry → universe panel → IC/IR → HTML report.
 
-W2 scaffold: implements the orchestration shape and HTML rendering. Universe
-loaders that need network calls return a clean "not yet implemented" envelope —
-the full universe wiring lands in W4. The HTML path is autoescaped via Jinja2,
-with manual ``html.escape`` fallback when Jinja2 is absent, plus a strict CSP
+Benchmarks run on the panel universes of ``src.factors.universes.registry.BENCH_UNIVERSES``,
+which owns each universe's loader, readiness and enrichment (and
+states each roster's survivorship caveat). Unknown names and single-asset
+universes are rejected before data loading. The HTML path is autoescaped via Jinja2, with
+manual ``html.escape`` fallback when Jinja2 is absent, plus a strict CSP
 ``<meta>`` so the report cannot fetch or execute external resources.
 
 Output contract — JSON envelope:
@@ -26,6 +27,7 @@ local-write RCE via ``pickle.loads``, not merely a corruption check.
 
 from __future__ import annotations
 
+from src.factors import bench_core
 import hashlib
 import hmac
 import html
@@ -35,38 +37,34 @@ import os
 import re
 import secrets
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from backtest.loaders.cn_adjust import apply_qfq as _apply_qfq
-from src.agent.tools import BaseTool
+from src.agent.tools import BaseTool, FileBoundTool
 from src.config.accessor import get_env_config
-from src.tools.nifty50_universe import register_nifty50_universe
-from src.tools.nse_sector_universes import (
-    _NSE_SECTOR_INDICES as _NSE_SECTOR_INDICES,
-    _load_nse_sector_panel as _load_nse_sector_panel,
-    register_nse_sector_universes,
+from src.config.paths import get_runtime_root
+from src.tools.path_utils import OUTSIDE_WRITE_ROOTS, FileRoots, resolve_output_dir
+from src.factors.universes.registry import (
+    FUNDAMENTAL_PREFIX,
+    enrich_panel,
+    fundamental_exclusion_error,
+    fundamental_source_note,
+    fundamental_keys,
+    get_panel_universe,
+    panel_universe_keys,
+    single_asset_keys,
+    split_supported_alphas,
+)
+from src.factors.research_contract import (
+    RESEARCH_MODES,
+    RESEARCH_STAGES,
 )
 
 logger = logging.getLogger(__name__)
-
-# Date the SP500 constituent list was sampled from Wikipedia (best-effort label
-# for the survivorship-bias warning in the bench summary's ``meta`` block).
-_SP500_CONSTITUENT_SOURCE_DATE = "2026-05-17"
-# Below this share of named sectors the tag is worse than absent: one
-# "unknown" bucket demeans as a single group, which is the global fallback
-# the alphas already have, but reported as industry neutralization.
-_SP500_MIN_SECTOR_COVERAGE = 0.9
-
-# Concurrent Tushare ``pro.daily`` fetches when building CSI300. Free tier
-# allows ~200 calls/min; 4 workers stays well under that with a 300-name list.
-_CSI300_FETCH_WORKERS = 4
 
 
 # ---------------------------------------------------------------------------
@@ -75,37 +73,6 @@ _CSI300_FETCH_WORKERS = 4
 
 _PERIOD_YEAR = re.compile(r"^(\d{4})-(\d{4})$")
 _PERIOD_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})/(\d{4}-\d{2}-\d{2})$")
-
-@dataclass(frozen=True)
-class UniverseSpec:
-    """Registry entry for one benchable universe.
-
-    ``panel_loader`` is the existing per-universe function — it fetches
-    constituents AND builds the OHLCV(+vwap) panel in a single call. All four
-    universes migrated here fuse constituent discovery with price fetching
-    (there is no standalone "give me the constituent list" step that doesn't
-    also hit the network for prices), so ``constituents_loader`` is None for
-    all of them; it exists so a future universe with a genuinely separate
-    constituents step doesn't need another registry shape.
-
-    ``constituent_source`` / ``survivorship_bias`` describe the *primary*
-    (non-degraded) path — each loader still computes and returns its own
-    per-run ``_meta`` dict (which flips these when it falls back to a
-    hand-picked list), unchanged by this registry.
-    """
-
-    id: str
-    market: str  # e.g. equity_cn, equity_us, crypto, equity_in
-    panel_loader: Callable[[str, str], dict[str, pd.DataFrame]]
-    constituent_source: str
-    survivorship_bias: bool
-    constituents_loader: Callable[[], Any] | None = None
-
-
-# Populated after the loader functions below are defined; see bottom of the
-# "Universe loaders" section. Single source of truth for which universes are
-# benchable — ``alpha_routes._BENCH_UNIVERSES`` derives from this too.
-UNIVERSE_REGISTRY: dict[str, "UniverseSpec"] = {}
 
 
 def _parse_period(period: str) -> tuple[str, str]:
@@ -139,28 +106,26 @@ def _load_universe_panel(
     with one column per instrument.
 
     Args:
-        universe: ``csi300`` | ``sp500`` | ``btc-usdt`` | ``nifty50`` | an NSE
-            sectoral index (``niftybank``, ``niftyit``, ...) — see
-            ``UNIVERSE_REGISTRY`` for the full list.
+        universe: A panel universe key from ``src.factors.universes.registry``. A
+            single-asset universe is rejected before cache or data access.
         period: ``YYYY-YYYY`` or ``YYYY-MM-DD/YYYY-MM-DD``.
         use_cache: When True (default) reuse a pickle in
             ``~/.vibe-trading/cache/`` if the same universe+period was fetched
             before. Set to False to force a re-fetch.
 
+    Returns:
+        The panel the universe's loader produced.
+
     Raises:
-        ValueError: unknown universe or bad period.
-        RuntimeError: ``TUSHARE_TOKEN`` unset when csi300 is requested.
+        ValueError: Unsupported universe or invalid period.
+        RuntimeError: The loader failed (e.g. ``TUSHARE_TOKEN`` unset for
+            csi300) or produced an empty panel.
     """
-    if universe not in UNIVERSE_REGISTRY:
-        raise ValueError(
-            f"universe {universe!r} not recognized; expected one of {sorted(UNIVERSE_REGISTRY)}"
-        )
+    spec = get_panel_universe(universe)
     start, end = _parse_period(period)
 
-    from src.config.paths import get_runtime_root
-
     cache_dir = get_runtime_root() / "cache"
-    cache_path = cache_dir / f"{universe}_{start}_{end}.pkl"
+    cache_path = cache_dir / f"{spec.key}_{start}_{end}.pkl"
     if use_cache and cache_path.is_file():
         age = time.time() - cache_path.stat().st_mtime
         cached = _read_pickle_cache(cache_path) if 0 <= age <= 24 * 3600 else None
@@ -169,23 +134,12 @@ def _load_universe_panel(
             logger.info("universe %s: loaded from cache %s", universe, cache_path)
             return cached
 
-    panel = UNIVERSE_REGISTRY[universe].panel_loader(start, end)
+    panel = spec.load(start, end)
 
     if not panel or "close" not in panel or panel["close"].empty:
         raise RuntimeError(
             f"universe {universe!r} produced empty panel for {start}..{end}; "
             "check network / token / date range"
-        )
-
-    # btc-usdt loader returns a single-column close (one instrument). Cross-
-    # sectional IC needs >= 2 instruments — short-circuit with a clean error
-    # that propagates to API (400) and CLI.
-    close_df = panel["close"]
-    if universe == "btc-usdt" and close_df.shape[1] < 2:
-        raise ValueError(
-            "btc-usdt is single-asset; cross-sectional IC needs >=2 instruments. "
-            "Use a multi-symbol crypto basket (e.g. multiple OKX pairs) for "
-            "meaningful results."
         )
 
     if use_cache and not (panel.get("_meta") or {}).get("degraded", False):
@@ -309,429 +263,70 @@ def _hashes_equal(a: str, b: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Universe loaders
-# ---------------------------------------------------------------------------
-
-
-_CSI300_FALLBACK_CODES = [
-    # Blue-chip A-share representatives — used only when index_weight fails.
-    # Hand-picked across sectors so a degraded run still gives diverse signal.
-    "600519.SH", "601318.SH", "600036.SH", "000333.SZ", "000858.SZ",
-    "601166.SH", "600276.SH", "601398.SH", "601288.SH", "600030.SH",
-    "600887.SH", "601012.SH", "601888.SH", "000651.SZ", "600028.SH",
-    "601628.SH", "600000.SH", "601088.SH", "601857.SH", "600009.SH",
-    "601899.SH", "002594.SZ", "600585.SH", "300750.SZ", "601658.SH",
-    "600048.SH", "601138.SH", "601668.SH", "000001.SZ", "000002.SZ",
-]
-
-
-# Hand-picked US large-cap representatives. Used when Wikipedia fetch fails.
-_SP500_FALLBACK_CODES = [
-    "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK-B",
-    "JPM", "JNJ", "V", "PG", "UNH", "MA", "HD", "XOM", "LLY", "MRK",
-    "PEP", "KO", "ABBV", "AVGO", "CVX", "WMT", "COST", "ADBE", "MCD",
-    "CRM", "ACN", "BAC", "TMO", "ORCL", "CSCO", "ABT", "WFC", "DHR",
-    "VZ", "PFE", "INTC", "DIS", "CMCSA", "AMD", "TXN", "PM", "QCOM",
-    "NEE", "RTX", "HON", "T", "IBM",
-]
-
-
-def _load_csi300_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
-    """CSI 300 panel via Tushare. Includes ``amount`` (required by gtja191).
-
-    Constituents are taken from the most recent ``index_weight`` snapshot in
-    the requested window; if that call fails we degrade to a 30-name
-    blue-chip fallback so the bench still runs.
-    """
-    token = get_env_config().data.tushare_token.strip()
-    if not token or token == "your-tushare-token":
-        raise RuntimeError(
-            "TUSHARE_TOKEN not in agent/.env or environment; required for csi300 universe"
-        )
-
-    try:
-        import tushare as ts
-    except ImportError as exc:
-        raise RuntimeError(f"tushare not installed: {exc}") from exc
-
-    pro = ts.pro_api(token)
-    sd = start.replace("-", "")
-    ed = end.replace("-", "")
-
-    codes: list[str] = []
-    constituent_source = "tushare index_weight"
-    constituent_source_date: str | None = None
-    membership: pd.DataFrame | None = None
-    try:
-        # Reach back before ``start`` so the snapshot that was in force on the
-        # first requested day is included; Tushare publishes month-end rosters.
-        lookback = (pd.Timestamp(start) - pd.Timedelta(days=60)).strftime("%Y%m%d")
-        weights = pro.index_weight(
-            index_code="399300.SZ", start_date=lookback, end_date=ed
-        )
-        if weights is not None and not weights.empty:
-            frame = weights.copy()
-            frame["trade_date"] = pd.to_datetime(frame["trade_date"], errors="coerce")
-            frame = frame.dropna(subset=["trade_date", "con_code"])
-            constituent_source_date = str(weights["trade_date"].max())
-            # Every name that was a member at any point in the window, so the
-            # panel can carry a name that later left the index.
-            codes = sorted(frame["con_code"].astype(str).unique())
-            membership = (
-                frame.assign(_member=True)
-                .pivot_table(
-                    index="trade_date",
-                    columns="con_code",
-                    values="_member",
-                    aggfunc="first",
-                )
-                .notna()
-                .sort_index()
-            )
-            logger.info(
-                "csi300: %d names ever a member across %d roster snapshots",
-                len(codes),
-                len(membership),
-            )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("csi300 index_weight failed (%s); using fallback list", exc)
-
-    if not codes:
-        codes = list(_CSI300_FALLBACK_CODES)
-        constituent_source = "hand-picked fallback"
-        logger.warning("csi300: using %d-name fallback (degraded run)", len(codes))
-
-    # Fetch raw daily in parallel — we need ``amount`` which the standard
-    # loader drops. Tushare's free tier permits ~200 calls/min so 4 concurrent
-    # workers is comfortably under the rate limit even for a full 300-name list.
-    def _fetch_one(code: str) -> tuple[str, pd.DataFrame | None]:
-        df = _retry(lambda: pro.daily(ts_code=code, start_date=sd, end_date=ed))
-        if df is None or df.empty:
-            return code, None
-        df = df.sort_values("trade_date").copy()
-        df["trade_date"] = pd.to_datetime(df["trade_date"])
-        df = df.set_index("trade_date")
-        df = df.rename(columns={"vol": "volume"})
-        for col in ("open", "high", "low", "close", "volume", "amount"):
-            if col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors="coerce")
-        keep = [c for c in ("open", "high", "low", "close", "volume", "amount") if c in df.columns]
-        df = df[keep].dropna(subset=["open", "high", "low", "close"])
-        factor = _retry(lambda: pro.adj_factor(ts_code=code, start_date=sd, end_date=ed))
-        return code, _apply_qfq(df, factor)
-
-    fetched: dict[str, pd.DataFrame] = {}
-    with ThreadPoolExecutor(max_workers=_CSI300_FETCH_WORKERS) as pool:
-        futures = [pool.submit(_fetch_one, code) for code in codes]
-        for fut in as_completed(futures):
-            try:
-                code, frame = fut.result()
-            except Exception as exc:  # noqa: BLE001 — _retry already logged
-                logger.warning("csi300 fetch worker raised: %s", exc)
-                continue
-            if frame is not None and not frame.empty:
-                fetched[code] = frame
-
-    # A name with no usable adjustment factors is dropped rather than benched on
-    # raw prices, so the drop has to be visible or it becomes its own silent bias.
-    dropped = sorted(set(codes) - set(fetched))
-    if not fetched:
-        raise RuntimeError(
-            "csi300: no symbol survived corporate-action adjustment — "
-            "pro.adj_factor returned nothing usable for any of the "
-            f"{len(codes)} names, which usually means the Tushare token lacks "
-            "adj_factor permission. Benching on unadjusted prices is not an "
-            "alternative: an ex-date injects a fabricated cross-sectional "
-            "return, measured at -47.2% on 300750.SZ 2023-04-26."
-        )
-    if dropped:
-        logger.warning(
-            "csi300: dropped %d/%d name(s) with no usable adjustment factors: %s",
-            len(dropped),
-            len(codes),
-            ", ".join(dropped[:10]) + ("..." if len(dropped) > 10 else ""),
-        )
-
-    panel = _wide_from_fetched(fetched, include_amount=True)
-    # CN equity vwap: Tushare ``amount`` is in 千元, ``volume`` in 手. True VWAP
-    # = (amount * 1000 CNY) / (volume * 100 shares). Matches
-    # ``src.factors.base.vwap(EQUITY_CN)``.
-    if "amount" in panel and "volume" in panel:
-        from src.factors.base import safe_div
-
-        panel["vwap"] = safe_div(
-            panel["amount"] * 1000.0, panel["volume"] * 100.0 + 1.0
-        )
-
-    # Restrict each date's cross-section to the names that were index members on
-    # that date. Without this the panel carries today's roster back through the
-    # whole window, so a name is only present because it survived to the end —
-    # every IC is then measured on a set selected with hindsight.
-    if membership is not None:
-        mask = (
-            membership.reindex(columns=panel["close"].columns)
-            .reindex(index=panel["close"].index.union(membership.index))
-            .ffill()
-            .reindex(panel["close"].index)
-            .bfill()
-            .fillna(False)
-            .astype(bool)
-        )
-        for key, frame in panel.items():
-            if isinstance(frame, pd.DataFrame):
-                panel[key] = frame.where(mask)
-
-    panel["_meta"] = {
-        "universe": "csi300",
-        # True only on the degraded path: the hand-picked fallback is a
-        # survivor-selected static roster with no point-in-time membership.
-        "survivorship_bias": membership is None,
-        "pit_membership": membership is not None,
-        "degraded": constituent_source != "tushare index_weight",
-        "constituent_source": constituent_source,
-        "constituent_source_date": constituent_source_date,
-        "constituent_count": len(codes),
-        # Prices are corporate-action adjusted; raw pro.daily is not.
-        "price_adjustment": "qfq",
-        "dropped_unadjustable": len(dropped),
-    }
-    return panel
-
-
-def _load_sp500_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
-    """SP500 panel via yfinance. Adds vwap = (O+H+L+C)/4 fallback for alpha101.
-
-    Survivorship-bias warning: ``_fetch_sp500_constituents`` returns Wikipedia's
-    *current* member list, not a point-in-time snapshot. Names that dropped out
-    of the index during ``start..end`` (delistings, mergers, downgrades) are
-    silently excluded — so IC stats are biased upward. The caller (bench
-    runner) surfaces this in the bench summary's ``meta`` block via the
-    ``_meta`` panel key set below.
-    """
-    codes, sectors = _fetch_sp500_constituents()
-    constituent_source = "wikipedia"
-    if not codes:
-        codes = list(_SP500_FALLBACK_CODES)
-        sectors = {}
-        constituent_source = "hand-picked fallback"
-        logger.warning("sp500: using %d-name fallback (degraded run)", len(codes))
-
-    logger.warning(
-        "SP500 universe uses current constituents (%s @ %s) → survivorship-biased",
-        constituent_source, _SP500_CONSTITUENT_SOURCE_DATE,
-    )
-
-    # yfinance loader expects project-style symbols (``AAPL.US``).
-    project_codes = [f"{c}.US" for c in codes]
-    from backtest.loaders.registry import resolve_loader
-
-    loader = resolve_loader("us_equity")
-    fetched = _retry(lambda: loader.fetch(project_codes, start, end)) or {}
-
-    panel = _wide_from_fetched(fetched, include_amount=False)
-    # Synthetic vwap for alpha101 alphas that require it on US universe
-    if all(k in panel for k in ("open", "high", "low", "close")):
-        panel["vwap"] = (panel["open"] + panel["high"] + panel["low"] + panel["close"]) / 4.0
-
-    # 19 alpha101 alphas are industry-neutralized and the registry refuses them
-    # outright when the panel carries no ``sector`` tag, so the bench reported
-    # n_skipped=19 on every SP500 run. The labels come from the same Wikipedia
-    # table the constituents do — no extra request, no per-name lookup.
-    sector_coverage = 0.0
-    if sectors and "close" in panel and not panel["close"].empty:
-        columns = panel["close"].columns
-        labels = [sectors.get(str(code).removesuffix(".US"), "") for code in columns]
-        sector_coverage = sum(1 for label in labels if label) / len(labels)
-        # A mostly-unlabelled panel would demean one big "unknown" bucket, which
-        # is the global-demean fallback wearing a sector tag. Say so instead.
-        if sector_coverage >= _SP500_MIN_SECTOR_COVERAGE:
-            panel["sector"] = pd.DataFrame(
-                np.repeat(
-                    np.array([label or "UNKNOWN" for label in labels], dtype=object)[None, :],
-                    len(panel["close"].index),
-                    axis=0,
-                ),
-                index=panel["close"].index,
-                columns=columns,
-            )
-        else:
-            logger.warning(
-                "sp500: sector coverage %.1f%% below %.0f%% — leaving the tag off "
-                "so industry-neutralized alphas skip rather than demean one bucket",
-                sector_coverage * 100,
-                _SP500_MIN_SECTOR_COVERAGE * 100,
-            )
-
-    # Attach a non-DataFrame metadata blob. Registry.compute() only iterates
-    # required column names, so this extra key is ignored by the compute path.
-    degraded = constituent_source != "wikipedia"
-    panel["_meta"] = {
-        "universe": "sp500",
-        "survivorship_bias": True,
-        "degraded": degraded,
-        "constituent_source": constituent_source,
-        "constituent_source_date": None if degraded else _SP500_CONSTITUENT_SOURCE_DATE,
-        "constituent_count": len(codes),
-        "sector_source": "wikipedia GICS" if "sector" in panel else None,
-        "sector_coverage": round(sector_coverage, 4),
-    }
-    return panel
-
-
-def _fetch_sp500_constituents() -> tuple[list[str], dict[str, str]]:
-    """Pull current S&P 500 tickers and GICS sectors from Wikipedia.
-
-    The sector labels ride along in the table we already request, so the 19
-    industry-neutralized alpha101 alphas cost no extra call. Returns
-    ``([], {})`` on any failure.
-    """
-    url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
-    try:
-        import io
-
-        import requests
-
-        resp = requests.get(
-            url,
-            headers={
-                "User-Agent": (
-                    "Vibe-Trading/0.1 (research bench; "
-                    "https://github.com/HKUDS/Vibe-Trading)"
-                )
-            },
-            timeout=20,
-        )
-        resp.raise_for_status()
-        tables = pd.read_html(io.StringIO(resp.text))
-        for tbl in tables:
-            if "Symbol" in tbl.columns:
-                # yfinance prefers ``BRK-B`` over ``BRK.B`` — normalise
-                symbols = tbl["Symbol"].astype(str).str.strip().str.replace(".", "-", regex=False)
-                keep = symbols.ne("") & symbols.ne("nan")
-                tickers = symbols[keep].tolist()
-                sectors: dict[str, str] = {}
-                if "GICS Sector" in tbl.columns:
-                    labels = tbl["GICS Sector"].astype(str).str.strip()
-                    sectors = {
-                        symbol: label
-                        for symbol, label in zip(symbols[keep], labels[keep])
-                        if label and label != "nan"
-                    }
-                logger.info(
-                    "sp500: %d tickers from Wikipedia (%d with a GICS sector)",
-                    len(tickers),
-                    len(sectors),
-                )
-                return tickers, sectors
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("sp500 Wikipedia fetch failed: %s", exc)
-    return [], {}
-
-
-def _load_btc_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
-    """Single-instrument BTC-USDT panel via OKX. Adds vwap = typical price."""
-    from backtest.loaders.registry import resolve_loader
-
-    loader = resolve_loader("crypto")
-    fetched = _retry(lambda: loader.fetch(["BTC-USDT"], start, end)) or {}
-    panel = _wide_from_fetched(fetched, include_amount=False)
-    if all(k in panel for k in ("open", "high", "low", "close")):
-        panel["vwap"] = (panel["open"] + panel["high"] + panel["low"] + panel["close"]) / 4.0
-    return panel
-
-
-UNIVERSE_REGISTRY.update(
-    {
-        "csi300": UniverseSpec(
-            id="csi300",
-            market="equity_cn",
-            panel_loader=_load_csi300_panel,
-            constituent_source="tushare index_weight",
-            survivorship_bias=False,
-        ),
-        "sp500": UniverseSpec(
-            id="sp500",
-            market="equity_us",
-            panel_loader=_load_sp500_panel,
-            constituent_source="wikipedia",
-            survivorship_bias=True,
-        ),
-        "btc-usdt": UniverseSpec(
-            id="btc-usdt",
-            market="crypto",
-            panel_loader=_load_btc_panel,
-            constituent_source="single-instrument (OKX BTC-USDT)",
-            survivorship_bias=False,
-        ),
-    }
-)
-
-register_nifty50_universe(UNIVERSE_REGISTRY, UniverseSpec)
-register_nse_sector_universes(UNIVERSE_REGISTRY, UniverseSpec)
-
-
-def _wide_from_fetched(
-    fetched: dict[str, pd.DataFrame], *, include_amount: bool
-) -> dict[str, pd.DataFrame]:
-    """Stack per-code OHLCV frames into wide panels keyed by field."""
-    if not fetched:
-        return {}
-    all_dates = sorted(set().union(*(df.index for df in fetched.values())))
-    if not all_dates:
-        return {}
-    all_codes = sorted(fetched.keys())
-    date_index = pd.DatetimeIndex(all_dates)
-    fields = ["open", "high", "low", "close", "volume"]
-    if include_amount:
-        fields.append("amount")
-
-    panel: dict[str, pd.DataFrame] = {}
-    for field in fields:
-        present = {
-            code: df[field] for code, df in fetched.items() if field in df.columns
-        }
-        if not present:
-            continue
-        # pd.concat over a dict of Series gives a wide frame with codes as
-        # columns in one pass — avoids the per-code reindex+DataFrame build.
-        wide = pd.concat(present, axis=1)
-        wide = wide.reindex(index=date_index, columns=all_codes)
-        panel[field] = wide.astype(float)
-    return panel
-
-
-def _retry(fn, *, tries: int = 3, base_delay: float = 1.0):
-    """Call ``fn`` up to ``tries`` times with exponential backoff."""
-    import time
-
-    last_exc: Exception | None = None
-    for attempt in range(tries):
-        try:
-            return fn()
-        except Exception as exc:  # noqa: BLE001 — recoverable network errors
-            last_exc = exc
-            if attempt == tries - 1:
-                break
-            delay = base_delay * (2 ** attempt)
-            logger.debug("retry %d/%d after %.1fs: %s", attempt + 1, tries, delay, exc)
-            time.sleep(delay)
-    if last_exc is not None:
-        logger.warning("retry exhausted: %s", last_exc)
-    return None
-
-
-# ---------------------------------------------------------------------------
 # Per-alpha IC bench
 # ---------------------------------------------------------------------------
 
 
-def _compute_forward_returns(panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Next-bar forward simple returns from close, aligned to factor timestamp."""
+# Cap for the tool-level bench horizon parameter: 252 bars ≈ one trading year.
+# Beyond that a typical bench period leaves almost no non-overlapping IC
+# samples, so the t-stat stops meaning anything.
+_MAX_HORIZON = 252
+
+
+def _validate_horizon(value: Any) -> int:
+    """Validate the bench ``horizon`` parameter (integer, 1.._MAX_HORIZON).
+
+    ``None`` is treated as "not supplied" and defaults to 1, matching how
+    ``run_alpha_bench`` tolerates absent optional kwargs.
+    """
+    if value is None:
+        return 1
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(
+            f"horizon must be an integer between 1 and {_MAX_HORIZON}, got {value!r}"
+        )
+    if not 1 <= value <= _MAX_HORIZON:
+        raise ValueError(
+            f"horizon must be an integer between 1 and {_MAX_HORIZON}, got {value}"
+        )
+    return value
+
+
+def _compute_forward_returns(panel: dict[str, pd.DataFrame], horizon: int = 1) -> pd.DataFrame:
+    """Forward simple returns over ``horizon`` bars, aligned to the factor timestamp.
+
+    ``horizon=1`` keeps the historical next-bar formula byte-for-byte. For
+    ``horizon=h > 1`` the return at row t is ``close[t+h]/close[t] - 1``,
+    sampled non-overlapping and end-anchored (see the inline comment) so the
+    naive-iid t-stat downstream stays honest.
+    """
+    if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
+        raise ValueError(f"horizon must be an integer >= 1, got {horizon!r}")
     close = panel.get("close")
     if close is None:
         raise ValueError("panel missing 'close' — cannot derive forward returns")
-    # Next-period return aligned to current row (use t+1 close, shift back).
-    fwd = close.pct_change(fill_method=None).shift(-1)
+    if horizon == 1:
+        # Next-period return aligned to current row (use t+1 close, shift back).
+        fwd = close.pct_change(fill_method=None).shift(-1)
+        return fwd
+    # h-bar return aligned to row t: close[t+h]/close[t] - 1. Deliberately no
+    # pct_change/ffill anywhere: a NaN close at t or t+h must yield a NaN
+    # return, so halted names never bridge a return across a missing bar.
+    fwd = (close.shift(-horizon) / close) - 1
+    # Sample non-overlapping windows anchored to the END of the frame: keep
+    # row t iff (n_rows - 1 - t) % h == 0, so the most recent complete window
+    # is always sampled. Overlapping h-bar windows share h-1 bars of price
+    # data, which autocorrelates consecutive ICs and inflates the naive-iid
+    # t-stat by ~sqrt(h); keeping every h-th row removes that dominant
+    # mechanical inflation, so the existing t_stat/categorise math is a
+    # defensible approximation (standard monthly-IC practice). Residual
+    # autocorrelation from persistent factor exposures is not modeled.
+    n_rows = len(fwd.index)
+    if n_rows:
+        positions = np.arange(n_rows)
+        drop = ((n_rows - 1 - positions) % horizon) != 0
+        if drop.any():
+            fwd.iloc[drop] = np.nan
     return fwd
 
 
@@ -742,31 +337,11 @@ def _bench_one_alpha(
     return_df: pd.DataFrame,
 ) -> dict[str, Any]:
     """Compute IC stats for one alpha. Returns a dict, may raise SkipAlpha / RegistryError."""
-    from src.factors.factor_analysis_core import compute_ic_series  # local import
+    from src.factors.factor_analysis_core import evaluate_alpha
 
-    factor_df = registry.compute(alpha_id, panel)
-    ic_series = compute_ic_series(factor_df, return_df)
-    if ic_series.empty:
-        raise RuntimeError(
-            f"{alpha_id}: IC series empty — insufficient overlap between factor and returns"
-        )
-    ic_mean = float(ic_series.mean())
-    ic_std = float(ic_series.std())
-    ir = ic_mean / ic_std if ic_std > 0 else 0.0
-    ic_pos = float((ic_series > 0).mean())
-    alpha = registry.get(alpha_id)
-    meta = alpha.meta or {}
-    return {
-        "id": alpha_id,
-        "zoo": alpha.zoo,
-        "theme": meta.get("theme", []),
-        "formula_latex": meta.get("formula_latex", ""),
-        "ic_mean": round(ic_mean, 6),
-        "ic_std": round(ic_std, 6),
-        "ir": round(ir, 4),
-        "ic_positive_ratio": round(ic_pos, 4),
-        "ic_count": int(len(ic_series)),
-    }
+    row = evaluate_alpha(registry, alpha_id, panel, return_df)
+    row["zoo"] = registry.get(alpha_id).zoo
+    return row
 
 
 def _select_alpha_ids(
@@ -893,9 +468,18 @@ def _render_html(context: dict[str, Any]) -> str:
         from jinja2 import Environment, select_autoescape
 
         env = Environment(autoescape=select_autoescape(["html", "xml"]))
-        return env.from_string(_JINJA_TEMPLATE).render(**context)
+        report = env.from_string(_JINJA_TEMPLATE).render(**context)
     except ImportError:
-        return _render_html_manual(context)
+        report = _render_html_manual(context)
+    replay = (context.get("meta") or {}).get("cost_replay")
+    if replay:
+        section = (
+            f"<h2>Daily in-sample cost replay · {_esc(replay['alpha_id'])}</h2>"
+            f"<p>Gross {replay['gross_return']:.2%} · Net {replay['net_return']:.2%}</p>"
+            f"<pre>{_esc(json.dumps(replay, indent=2, allow_nan=False))}</pre>"
+        )
+        report = report.replace("</body>", section + "</body>")
+    return report
 
 
 def _esc(value: Any) -> str:
@@ -1005,28 +589,27 @@ def _render_html_manual(ctx: dict[str, Any]) -> str:
 
 
 def _default_output_dir() -> Path:
-    from src.config.paths import get_runtime_root
-
     return get_runtime_root() / "reports"
 
 
-def resolve_report_dir(raw: str | None) -> Path:
-    """Report directory for a bench run: the tier's default, or ``raw`` when it is inside an allowed root.
+def resolve_report_dir(output_dir: str, run_dir: str | None, *, roots: FileRoots) -> Path:
+    """Resolve a caller-chosen report directory inside the authorized write roots.
 
-    ``output_dir`` is a model-supplied argument on the agent tool, so an unvalidated one let the
-    model create directories and write report files anywhere the process can (the MCP surface
-    checked it, the in-process tool did not). One check, used by both surfaces.
+    Args:
+        output_dir: Relative (to ``run_dir``) or absolute report directory.
+        run_dir: The run directory of the call, if it has one.
+        roots: File roots authorized by the host; the report roots
+            ``<runtime-root>/reports`` are added unless writes are confined.
+
+    Returns:
+        The resolved report directory.
 
     Raises:
-        ValueError: ``raw`` resolves outside the tier's reports dir and the allowed write roots.
+        ValueError: The directory is outside ``run_dir`` and every allowed root.
     """
-    default = _default_output_dir().resolve()
-    if not raw:
-        return default
-    from src.tools.path_utils import allowed_write_roots, resolve_safe_path
-
     # Only this tier's runtime root: a literal ~/.vibe-trading/reports would let release write into dev's tree.
-    return resolve_safe_path(str(raw), None, [default, *allowed_write_roots()], purpose="alpha bench report")
+    report_roots = (roots.runtime_root / "reports",)
+    return resolve_output_dir(output_dir, run_dir, roots=roots, tool_roots=report_roots)
 
 
 def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
@@ -1038,30 +621,47 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     if not period or not isinstance(period, str):
         return {"status": "error", "error": "period is required (string)"}
 
+    research_mode = kwargs.get("research_mode", "explore")
+    research_stage = kwargs.get("research_stage", "single_factor_evaluation")
+    if research_mode not in RESEARCH_MODES:
+        return {
+            "status": "error",
+            "error": f"research mode must be one of {RESEARCH_MODES}",
+        }
+    if research_stage not in RESEARCH_STAGES:
+        return {
+            "status": "error",
+            "error": f"research stage must be one of {RESEARCH_STAGES}",
+        }
+
     try:
         _parse_period(period)
     except ValueError as exc:
         return {"status": "error", "error": str(exc)}
 
-    raw_top = kwargs.get("top", 20)
-    try:
-        top_n = int(raw_top)
-        if isinstance(raw_top, bool) or (isinstance(raw_top, float) and raw_top != top_n):
-            raise ValueError("top must be a positive integer")
-    except (TypeError, ValueError, OverflowError):
-        return {"status": "error", "error": "top must be a positive integer"}
-    if top_n <= 0:
-        return {"status": "error", "error": "top must be > 0"}
+    top_raw = kwargs.get("top")
+    if top_raw is None:
+        top_n = 20
+    else:
+        try:
+            if isinstance(top_raw, bool) or (isinstance(top_raw, float) and not top_raw.is_integer()):
+                raise ValueError
+            top_n = int(top_raw)
+        except (TypeError, ValueError, OverflowError):
+            return {"status": "error", "error": "top must be an integer > 0"}
+        if top_n <= 0:
+            return {"status": "error", "error": "top must be > 0"}
 
     try:
-        output_dir = resolve_report_dir(kwargs.get("output_dir"))
+        horizon = _validate_horizon(kwargs.get("horizon", 1))
     except ValueError as exc:
         return {"status": "error", "error": str(exc)}
 
+    # Confinement of a model-chosen output_dir lives in AlphaBenchTool.execute (resolve_report_dir).
+    output_dir = Path(kwargs.get("output_dir") or str(_default_output_dir())).expanduser().resolve()
+
     try:
         from src.factors.registry import (
-            RegistryError,
-            SkipAlpha,
             get_default_registry,
         )
     except Exception as exc:
@@ -1086,9 +686,34 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
             "error": "no alphas matched the selection (registry empty or filters too narrow)",
         }
 
-    # Load panel — W4 universe loader fetches constituents + OHLCV (+ amount, vwap).
+    alpha_ids, universe_excluded = split_supported_alphas(registry, alpha_ids, universe)
+    if not alpha_ids:
+        return {
+            "status": "error",
+            "error": fundamental_exclusion_error(len(universe_excluded), universe),
+            "universe_excluded": universe_excluded,
+        }
+    if universe_excluded:
+        logger.info(
+            "alpha_bench: %d alpha(s) excluded on %s — fund:* inputs need %s: %s",
+            len(universe_excluded),
+            universe,
+            fundamental_source_note(),
+            ", ".join(universe_excluded[:10]),
+        )
+
+    # Load panel — the universe loader attaches the membership appropriate to
+    # the market and fetches OHLCV (plus amount and vwap where available).
     try:
-        panel = _load_universe_panel(universe, period)
+        scenario = None
+        if kwargs.get("costs") is not None:
+            from src.factors.cost_replay import CostScenario
+
+            scenario = CostScenario.model_validate(kwargs["costs"])
+        panel, return_df = bench_core.prepare_panel(
+            registry, alpha_ids, universe, period, horizon, load=_load_universe_panel,
+            enrich=enrich_panel, parse_period=_parse_period, returns=_compute_forward_returns,
+        )
     except (ValueError, NotImplementedError, RuntimeError) as exc:
         return {
             "status": "error",
@@ -1099,22 +724,10 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
             "selected_total": len(alpha_ids),
         }
 
-    try:
-        return_df = _compute_forward_returns(panel)
-    except Exception as exc:
-        return {"status": "error", "error": f"forward returns failed: {exc}"}
-
-    results: list[dict[str, Any]] = []
-    failures: list[dict[str, str]] = []
-    for aid in alpha_ids:
-        try:
-            results.append(_bench_one_alpha(registry, aid, panel, return_df))
-        except (SkipAlpha, RegistryError, RuntimeError, KeyError, ValueError) as exc:
-            failures.append({"alpha_id": aid, "reason": str(exc)})
-        except Exception as exc:  # noqa: BLE001 — isolate per-alpha failure
-            logger.exception("alpha_bench unexpected failure on %s", aid)
-            failures.append({"alpha_id": aid, "reason": f"unexpected: {exc}"})
-
+    results, skipped = bench_core.evaluate_series(
+        alpha_ids, lambda aid: _bench_one_alpha(registry, aid, panel, return_df),
+    )
+    failures = [{"alpha_id": row["id"], "reason": row["reason"]} for row in skipped]
     results.sort(key=lambda r: r["ir"], reverse=True)
     top = results[:top_n]
 
@@ -1122,17 +735,36 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     report_path = output_dir / f"alpha_bench_{ts}_{secrets.token_hex(16)}.html"
 
+    try:
+        universe_meta = bench_core.evidence_metadata(
+            registry, alpha_ids, panel, universe, period, mode=research_mode, stage=research_stage,
+            zoo=kwargs.get("zoo"), horizon=horizon, method="rank_ic",
+        )
+    except ValueError as exc:
+        return {"status": "error", "error": str(exc)}
+
+    if scenario is not None:
+        from src.factors.cost_replay import replay_leader
+
+        try:
+            universe_meta["cost_replay"] = replay_leader(
+                registry, top, panel, universe, scenario
+            )
+        except (KeyError, RuntimeError, ValueError) as exc:
+            return {"status": "error", "error": f"Cost replay failed: {exc}"}
+
     context = {
         "csp": _CSP,
         "css": _REPORT_CSS,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "universe": universe,
         "period": period,
-        "meta": panel.get("_meta") or {},
         "n_alphas_tested": len(results),
         "n_skipped": len(failures),
         "top": top,
         "failures": failures[:10],
+        # Panel provenance (survivorship, constituent source, degraded) plus the research contract.
+        "meta": {**(panel.get("_meta") or {}), **universe_meta},
     }
 
     try:
@@ -1144,42 +776,50 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     except OSError as exc:
         return {"status": "error", "error": f"failed to write report: {exc}"}
 
-    return {
+    envelope: dict[str, Any] = {
         "status": "ok",
         "report_path": str(report_path),
-        "meta": panel.get("_meta") or {},
         "n_alphas_tested": len(results),
         "n_skipped": len(failures),
+        "horizon": horizon,
+        "forward_return_sampling": "non_overlapping" if horizon > 1 else "daily",
         "top": top,
+        # Panel provenance (survivorship, constituent source, degraded) plus the research contract.
+        "meta": {**(panel.get("_meta") or {}), **universe_meta},
     }
+    if universe_excluded:
+        envelope["universe_excluded"] = universe_excluded
+    return envelope
 
 
-class AlphaBenchTool(BaseTool):
+class AlphaBenchTool(FileBoundTool, BaseTool):
     """Bench one alpha or a whole zoo on a universe and emit an HTML IC report."""
 
     name = "alpha_bench"
     description = (
-        "Bench a single alpha (alpha_id) or a whole zoo (zoo) on a universe over "
-        "a period; computes IC mean/std/IR/positive-ratio per alpha and writes an "
-        "HTML report. Returns aggregate stats only — no per-stock per-date payloads."
+        "Benchmark one alpha (alpha_id) or a whole zoo (zoo) on a universe over a "
+        "period: IC mean/std/IR/positive-ratio per alpha, plus an HTML report. "
+        "Returns aggregate stats only, no per-stock per-date payloads."
     )
+    catalog_summary = "Benchmark one alpha or a whole zoo by IC/IR and write an HTML report; for a named subset use alpha_compare."
     parameters = {
         "type": "object",
         "properties": {
             "alpha_id": {
                 "type": "string",
-                "description": "Bench a single alpha (mutually exclusive with zoo).",
+                "description": "One alpha to bench; exclusive with zoo.",
             },
             "zoo": {
                 "type": "string",
-                "description": "Bench every alpha in a zoo (mutually exclusive with alpha_id).",
+                "description": "Bench every alpha in this zoo; exclusive with alpha_id.",
             },
             "universe": {
                 "type": "string",
                 "description": (
-                    "csi300 | sp500 | btc-usdt | nifty50 | an NSE sectoral index "
-                    "(niftybank, niftyit, niftyfmcg, ...) — see UNIVERSE_REGISTRY "
-                    "for the full list (resolved via existing data tools)."
+                    f"{' | '.join(panel_universe_keys())}. {', '.join(single_asset_keys())} is "
+                    "single-asset and is rejected before data loading. Alphas requiring "
+                    f"{FUNDAMENTAL_PREFIX}* SEC filings need {', '.join(fundamental_keys())}; "
+                    "elsewhere they are excluded."
                 ),
             },
             "period": {
@@ -1189,11 +829,51 @@ class AlphaBenchTool(BaseTool):
             "top": {
                 "type": "integer",
                 "default": 20,
-                "description": "Report the top-N alphas ranked by IR.",
+                "description": "Report the top-N alphas by IR.",
+            },
+            "horizon": {
+                "type": "integer",
+                "default": 1,
+                "description": (
+                    "Forward-return horizon in bars, 1-252; 1 = next bar. h>1 uses h-bar "
+                    "returns with non-overlapping end-anchored IC rows; 21 ≈ monthly, "
+                    "conventional for fundamental factors."
+                ),
+            },
+            "research_stage": {
+                "type": "string",
+                "enum": list(RESEARCH_STAGES),
+                "default": "single_factor_evaluation",
+                "description": "Stage recorded in the factor-research contract.",
+            },
+            "research_mode": {
+                "type": "string",
+                "enum": list(RESEARCH_MODES),
+                "default": "explore",
+                "description": "Declared research mode; metadata only, does not enforce locked evaluation.",
+            },
+            "costs": {
+                "type": "object",
+                "description": "Optional daily in-sample cost replay of the IR leader. Give capital and annual borrow_rate as decimal.",
+                "properties": {
+                    "capital": {"type": "number", "description": "Initial local currency capital."},
+                    "locates": {"type": "array", "items": {"type": "object"}, "description": "Dated short availability and annual rates. See alpha-zoo."},
+                    "borrow_rate": {"type": "number", "description": "Annual short borrow rate, e.g. 0.03."},
+                    "slippage_bps": {"type": "number", "description": "Spread and fees per traded unit (bps)."},
+                    "max_participation": {"type": "number", "description": "ADV participation ceiling as a fraction."},
+                    "impact_coefficient": {"type": "number", "description": "Linear impact coefficient."},
+                    "adv_days": {"type": "integer", "description": "Trailing daily volume window."},
+                    "periods_per_year": {"type": "integer", "description": "Trading days per year for borrowing."},
+                },
+                "required": ["capital", "borrow_rate"],
+                "additionalProperties": False,
             },
             "output_dir": {
                 "type": "string",
-                "description": "Where to write the HTML report; default ~/.vibe-trading/reports/.",
+                "description": (
+                    "HTML report directory, relative to run_dir; must stay inside run_dir, "
+                    "the runtime root's reports/ or the write roots. Default: the runtime root's reports/."
+                ),
             },
         },
         "required": ["universe", "period"],
@@ -1202,5 +882,25 @@ class AlphaBenchTool(BaseTool):
     is_readonly = False
 
     def execute(self, **kwargs: Any) -> str:
+        """Run the bench with its report held to the authorized write roots.
+
+        Args:
+            **kwargs: The parameters above, plus the injected run_dir.
+
+        Returns:
+            The bench envelope as JSON, or an ``outside_write_roots`` error
+            naming the allowed roots when output_dir resolves outside them.
+            A confined child without output_dir writes into its workspace.
+        """
+        if kwargs.get("output_dir"):
+            try:
+                output_dir = resolve_report_dir(str(kwargs["output_dir"]), kwargs.get("run_dir"), roots=self.roots)
+            except ValueError as exc:
+                return json.dumps(
+                    {"status": "error", "error_code": OUTSIDE_WRITE_ROOTS, "error": str(exc)}, ensure_ascii=False,
+                )
+            kwargs = {**kwargs, "output_dir": str(output_dir)}
+        elif self.roots.confined_writes is not None:
+            kwargs = {**kwargs, "output_dir": str(self.roots.confined_writes)}
         envelope = run_alpha_bench(**kwargs)
         return json.dumps(envelope, ensure_ascii=False)

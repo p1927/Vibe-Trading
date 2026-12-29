@@ -36,14 +36,12 @@ const METRIC_LABELS_ZH: Record<string, string> = {
   information_ratio: "IR",
 };
 
-// Canonical metric key set (English labels). Kept exported so consumers and
-// tests have a stable label map; localized lookups go through getMetricLabel.
-export const METRIC_LABELS = METRIC_LABELS_EN;
-
 export function getMetricLabel(k: string): string {
   const lang = i18n.language;
-  if (lang.startsWith('zh')) return METRIC_LABELS_ZH[k] || METRIC_LABELS_EN[k] || k;
-  return METRIC_LABELS_EN[k] || k;
+  if (lang.startsWith('zh') && Object.prototype.hasOwnProperty.call(METRIC_LABELS_ZH, k)) {
+    return METRIC_LABELS_ZH[k];
+  }
+  return Object.prototype.hasOwnProperty.call(METRIC_LABELS_EN, k) ? METRIC_LABELS_EN[k] : k;
 }
 
 const PCT_KEYS = ["total_return", "annual_return", "win_rate", "max_drawdown", "benchmark_return", "excess_return"];
@@ -109,4 +107,10 @@ export function abbreviateNum(v: number): string {
   if (abs >= 1e6) return (v / 1e6).toFixed(1) + "M";
   if (abs >= 1e4) return (v / 1e3).toFixed(0) + "K";
   return formatNumber(v);
+}
+
+/** Mandate amounts must keep fractional limits on every surface. */
+export function formatUsd(value?: number): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `$${value.toLocaleString("en-US", { maximumSignificantDigits: 17 })}`;
 }

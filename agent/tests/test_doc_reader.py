@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -12,7 +17,7 @@ from src.tools.doc_reader_tool import read_document
 
 
 def _call(path: Path, pages: str = "") -> dict:
-    return json.loads(read_document(str(path), pages))
+    return json.loads(read_document(str(path), pages, roots=FileRoots.from_config(get_env_config().api)))
 
 
 @pytest.fixture(autouse=True)
@@ -158,9 +163,15 @@ def test_envelope_shape(tmp_path: Path) -> None:
     """Every ok response must include the unified envelope keys."""
     p = tmp_path / "x.txt"
     p.write_text("hello", encoding="utf-8")
+    before = datetime.now(UTC)
     result = _call(p)
-    for key in ("status", "file", "format", "char_count", "truncated", "text"):
+    after = datetime.now(UTC)
+    for key in ("status", "file", "format", "char_count", "truncated", "text", "collected_at"):
         assert key in result
+    collected = datetime.fromisoformat(result["collected_at"])
+    assert before <= collected <= after
+    assert collected.utcoffset().total_seconds() == 0
+    assert "not the document publication time" in result["time_basis"]
 
 
 def test_truncation(tmp_path: Path) -> None:
@@ -170,3 +181,18 @@ def test_truncation(tmp_path: Path) -> None:
     assert result["truncated"] is True
     assert result["char_count"] == 20000
     assert len(result["text"]) < 20000
+
+
+def test_excel_preview_retains_uncached_trailing_formula(tmp_path):
+    from openpyxl import Workbook
+
+    path = tmp_path / "forecasts.xlsx"
+    book = Workbook()
+    book.active.append(["actual", "forecast"])
+    book.active.append([500, 10, 20, 30, 40, "=SUM(B2:E2)"])
+    book.save(path)
+    original = path.read_bytes()
+    result = _call(path)
+    assert "F2: =SUM(B2:E2)" in result["text"]
+    assert "results unverified" in result["text"]
+    assert path.read_bytes() == original

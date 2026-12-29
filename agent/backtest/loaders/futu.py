@@ -1,4 +1,4 @@
-"""Futu OpenAPI-backed loader for HK and China A-share OHLCV data."""
+"""Futu OpenAPI-backed loader for HK, China A-share and US OHLCV data."""
 
 from __future__ import annotations
 
@@ -7,17 +7,23 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
+from backtest.engines._market_hooks import _detect_market
+from backtest.loaders._hk_minutes import _close_labelled, _hk_minutes
 from backtest.loaders.base import (
     NoAvailableSourceError,
+    label_intraday_bars,
     loader_cache_get,
     loader_cache_put,
     validate_date_range,
 )
 from backtest.loaders.registry import register
+from src.data_gateway.reads import availability_probe
 
 logger = logging.getLogger(__name__)
 
 _OHLCV_COLUMNS = ["open", "high", "low", "close", "volume"]
+
+_RAW_HK_MINUTES = "hk-1m-unadjusted-v1"
 
 _INTERVAL_MAP: dict[str, str] = {
     "1m": "K_1M",
@@ -44,14 +50,21 @@ def _to_futu_symbol(code: str) -> str:
         5.HK      -> HK.00005
         000001.SZ -> SZ.000001
         600519.SH -> SH.600519
+        SMCI.US   -> US.SMCI
+        BRK.B.US  -> US.BRK.B
+        SPY       -> US.SPY
     """
     upper = code.strip().upper()
+    if upper.endswith(".US"):
+        return f"US.{upper[:-3]}"
     if upper.endswith(".HK"):
         return f"HK.{upper[:-3].zfill(5)}"
     if upper.endswith(".SZ"):
         return f"SZ.{upper[:-3].zfill(6)}"
     if upper.endswith(".SH"):
         return f"SH.{upper[:-3].zfill(6)}"
+    if _detect_market(upper) == "us_equity":
+        return f"US.{upper}"
     return upper
 
 
@@ -79,10 +92,11 @@ def _to_futu_ktype(interval: str):
         ) from exc
 
 
-def _normalize_frame(df: pd.DataFrame) -> pd.DataFrame:
+def _normalize_frame(df: pd.DataFrame, *, hk_minutes=False) -> pd.DataFrame:
     """Normalise a Futu kline DataFrame to the standard OHLCV schema.
 
     Args:
+        hk_minutes: Check native HK minutes before any missing-value repair.
         df: Raw DataFrame returned by ``request_history_kline()``.
 
     Returns:
@@ -97,6 +111,8 @@ def _normalize_frame(df: pd.DataFrame) -> pd.DataFrame:
     result.index.name = "trade_date"
     result = result[_OHLCV_COLUMNS].copy()
     result = result.apply(pd.to_numeric, errors="coerce")
+    if hk_minutes:
+        return result
     result["volume"] = result["volume"].fillna(0.0)
     result = result.dropna(subset=["open", "high", "low", "close"])
     result = result.sort_index()
@@ -105,7 +121,7 @@ def _normalize_frame(df: pd.DataFrame) -> pd.DataFrame:
 
 @register
 class FutuLoader:
-    """Fetch HK and China A-share bars from Futu OpenAPI.
+    """Fetch HK, China A-share and US bars from Futu OpenAPI.
 
     Requires FutuOpenD running locally (https://www.futunn.com/download/openAPI)
     and the environment variables ``FUTU_HOST`` / ``FUTU_PORT`` to be set.
@@ -122,6 +138,7 @@ class FutuLoader:
         self._host = cfg.futu_host
         self._port = cfg.futu_port
 
+    @availability_probe
     def is_available(self) -> bool:
         """Return True if FutuOpenD is reachable."""
         from src.config.accessor import get_env_config
@@ -184,7 +201,8 @@ class FutuLoader:
                 timeframe=interval,
                 start_date=start_date,
                 end_date=end_date,
-                fields=None,
+                fields=_OHLCV_COLUMNS if _hk_minutes(code, interval) else None,
+                source_revision=_RAW_HK_MINUTES if _hk_minutes(code, interval) else None,
             )
             if cached is not None and not cached.empty:
                 results[code] = cached.copy()
@@ -207,7 +225,10 @@ class FutuLoader:
         try:
             for code in pending:
                 futu_code = _to_futu_symbol(code)
+                strict = _hk_minutes(code, interval)
+                options = {"autype": futu.AuType.NONE} if strict else {}
                 page_key = None
+                seen_pages = set()
                 pages: List[pd.DataFrame] = []
                 failed = False
                 while True:
@@ -216,7 +237,8 @@ class FutuLoader:
                         start=start_date,
                         end=end_date,
                         ktype=ktype,
-                        max_count=10_000,
+                        max_count=1000 if strict else 10_000,
+                        **options,
                         page_req_key=page_key,
                     )
                     if ret != futu.RET_OK:
@@ -229,11 +251,22 @@ class FutuLoader:
                         pages.append(data)
                     if not next_page_key:
                         break
+                    if next_page_key in seen_pages:
+                        raise NoAvailableSourceError(f"Repeated Futu history cursor for {futu_code}")
+                    seen_pages.add(next_page_key)
                     page_key = next_page_key
 
                 if failed or not pages:
                     continue
-                normalized = _normalize_frame(pd.concat(pages, ignore_index=True))
+                native = _normalize_frame(pd.concat(pages, ignore_index=True), hk_minutes=strict)
+                if strict:
+                    normalized = _close_labelled(native, self.name, code, start_date, end_date)
+                    normalized.attrs["adjustment"] = "raw"
+                else:
+                    normalized = label_intraday_bars(
+                        native, source=self.name, code=code, interval=interval,
+                        start_date=start_date, end_date=end_date,
+                    )
                 if normalized.empty:
                     continue
                 loader_cache_put(
@@ -242,8 +275,9 @@ class FutuLoader:
                     timeframe=interval,
                     start_date=start_date,
                     end_date=end_date,
-                    fields=None,
+                    fields=_OHLCV_COLUMNS if _hk_minutes(code, interval) else None,
                     frame=normalized,
+                    source_revision=_RAW_HK_MINUTES if strict else None,
                 )
                 results[code] = normalized
         finally:

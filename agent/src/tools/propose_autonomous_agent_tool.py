@@ -14,6 +14,7 @@ if trade_repo_root() is not None:  # standalone vibetrading has no Trade stack; 
 
 class ProposeAutonomousAgentTool(BaseTool):
     name = "propose_autonomous_agent"
+    catalog_summary = "Propose an autonomous paper-trading agent for the user to confirm; it does not start one."
     description = (
         "Propose an autonomous trading agent for the user to confirm. "
         "READ-ONLY: returns a proposal card; user must confirm in the UI. "
@@ -29,8 +30,8 @@ class ProposeAutonomousAgentTool(BaseTool):
             },
             "name": {"type": "string", "description": "Display name for the agent."},
             "mandate": {"type": "string", "description": "Trading mandate / goal."},
-            "budget_inr": {"type": "number"},
-            "max_daily_loss_inr": {"type": "number"},
+            "budget_inr": {"type": "number", "description": "Capital budget in INR."},
+            "max_daily_loss_inr": {"type": "number", "description": "Daily loss limit in INR."},
             "confidence_threshold": {"type": "integer", "description": "0-100, default 75"},
             "watch_interval_min": {"type": "integer", "description": "Lightweight watch cadence, default 7"},
             "research_interval_min": {"type": "integer", "description": "Full reasoning cadence, default 90"},

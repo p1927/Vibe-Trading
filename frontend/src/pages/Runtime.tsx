@@ -1,4 +1,8 @@
+import { formatUsd } from "@/lib/formatters";
+import { connectorDiagnostic } from "@/lib/connectorDiagnostic";
+import { BrokerEvidence } from "@/components/portfolio/BrokerEvidence";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RunnerBudgetControls } from "@/components/chat/RunnerBudgetControls";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -18,6 +22,7 @@ import {
 import { api, type LiveBrokerStatus, type LiveMandateLimits, type LiveStatus, type TradingConnectorProfile, type TradingConnectorsResponse } from "@/lib/api";
 import { isAbortError } from "@/lib/abort";
 import { cn } from "@/lib/utils";
+import { StatusPill } from "@/components/StatusPill";
 
 const RUNTIME_POLL_INTERVAL_MS = 15_000;
 const RUNTIME_CLOCK_INTERVAL_MS = 1_000;
@@ -123,7 +128,8 @@ export function Runtime() {
     };
   }, [loadStatus]);
 
-  const summary = useMemo(() => summarizeRuntime(status), [status]);
+  const summary = useMemo(() => summarizeRuntime(status, nowMs), [status, nowMs]);
+  const sortedBrokers = useMemo(() => sortBrokersByStatus(status), [status]);
 
   const connectorGroups = useMemo(() => groupConnectorProfiles(connectors?.profiles ?? []), [connectors]);
 
@@ -194,7 +200,7 @@ export function Runtime() {
             <div>
               <h1 className="text-3xl font-bold tracking-tight">{t("runtime.title")}</h1>
               <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-                {t("runtime.subtitlePre")} <span className="font-mono">/live/status</span>
+                {t("runtime.subtitlePre")}
                 {t("runtime.subtitlePost")}
               </p>
             </div>
@@ -210,6 +216,8 @@ export function Runtime() {
           </button>
         </section>
 
+        <BrokerEvidence />
+
         {loading ? (
           <div className="grid gap-3 md:grid-cols-4">
             {[1, 2, 3, 4].map((item) => (
@@ -219,7 +227,7 @@ export function Runtime() {
         ) : null}
 
         {!loading && connectorsError ? (
-          <section role="alert" className="rounded-md border border-dashed border-amber-500/40 p-4 text-sm text-amber-700 dark:text-amber-300">
+          <section role="alert" className="rounded-md border border-dashed border-warning/40 p-4 text-sm text-warning">
             {connectorsError}
             {connectors ? ` ${t("runtime.connectorsLastKnown", { defaultValue: "The profiles below are the last ones read." })}` : null}
           </section>
@@ -248,8 +256,8 @@ export function Runtime() {
         ) : null}
 
         {!loading && error ? (
-          <section className="rounded-md border border-amber-500/30 bg-amber-500/5 p-5">
-            <div className="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
+          <section className="rounded-md border border-warning/30 bg-warning/5 p-5">
+            <div className="flex items-center gap-2 font-medium text-warning">
               <AlertTriangle className="h-5 w-5" />
               {t("runtime.unavailableTitle")}
             </div>
@@ -269,10 +277,10 @@ export function Runtime() {
               />
               <SummaryTile label={t("runtime.brokers")} value={String(summary.brokerCount)} tone="neutral" icon={Activity} />
               <SummaryTile
-                label={t("runtime.authorized")}
-                value={String(summary.authorizedCount)}
-                tone={summary.authorizedCount > 0 ? "success" : "neutral"}
-                icon={summary.authorizedCount > 0 ? Wifi : WifiOff}
+                label={t("runtime.unexpiredMandates")}
+                value={String(summary.mandateCount)}
+                tone="neutral"
+                icon={summary.mandateCount > 0 ? ShieldCheck : ShieldOff}
               />
               <SummaryTile
                 label={t("runtime.runners")}
@@ -290,7 +298,10 @@ export function Runtime() {
               </section>
             ) : (
               <section className="grid gap-4">
-                {status.brokers.map((broker) => (
+                {sortedBrokers.some(({ auth }) => auth.transport === "broker_sdk") && (
+                  <p className="text-sm text-muted-foreground">{t("runtime.passiveStatusHint")}</p>
+                )}
+                {sortedBrokers.map((broker) => (
                   <BrokerRuntimeCard
                     key={broker.auth.profile_id || broker.auth.broker}
                     broker={broker}
@@ -368,11 +379,42 @@ function BrokerRuntimeCard({
   const runnerAlive = broker.runner?.alive ?? false;
   const halted = globalHalted || broker.halted;
   const mandate = broker.mandate ?? null;
-  const risk = deriveRiskState(broker, globalHalted, t);
+  const risk = deriveRiskState(broker, globalHalted, t, nowMs);
   const mandateCountdown = formatCountdown(mandate?.expires_at, t, nowMs);
 
-  if (broker.auth.transport === "broker_sdk") {
-    return <SdkBrokerRuntimeCard broker={broker} t={t} onRefresh={onRefresh} />;
+  const sdk = broker.auth.transport === "broker_sdk";
+  const mandatePanel = (
+    <RuntimePanel title={t("runtime.mandate")} icon={mandate ? ShieldCheck : ShieldOff}>
+      {mandate ? (
+        <>
+          {!sdk && <KeyValue label={t("runtime.account")} value={mandate.account_ref || t("runtime.unrecorded")} />}
+          <KeyValue label={t("runtime.expiry")} value={mandate.expired ? t("runtime.expired") : mandateCountdown} />
+          <KeyValue label={t("runtime.limits")} value={summarizeLimits(mandate.limits, t)} />
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t("runtime.noMandate")}</p>
+      )}
+    </RuntimePanel>
+  );
+
+  if (sdk) {
+    return (
+      <SdkBrokerRuntimeCard broker={broker} t={t} onRefresh={onRefresh}>
+        {(mandate || runnerAlive || broker.decision_budget || (broker.halted && !globalHalted)) ? (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {mandatePanel}
+            <RuntimePanel title={t("runtime.riskStateTitle")} icon={risk.icon}>
+              <div className="flex flex-wrap gap-2">
+                <StatusPill label={risk.label} tone={risk.tone} />
+                <StatusPill label={runnerAlive ? t("runtime.runnerAlive") : t("runtime.runnerStopped")} tone="neutral" />
+              </div>
+              <p className="text-sm text-muted-foreground">{risk.description}</p>
+              <KeyValue label={t("runtime.lastTick")} value={formatLastTick(broker.runner?.last_tick, broker.runner?.last_tick_age_seconds, t, nowMs)} />
+            </RuntimePanel>
+          </div>
+        ) : halted ? <StatusPill label={t("runtime.haltedPill")} tone="danger" /> : null}
+      </SdkBrokerRuntimeCard>
+    );
   }
 
   return (
@@ -405,27 +447,18 @@ function BrokerRuntimeCard({
           <KeyValue label={t("runtime.profileType")} value={broker.auth.is_live_broker ? t("runtime.recognized") : t("runtime.unknown")} />
         </RuntimePanel>
 
-        <RuntimePanel title={t("runtime.mandate")} icon={mandate ? ShieldCheck : ShieldOff}>
-          {mandate ? (
-            <>
-              <KeyValue label={t("runtime.account")} value={mandate.account_ref || t("runtime.unrecorded")} />
-              <KeyValue label={t("runtime.expiry")} value={mandate.expired ? t("runtime.expired") : mandateCountdown} />
-              <KeyValue label={t("runtime.limits")} value={summarizeLimits(mandate.limits, t)} />
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t("runtime.noMandate")}</p>
-          )}
-        </RuntimePanel>
+        {mandatePanel}
 
         <RuntimePanel title={t("runtime.riskStateTitle")} icon={risk.icon}>
           <p className="text-sm text-muted-foreground">{risk.description}</p>
         </RuntimePanel>
       </div>
+      <div className="mt-3"><RunnerBudgetControls broker={brokerKey} budget={broker.decision_budget} running={runnerAlive} onRefresh={() => { void onRefresh(); }} /></div>
     </article>
   );
 }
 
-function SdkBrokerRuntimeCard({ broker, t, onRefresh }: { broker: LiveBrokerStatus; t: TFunction; onRefresh: () => Promise<void> }) {
+function SdkBrokerRuntimeCard({ broker, t, onRefresh, children }: { children: ReactNode; broker: LiveBrokerStatus; t: TFunction; onRefresh: () => Promise<void> }) {
   const auth = broker.auth;
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -438,11 +471,11 @@ function SdkBrokerRuntimeCard({ broker, t, onRefresh }: { broker: LiveBrokerStat
     setVerifyError(null);
     try {
       await api.verifyConnector(profileId);
-      await onRefresh();
     } catch {
       setVerifyError(t("runtime.connectorVerifyFailed"));
     } finally {
       setVerifying(false);
+      await onRefresh();
     }
   }, [onRefresh, profileId, t, verifying]);
 
@@ -471,6 +504,8 @@ function SdkBrokerRuntimeCard({ broker, t, onRefresh }: { broker: LiveBrokerStat
         ) : null}
       </div>
 
+      {auth.broker === "etoro" && (state.kind === "not_configured" || !auth.environment_identity) &&
+        <p className="mt-2 text-sm text-muted-foreground">{t("runtime.pathSeparatedKeyBound")}</p>}
       {state.kind === "not_configured" ? (
         <ConnectorMissingSetup broker={auth.broker} t={t} />
       ) : (
@@ -490,44 +525,52 @@ function SdkBrokerRuntimeCard({ broker, t, onRefresh }: { broker: LiveBrokerStat
           </RuntimePanel>
         </div>
       )}
+      {children}
       {verifyError ? <p role="alert" className="mt-3 text-sm text-danger">{verifyError}</p> : null}
     </article>
   );
 }
 
+type ConnectorKind = "sandbox_positions_checked" | "setup_checked" | "positions_checked" | "account_checked" | "not_configured" | "ready" | "connected" | "error" | "unknown";
+
+function connectorKind(auth: LiveBrokerStatus["auth"]): ConnectorKind {
+  if (auth.connection_state === "not_configured" || auth.configured === false) return "not_configured";
+  if (auth.connection_state === "connected") return "connected";
+  if (auth.connection_state === "sandbox_positions_checked") return "sandbox_positions_checked";
+  if (auth.connection_state === "setup_checked" || auth.connection_state === "positions_checked" ||
+      auth.connection_state === "account_checked") return auth.connection_state;
+  if (auth.connection_state === "error") return "error";
+  if (auth.connection_state === "ready") return "ready";
+  return "unknown";
+}
+
 function connectorState(auth: LiveBrokerStatus["auth"], t: TFunction): {
-  kind: "not_configured" | "ready" | "connected" | "error" | "unknown";
+  kind: ConnectorKind;
   label: string;
   tone: "success" | "danger" | "warning" | "neutral";
   action?: "runtime.verifyConnection" | "runtime.retry";
 } {
-  if (auth.connection_state === "connected") {
+  const kind = connectorKind(auth);
+  if (kind === "setup_checked") return { kind, label: t("runtime.setupChecked"), tone: "neutral" };
+  if (kind === "account_checked") return { kind, label: t("runtime.accountChecked"), tone: "success" };
+  if (kind === "sandbox_positions_checked") return { kind, label: t("runtime.sandboxPositionsChecked"), tone: "neutral", action: "runtime.verifyConnection" };
+  if (kind === "positions_checked") return { kind, label: t("runtime.positionsChecked"), tone: "success" };
+  if (kind === "connected") {
     if (isReadOnlyCompatible(auth)) {
-      return { kind: "connected", label: t("runtime.connectedReadOnly"), tone: "success" };
+      return { kind, label: t("runtime.connectedReadOnly"), tone: "success" };
     }
-    return { kind: "connected", label: t("runtime.connectedAccessUnknown"), tone: "neutral" };
+    return { kind, label: t("runtime.connectedAccessUnknown"), tone: "neutral" };
   }
-  if (auth.connection_state === "not_configured" || auth.configured === false) {
-    return { kind: "not_configured", label: t("runtime.notConfigured"), tone: "neutral" };
+  if (kind === "not_configured") {
+    return { kind, label: t("runtime.notConfigured"), tone: "neutral" };
   }
-  if (auth.connection_state === "error") {
-    return { kind: "error", label: t("runtime.connectionFailed"), tone: "danger", action: "runtime.retry" };
+  if (kind === "error") {
+    return { kind, label: t("runtime.connectionFailed"), tone: "danger", action: "runtime.retry" };
   }
-  if (auth.connection_state === "ready") {
-    return { kind: "ready", label: t("runtime.readyToVerify"), tone: "warning", action: "runtime.verifyConnection" };
+  if (kind === "ready") {
+    return { kind, label: t("runtime.readyToVerify"), tone: "warning", action: "runtime.verifyConnection" };
   }
-  return { kind: "unknown", label: t("runtime.connectorStatusUnavailable"), tone: "neutral" };
-}
-
-function connectorDiagnostic(errorCode: string | null | undefined, t: TFunction): string {
-  switch (errorCode) {
-    case "credentials_partial": return t("runtime.diagnosticCredentialsPartial");
-    case "credentials_conflict": return t("runtime.diagnosticCredentialsConflict");
-    case "sdk_missing": return t("runtime.diagnosticSdkMissing");
-    case "authentication_failed": return t("runtime.diagnosticAuthenticationFailed");
-    case "network_unreachable": return t("runtime.diagnosticNetworkUnreachable");
-    default: return t("runtime.diagnosticBrokerError");
-  }
+  return { kind, label: t("runtime.connectorStatusUnavailable"), tone: "neutral" };
 }
 
 function formatSdkState(installed: boolean | null | undefined, t: TFunction): string {
@@ -580,11 +623,11 @@ function ConnectorMissingSetup({ broker, t }: { broker: string; t: TFunction }) 
 }
 
 function isReadCapability(capability: string): boolean {
-  return capability.endsWith(".read");
+  return capability.endsWith(".read") || capability === "instruments.search";
 }
 
 function isReadOnlyCompatible(auth: LiveBrokerStatus["auth"]): boolean {
-  if (auth.connection_state !== "connected") return false;
+  if (auth.configured === false || auth.connection_state !== "connected") return false;
   if (auth.readonly !== true) return false;
   if (!auth.profile_id?.endsWith("-readonly")) return false;
   if (!auth.capabilities?.length) return false;
@@ -598,6 +641,7 @@ function formatCapabilities(auth: LiveBrokerStatus["auth"], t: TFunction): strin
     "orders.read": t("runtime.capabilityOpenOrders"),
     "quotes.read": t("runtime.capabilityQuotes"),
     "history.read": t("runtime.capabilityHistory"),
+    "instruments.search": t("runtime.capabilityLookup"),
   };
   const readCapabilities = auth.capabilities?.filter(isReadCapability) ?? [];
   const rendered = readCapabilities.map((capability) => labels[capability] || capability).join(", ");
@@ -628,34 +672,47 @@ function KeyValue({ label, value }: { label: string; value: string }) {
   );
 }
 
-function StatusPill({ label, tone }: { label: string; tone: "success" | "danger" | "warning" | "neutral" }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded px-2 py-0.5 text-xs font-medium",
-        tone === "success" && "bg-success/10 text-success",
-        tone === "danger" && "bg-danger/10 text-danger",
-        tone === "warning" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-        tone === "neutral" && "bg-muted text-muted-foreground",
-      )}
-    >
-      {label}
-    </span>
-  );
+function unexpiredMandate(broker: LiveBrokerStatus, nowMs: number) {
+  const mandate = broker.mandate;
+  return mandate?.expired === false && (!mandate.broker || mandate.broker === broker.auth.broker)
+    && !!mandate.expires_at && Date.parse(mandate.expires_at) > nowMs;
 }
 
-function summarizeRuntime(status: LiveStatus | null) {
+function summarizeRuntime(status: LiveStatus | null, nowMs: number) {
   const brokers = status?.brokers || [];
   return {
     brokerCount: brokers.length,
-    authorizedCount: brokers.filter(
-      (broker) => broker.auth.oauth_token_present || broker.auth.connection_state === "connected",
+    mandateCount: brokers.filter(
+      (broker) => unexpiredMandate(broker, nowMs),
     ).length,
     runningCount: brokers.filter((broker) => broker.runner?.alive).length,
   };
 }
 
-function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFunction): {
+function connectorRank(broker: LiveBrokerStatus, globalHalted: boolean): number {
+  const auth = broker.auth;
+  if (auth.transport === "broker_sdk") {
+    const kind = connectorKind(auth);
+    if (broker.mandate || broker.runner?.alive || kind === "connected" ||
+        kind === "account_checked" || kind === "positions_checked") return 0;
+    if (kind === "setup_checked" || kind === "sandbox_positions_checked") return 2;
+    if (kind === "error") return 1;
+    if (kind === "ready") return 2;
+    return auth.sdk_installed === true ? 3 : 4;
+  }
+  if (auth.oauth_token_present || broker.runner?.alive || broker.mandate) return 0;
+  // `halted` is true for every broker while the global kill switch is set, so a broker's
+  // own switch is only visible when the global one is clear.
+  return broker.halted && !globalHalted ? 1 : 4;
+}
+
+function sortBrokersByStatus(status: LiveStatus | null): LiveBrokerStatus[] {
+  const globalHalted = status?.global_halted ?? false;
+  // Stable sort: peers keep the backend's alphabetical order, so a refresh never reshuffles them.
+  return [...(status?.brokers || [])].sort((a, b) => connectorRank(a, globalHalted) - connectorRank(b, globalHalted));
+}
+
+function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFunction, nowMs: number): {
   label: string;
   tone: "success" | "danger" | "warning" | "neutral";
   icon: typeof Activity;
@@ -669,7 +726,15 @@ function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFu
       description: t("runtime.riskHaltedDesc"),
     };
   }
-  if (broker.runner?.alive && broker.mandate && !broker.mandate.expired) {
+  if (broker.mandate && !broker.mandate.limits?.allowed_symbols?.length) {
+    return {
+      label: t("runtime.riskDormant"),
+      tone: "warning",
+      icon: ShieldOff,
+      description: t("runtime.renewSymbols"),
+    };
+  }
+  if (broker.runner?.alive && unexpiredMandate(broker, nowMs)) {
     return {
       label: t("runtime.riskActive"),
       tone: "success",
@@ -677,7 +742,7 @@ function deriveRiskState(broker: LiveBrokerStatus, globalHalted: boolean, t: TFu
       description: t("runtime.riskActiveDesc"),
     };
   }
-  if (broker.auth.oauth_token_present && broker.mandate && !broker.mandate.expired) {
+  if (unexpiredMandate(broker, nowMs)) {
     return {
       label: t("runtime.riskIdle"),
       tone: "warning",
@@ -697,15 +762,17 @@ function summarizeLimits(limits: LiveMandateLimits | undefined, t: TFunction): s
   if (!limits) return t("runtime.limitsUnavailable");
   const parts: string[] = [];
   if (typeof limits.max_order_notional_usd === "number") parts.push(`${formatUsd(limits.max_order_notional_usd)}${t("runtime.perOrder")}`);
+  if (typeof limits.account_funding_usd === "number") parts.push(`${t("mandate.fundingBasis")} ${formatUsd(limits.account_funding_usd)}`);
   if (typeof limits.max_total_exposure_usd === "number") parts.push(`${formatUsd(limits.max_total_exposure_usd)} ${t("runtime.exposure")}`);
   if (typeof limits.max_trades_per_day === "number") parts.push(`${limits.max_trades_per_day}${t("runtime.perDay")}`);
   if (typeof limits.max_leverage === "number") parts.push(`${limits.max_leverage}${t("runtime.leverageSuffix")}`);
   if (limits.allowed_instruments?.length) parts.push(limits.allowed_instruments.join(", "));
+  if (limits.allowed_symbols) {
+    parts.push(limits.allowed_symbols.length
+      ? t("runtime.allowedSymbols", { symbols: limits.allowed_symbols.join(", ") })
+      : t("runtime.renewSymbols"));
+  }
   return parts.join(" · ") || t("runtime.limitsUnavailable");
-}
-
-function formatUsd(value: number): string {
-  return `$${value.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 }
 
 function formatCountdown(iso: string | undefined, t: TFunction, nowMs: number): string {
@@ -835,7 +902,7 @@ function ConnectorGroupCard({
             </p>
           ) : null}
           {selectedCheck.warning || selectedCheck.token_sync_warning ? (
-            <p className="text-amber-700 dark:text-amber-300">
+            <p className="text-warning">
               {t("runtime.openalgoTokenSyncWarning")}: {selectedCheck.warning || selectedCheck.token_sync_warning}
             </p>
           ) : null}
@@ -866,7 +933,7 @@ function ConnectorGroupCard({
                   <p className="font-mono text-xs text-muted-foreground">{profile.id}</p>
                   {profile.notes ? <p className="text-xs text-muted-foreground">{profile.notes}</p> : null}
                   {check ? (
-                    <p className={cn("text-xs", check.status === "ok" ? "text-success" : "text-amber-700 dark:text-amber-300")}>
+                    <p className={cn("text-xs", check.status === "ok" ? "text-success" : "text-warning")}>
                       {check.status === "ok" ? t("runtime.connectorCheckOk") : t("runtime.connectorCheckError")}
                       {check.error ? ` — ${check.error}` : ""}
                     </p>

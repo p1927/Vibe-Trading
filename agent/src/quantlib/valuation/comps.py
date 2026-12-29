@@ -153,16 +153,6 @@ _EV_MULTIPLES: frozenset[str] = frozenset({"ev_ebitda", "ev_ebit", "ev_sales"})
 #: carries an explicit warning saying so.
 MIN_ROBUST_COMPS: int = 3
 
-#: Names of the EV bridge's optional line items, in the order they appear in
-#: the formula. A caller who does not supply one of these is NOT asserting it
-#: is zero -- see `EVBridgeResult.omitted_components`.
-_EV_BRIDGE_OPTIONAL_FIELDS: tuple[str, ...] = (
-    "minority_interest",
-    "preferred_stock",
-    "investments_in_associates",
-)
-
-
 @dataclass(frozen=True)
 class FlowMetricPeriods:
     """Raw fiscal-period figures for one flow metric (EBITDA, EBIT, Sales, ...).
@@ -384,14 +374,10 @@ def _bridge_delta(
         `(delta, omitted_components)`.
     """
     omitted: list[str] = []
-    if not math.isfinite(total_debt):
-        raise ValuationError(
-            f"comps: total_debt must be a finite number, got {total_debt!r}"
-        )
-    if not math.isfinite(cash_and_equivalents):
-        raise ValuationError(
-            f"comps: cash_and_equivalents must be a finite number, got {cash_and_equivalents!r}"
-        )
+    total_debt = _require_nonnegative(total_debt, "total_debt")
+    cash_and_equivalents = _require_nonnegative(
+        cash_and_equivalents, "cash_and_equivalents"
+    )
     total = total_debt - cash_and_equivalents
     for name, value in (
         ("minority_interest", minority_interest),
@@ -401,13 +387,26 @@ def _bridge_delta(
         if value is None:
             omitted.append(name)
             continue
-        if not math.isfinite(value):
-            raise ValuationError(
-                f"comps: {name} must be a finite number, got {value!r}"
-            )
+        value = _require_nonnegative(value, name)
         sign = -1.0 if name == "investments_in_associates" else 1.0
         total += sign * value
     return total, tuple(omitted)
+
+
+def _require_nonnegative(value: float, name: str) -> float:
+    """Check a value that is a signed bridge formula's magnitude, so must be >= 0.
+
+    A negative magnitude here would silently flip the sign the bridge
+    formula already applies (e.g. negative cash would be ADDED to EV
+    instead of subtracted) -- the same guard `dcf.equity_bridge` applies
+    to these identical fields.
+    """
+    if not math.isfinite(value) or value < 0.0:
+        raise ValuationError(
+            f"comps: {name} must be supplied as a non-negative magnitude "
+            f"(its sign is applied by the bridge formula), got {value!r}"
+        )
+    return value
 
 
 def enterprise_value(
@@ -685,8 +684,8 @@ class TargetCompany:
 
     Raises:
         ValuationError: If `diluted_shares_outstanding` is not a finite
-            positive number, or `eps_basis` is not recognised, or `name` is
-            blank.
+            positive number, `book_value_of_equity` is not finite, or
+            `eps_basis` is not recognised, or `name` is blank.
     """
 
     name: str
@@ -707,6 +706,12 @@ class TargetCompany:
         _require_name(self.name, "comps.TargetCompany")
         _require_eps_basis(self.eps_basis, "comps.TargetCompany")
         require_positive(self.diluted_shares_outstanding, "diluted_shares_outstanding", "comps.TargetCompany")
+        # A peer with a non-finite book is excluded from P/B; the target has no
+        # such fallback, so a NaN book would price every P/B quantile as NaN.
+        if not math.isfinite(self.book_value_of_equity):
+            raise ValuationError(
+                f"comps.TargetCompany: book_value_of_equity must be finite, got {self.book_value_of_equity!r}"
+            )
 
 
 @dataclass(frozen=True)

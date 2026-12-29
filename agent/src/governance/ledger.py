@@ -53,6 +53,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Iterator, Mapping
@@ -331,10 +332,10 @@ def _lock_exclusive(handle: BinaryIO) -> None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         return
     if msvcrt is not None:  # pragma: no cover - exercised on Windows CI
-        handle.seek(0, os.SEEK_END)
-        if handle.tell() == 0:
-            handle.write(b"\0")
-            handle.flush()
+        # Windows byte-range locks are valid beyond EOF, so an empty ledger is
+        # locked at offset 0 WITHOUT writing anything. Writing a b"\0" sentinel
+        # made the chain walk see a malformed line 0 and refuse every first
+        # append with LedgerCorruptionError.
         handle.seek(0)
         msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
         return
@@ -433,7 +434,9 @@ def append_record(
                     start_prev = str(tail[-1]["record_hash"])
 
             verification, last_seq, last_hash = _walk_chain(
-                _iter_parsed_lines(existing_text.splitlines()),
+                # JSONL records are separated by LF; Unicode line separators
+                # may occur inside a JSON string and are not record breaks.
+                _iter_parsed_lines(existing_text.split("\n")),
                 start_seq=start_seq,
                 start_prev_hash=start_prev,
             )
@@ -480,7 +483,8 @@ def _read_raw_records(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     records: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    # Keep U+2028/U+2029 inside JSON string values; only LF terminates JSONL.
+    for line in path.read_text(encoding="utf-8").split("\n"):
         stripped = line.strip()
         if not stripped:
             continue
@@ -604,10 +608,16 @@ def archive_segments(path: Path) -> list[Path]:
         path: Active ledger path, e.g. ``.../audit_chain.jsonl``.
 
     Returns:
-        Sorted archive paths. Sorting is lexicographic over a zero-padded
-        counter, which is why the counter is padded.
+        Archive paths in numeric counter order, including counters wider than
+        the minimum padding after segment 9999.
     """
-    return sorted(path.parent.glob(f"{path.stem}.[0-9]" + "[0-9]" * (ARCHIVE_SUFFIX_WIDTH - 1) + path.suffix))
+    pattern = re.compile(rf"{re.escape(path.stem)}\.(\d{{{ARCHIVE_SUFFIX_WIDTH},}}){re.escape(path.suffix)}")
+    numbered = []
+    for candidate in path.parent.iterdir() if path.parent.exists() else ():
+        match = pattern.fullmatch(candidate.name)
+        if match:
+            numbered.append((int(match[1]), candidate))
+    return [candidate for _, candidate in sorted(numbered)]
 
 
 def rotate_if_needed(
@@ -634,31 +644,66 @@ def rotate_if_needed(
     Args:
         path: Active ledger path.
         max_bytes: Size at or above which the active file is sealed.
-        fsync: Whether to fsync the directory after the rename.
+        fsync: Whether to fsync the directory after sealing the segment.
 
     Returns:
         The archive path when a rotation happened, else None.
 
     Raises:
         ValueError: If ``max_bytes`` is not positive.
-        LedgerCorruptionError: If the active chain is broken -- a corrupt
-            ledger is sealed by nobody; fix or quarantine it deliberately.
+        LedgerCorruptionError: If the history is broken, sealed segments
+            included -- a corrupt ledger is sealed by nobody; fix or
+            quarantine it deliberately.
     """
     if max_bytes <= 0:
         raise ValueError(f"max_bytes must be positive, got {max_bytes}")
     if not path.exists() or path.stat().st_size < max_bytes:
         return None
 
-    result = verify_chain(path)
+    # The whole history, not just the active file: after an earlier rotation
+    # the active file legitimately starts mid-chain (its first record carries
+    # the sealed segment's seq+1 and prev_record_hash), so a single-file walk
+    # reads that healthy continuation as a seq_gap and would refuse every
+    # rotation after the first.
+    result = verify_chain_with_archives(path)
     if not result.ok:
         raise LedgerCorruptionError(result.first_break)
 
-    counter = len(archive_segments(path)) + 1
+    segments = archive_segments(path)
+    counter = int(segments[-1].stem.rsplit(".", 1)[1]) + 1 if segments else 1
     archive = path.with_name(f"{path.stem}.{counter:0{ARCHIVE_SUFFIX_WIDTH}d}{path.suffix}")
-    path.rename(archive)
+    # link() fails atomically if the destination exists; rename() can replace
+    # a sealed segment on POSIX. A crash between link and unlink retains both
+    # copies and is detected as a duplicate sequence rather than losing data.
+    os.link(path, archive)
+    path.unlink()
     if fsync:
         _fsync_dir(path.parent)
     return archive
+
+
+def _iter_all_segment_lines(
+    path: Path,
+) -> Iterator[tuple[int, dict[str, Any] | None, str | None]]:
+    """Like :func:`_iter_parsed_lines`, chained across every sealed segment and
+    then the active file, with one continuous index over the concatenation.
+
+    Delegates the actual parsing to :func:`_iter_parsed_lines` so a malformed
+    line anywhere in the history is reported the same clean, structured way a
+    single-file :func:`verify_chain` call already reports one -- rather than
+    an uncaught ``json.JSONDecodeError`` escaping to the caller, which a
+    from-scratch ``json.loads`` loop over the concatenated lines used to do.
+    """
+    offset = 0
+    for segment in [*archive_segments(path), path]:
+        if not segment.exists():
+            continue
+        lines = segment.read_text(encoding="utf-8").split("\n")
+        for local_index, record, parse_error in _iter_parsed_lines(lines):
+            yield offset + local_index, record, parse_error
+            if parse_error is not None:
+                return
+        offset += len(lines)
 
 
 def verify_chain_with_archives(path: Path) -> ChainVerificationResult:
@@ -677,61 +722,5 @@ def verify_chain_with_archives(path: Path) -> ChainVerificationResult:
         ``index`` of a break is its position in that concatenation, not in any
         one file.
     """
-    records: list[dict[str, Any]] = []
-    for segment in [*archive_segments(path), path]:
-        if not segment.exists():
-            continue
-        for line in segment.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                records.append(json.loads(line))
-
-    if not records:
-        return ChainVerificationResult(ok=True, record_count=0, first_break=None)
-
-    prev_hash = GENESIS_PREV_HASH
-    for index, record in enumerate(records):
-        expected_seq = index + 1
-        if record.get("seq") != expected_seq:
-            return ChainVerificationResult(
-                ok=False,
-                record_count=len(records),
-                first_break=ChainBreak(
-                    index=index,
-                    seq=record.get("seq"),
-                    reason="seq_gap",
-                    detail=f"expected seq={expected_seq}, found {record.get('seq')!r}",
-                ),
-            )
-        if record.get("prev_record_hash") != prev_hash:
-            return ChainVerificationResult(
-                ok=False,
-                record_count=len(records),
-                first_break=ChainBreak(
-                    index=index,
-                    seq=record.get("seq"),
-                    reason="prev_hash_mismatch",
-                    detail=(
-                        f"expected prev_record_hash={prev_hash!r}, "
-                        f"found {record.get('prev_record_hash')!r}"
-                    ),
-                ),
-            )
-        payload = {
-            k: v for k, v in record.items()
-            if k not in ("seq", "prev_record_hash", "record_hash")
-        }
-        recomputed = compute_record_hash(record["seq"], record["prev_record_hash"], payload)
-        if recomputed != record.get("record_hash"):
-            return ChainVerificationResult(
-                ok=False,
-                record_count=len(records),
-                first_break=ChainBreak(
-                    index=index,
-                    seq=record.get("seq"),
-                    reason="record_hash_mismatch",
-                    detail=f"stored {record.get('record_hash')!r}, recomputed {recomputed!r}",
-                ),
-            )
-        prev_hash = record["record_hash"]
-
-    return ChainVerificationResult(ok=True, record_count=len(records), first_break=None)
+    result, _, _ = _walk_chain(_iter_all_segment_lines(path))
+    return result

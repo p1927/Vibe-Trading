@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from src.agent.progress import (
+from src.kernel.progress import (
     HeartbeatTimer,
     ProgressEvent,
     _get_emitter,
@@ -38,6 +38,22 @@ def test_progress_event_to_dict_round_trip() -> None:
     assert d["message"] == "page 3"
     assert d["elapsed_s"] == 1.23
     assert "ts" in d
+
+
+def test_progress_event_detail_is_serialized_only_when_present() -> None:
+    """A client reads machine facts from ``detail``; an event without one omits the key."""
+    from src.kernel.progress import ProgressEvent, _set_emitter, emit_progress
+
+    assert "detail" not in ProgressEvent(stage="fetch").to_dict()
+    assert ProgressEvent(stage="simulate", detail={"engine_market": "a_share"}).to_dict()["detail"] == {
+        "engine_market": "a_share"}
+    seen = []
+    _set_emitter(seen.append)
+    try:
+        emit_progress("simulate", detail={"engine_market": "crypto"})
+    finally:
+        _set_emitter(None)
+    assert seen[0].detail == {"engine_market": "crypto"} and seen[0].message == ""
 
 
 def test_progress_event_is_immutable() -> None:
@@ -142,11 +158,18 @@ def test_heartbeat_timer_clamps_short_interval() -> None:
     assert timer._interval >= 0.5  # implementation detail but worth pinning
 
 
+@pytest.fixture
+def capture_progress_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Allow pytest to capture warnings even after an interactive CLI configured file logging."""
+    monkeypatch.setattr(logging.getLogger("src"), "propagate", True)
+
+
+@pytest.mark.usefixtures("capture_progress_logs")
 def test_heartbeat_timer_logs_warning_when_clamped(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Clamping a sub-0.5s interval emits exactly one warning record."""
-    with caplog.at_level(logging.WARNING, logger="src.agent.progress"):
+    with caplog.at_level(logging.WARNING, logger="src.kernel.progress"):
         HeartbeatTimer("x", interval=0.01, emit=lambda d: None)
     clamp_records = [
         r for r in caplog.records if "clamped" in r.getMessage()
@@ -155,11 +178,12 @@ def test_heartbeat_timer_logs_warning_when_clamped(
     assert clamp_records[0].levelno == logging.WARNING
 
 
+@pytest.mark.usefixtures("capture_progress_logs")
 def test_heartbeat_timer_no_warning_when_interval_ok(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A valid interval (>= 0.5s) must not log the clamp warning."""
-    with caplog.at_level(logging.WARNING, logger="src.agent.progress"):
+    with caplog.at_level(logging.WARNING, logger="src.kernel.progress"):
         HeartbeatTimer("x", interval=1.5, emit=lambda d: None)
     assert not any("clamped" in r.getMessage() for r in caplog.records)
 

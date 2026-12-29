@@ -11,12 +11,14 @@ from typing import Any
 
 import pytest
 
-from src.providers.chat import ChatLLM, LLMRuntimeSnapshot
+from src.kernel.contracts import LLMRuntimeSnapshot
+from src.providers.chat import ChatLLM
 
 
 def _client(provider: str, model: str = "MiniMax-M3") -> ChatLLM:
     client = ChatLLM.__new__(ChatLLM)
     client.model_name = model
+    client.policy = None
     client.runtime_snapshot = LLMRuntimeSnapshot(
         provider=provider, configured_model=model, reasoning_effort=""
     )
@@ -55,7 +57,8 @@ def test_build_fallback_resolves_configured_cross_provider_adapter(monkeypatch) 
     )
     built: dict[str, Any] = {}
 
-    def _fake_init(self, model_name=None, *, provider=None):
+    def _fake_init(self, model_name=None, *, policy, snapshot):
+        provider = snapshot.provider
         built["model_name"] = model_name
         built["provider"] = provider
         self.model_name = model_name
@@ -111,7 +114,7 @@ def test_build_fallback_none_when_fallback_construction_raises(monkeypatch) -> N
         provider_configured={"nvidia": lambda: True},
     )
 
-    def _raise_init(self, model_name=None, *, provider=None):
+    def _raise_init(self, model_name=None, **kwargs):
         raise RuntimeError("NVIDIA_API_KEY is not set")
 
     monkeypatch.setattr(ChatLLM, "__init__", _raise_init)

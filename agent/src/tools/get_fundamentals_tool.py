@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+
+from src.tools.tool_errors import tool_error as _error
+from src.utils.json_values import json_scalar as _json_safe
 import json
 import logging
-import math
 from typing import Any
 
 import pandas as pd
 
+from backtest.loaders._fundamental_schema import list_supported_fields, resolve_field
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
 
 logger = logging.getLogger(__name__)
@@ -18,29 +22,7 @@ _VALID_FREQS = ("annual", "quarterly", "ttm")
 # ``eastmoney``/``tushare`` here made the agent pick a source the loader rejects
 # at runtime.
 _VALID_SOURCES = ("auto", "sec")
-
-
-def _error(message: str) -> str:
-    """Build the failure envelope as a JSON string.
-
-    Args:
-        message: Human-readable error description.
-
-    Returns:
-        A strict JSON ``{"ok": false, "error": ...}`` string.
-    """
-    return json.dumps({"ok": False, "error": message}, ensure_ascii=False)
-
-
-def _json_safe(value: Any) -> Any:
-    """Convert provider/scalar values to strict-JSON-safe values."""
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-    if hasattr(value, "item"):
-        value = value.item()
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    return value
+_SUPPORTED_FIELDS = list_supported_fields()
 
 
 def _frame_records(df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -67,10 +49,10 @@ class GetFundamentalsTool(BaseTool):
     name = "get_fundamentals"
     description = (
         "Fetch PIT-safe fundamental fields as daily wide panels aligned by filed "
-        "date. Returns {field: date x symbol records}. Fields use the unified "
-        "fundamental schema, e.g. roe, gross_profitability, net_income, "
-        "shares_diluted. Default freq is ttm and PIT mode is on."
+        "date. Returns {field: date x symbol records}. Unknown fields are reported "
+        "while supported fields still load. Default freq is ttm and PIT mode is on."
     )
+    catalog_summary = "Fetch US point-in-time fundamentals as daily date-by-symbol panels; for filed statements use get_financial_statements."
     parameters = {
         "type": "object",
         "properties": {
@@ -86,7 +68,10 @@ class GetFundamentalsTool(BaseTool):
             "fields": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": 'Unified schema fields, e.g. ["roe", "net_income"].',
+                "description": (
+                    f"Supported fields: {', '.join(_SUPPORTED_FIELDS)}. "
+                    "An optional fund: prefix is accepted."
+                ),
             },
             "start": {
                 "type": "string",
@@ -123,6 +108,7 @@ class GetFundamentalsTool(BaseTool):
     }
     repeatable = True
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Validate inputs, call the loader, and return a JSON envelope.
 
@@ -145,7 +131,21 @@ class GetFundamentalsTool(BaseTool):
             return _error("fields must be a non-empty list of strings")
         if any(not isinstance(field, str) or not field.strip() for field in fields):
             return _error("every field must be a non-empty string")
-        fields = [field.strip() for field in fields]
+        known_fields = []
+        unknown_fields = []
+        for value in fields:
+            field = value.strip()
+            try:
+                resolve_field(field.removeprefix("fund:"))
+            except ValueError:
+                unknown_fields.append(field)
+            else:
+                known_fields.append(field)
+        if not known_fields:
+            return _error(
+                f"Unknown fundamental fields: {', '.join(unknown_fields)}. "
+                f"Supported fields: {', '.join(_SUPPORTED_FIELDS)}."
+            )
 
         start = kwargs.get("start")
         end = kwargs.get("end")
@@ -179,7 +179,7 @@ class GetFundamentalsTool(BaseTool):
 
             panel = load_fundamental_panel(
                 symbols=symbols,
-                fields=fields,
+                fields=known_fields,
                 start=start.strip(),
                 end=end.strip(),
                 freq=freq,
@@ -204,7 +204,10 @@ class GetFundamentalsTool(BaseTool):
             "freq": freq,
             "pit": pit,
             "symbols": symbols,
-            "fields": fields,
+            "fields": known_fields,
             "data": data,
         }
+        if unknown_fields:
+            envelope["unknown_fields"] = unknown_fields
+            envelope["supported_fields"] = _SUPPORTED_FIELDS
         return json.dumps(envelope, ensure_ascii=False, indent=2, allow_nan=False)

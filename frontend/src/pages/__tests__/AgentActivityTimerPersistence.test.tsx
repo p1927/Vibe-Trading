@@ -2,21 +2,23 @@ import { act, render, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { Agent } from "../Agent";
 import { useAgentStore } from "@/stores/agent";
+import { useSessionsStore } from "@/stores/sessions";
 
 // Regression test for: the "Working · 51s · 12 steps" elapsed clock restarting
 // at 0s when the user navigates to another tab (Runtime, Scheduled, …) and
 // back while an attempt is still running. The same-session re-hydrate path
 // (#229) resets the live activity so SSE replay can rebuild its steps, but the
-// attempt's start time is not recoverable from replay once the ring buffer has
-// rotated past `attempt.started`, so it must survive the reset. Independently,
-// a replayed `attempt.started` now carries the backend's wall-clock start so a
+// attempt's start time is not recoverable from replay once the active stream has
+// rotated past `run.started`, so it must survive the reset. Independently,
+// a replayed `run.started` now carries the backend's wall-clock start so a
 // fresh client resumes the clock from the real start rather than from now.
 
 const apiMock = vi.hoisted(() => ({
   getGoal: vi.fn(),
   getLLMSettings: vi.fn(),
-  getRun: vi.fn(),
-  getSessionMessages: vi.fn(),
+  getRunPreview: vi.fn(),
+  getSessionThread: vi.fn(),
+  autoTitleSession: vi.fn(),
   sseUrl: vi.fn((sid: string) => `/sessions/${sid}/events`),
 }));
 
@@ -26,9 +28,18 @@ const sseMock = vi.hoisted(() => ({
   onStatusChange: vi.fn(),
 }));
 
+// The fork's research drawer reads its own endpoints; these tests are about the chat.
+vi.mock("@/components/research/ContextDrawer", async (original) => ({
+  ...(await original<object>()),
+  ContextDrawer: () => null,
+}));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-  return { ...actual, api: apiMock };
+  const { threadFixture } = await import("./threadFixture");
+  return { ...actual, api: { ...apiMock,
+    getSessionThread: async (sid: string) => threadFixture(await apiMock.getSessionThread(sid)),
+    listPendingInputs: async () => ({ items: [] }),
+  } };
 });
 
 vi.mock("@/hooks/useSSE", () => ({
@@ -47,8 +58,9 @@ describe("Agent activity elapsed clock survives navigation", () => {
   beforeEach(() => {
     useAgentStore.getState().reset();
     sseMock.connect.mockClear();
+    apiMock.autoTitleSession.mockReset().mockResolvedValue({ status: "updated" });
     apiMock.getGoal.mockResolvedValue(null);
-    apiMock.getSessionMessages.mockResolvedValue([]);
+    apiMock.getSessionThread.mockResolvedValue([]);
     apiMock.getLLMSettings.mockResolvedValue({
       provider: "deepseek",
       model_name: "deepseek-v4-pro",
@@ -69,6 +81,64 @@ describe("Agent activity elapsed clock survives navigation", () => {
     });
   });
 
+  it("counts distinct usage events for the same iteration and stops on a question", async () => {
+    const router = createMemoryRouter([{ path: "/", element: <Agent /> }], {
+      initialEntries: ["/?session=session-one"],
+    });
+    const { container } = render(<RouterProvider router={router} />);
+    await waitFor(() => expect(sseMock.connect).toHaveBeenCalled());
+    const turn_id = "usage-turn";
+    const usage = { turn_id, kind: "run.usage", iter: 1, input_tokens: 12, output_tokens: 8 };
+    act(() => {
+      latestHandlers()["run.started"]({ turn_id });
+      for (const id of ["evt1", "evt2", "evt1"]) {
+        latestHandlers()["item.delta"]({ ...usage, _sseEventId: id });
+      }
+    });
+    expect(container.textContent).toContain("↑24 ↓16");
+    act(() => latestHandlers()["run.waiting_user"]({ turn_id, status: "waiting_user" }));
+    expect(useAgentStore.getState().status).not.toBe("streaming");
+  });
+
+  it("generates a summary title after the first answer and refreshes the sidebar", async () => {
+    const router = createMemoryRouter(
+      [{ path: "/", element: <Agent /> }],
+      { initialEntries: ["/?session=session-one"] },
+    );
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(sseMock.connect).toHaveBeenCalled());
+    act(() => {
+      useAgentStore.getState().addMessage({
+        id: "first-question", type: "user", content: "Hello", timestamp: Date.now(),
+      });
+    });
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const originalRefresh = useSessionsStore.getState().refresh;
+    useSessionsStore.setState({ refresh });
+    try {
+      act(() => {
+        latestHandlers()["item.completed"]({
+          turn_id: "first-attempt", kind: "item.completed", seq: 1,
+          item: { seq: 1, ts: 1_000, turn_id: "first-attempt", type: "assistant", phase: "final", content: "Hello back" },
+        });
+        latestHandlers()["item.completed"]({
+          turn_id: "first-attempt", kind: "item.completed", seq: 2,
+          item: { seq: 2, ts: 1_100, turn_id: "first-attempt", type: "turn_end", status: "completed", elapsed_ms: 100 },
+        });
+      });
+      act(() => {
+        latestHandlers()["run.completed"]({
+          turn_id: "first-attempt", summary: "Hello back", elapsed_ms: 100,
+        });
+      });
+      expect(useAgentStore.getState().messages.some((message) => message.content === "Hello back")).toBe(true);
+      expect(apiMock.autoTitleSession).toHaveBeenCalledWith("session-one");
+      await waitFor(() => expect(refresh).toHaveBeenCalled());
+    } finally {
+      useSessionsStore.setState({ refresh: originalRefresh });
+    }
+  });
+
   it("keeps the running attempt's startedAt when leaving the page and coming back", async () => {
     const router = createMemoryRouter(
       [
@@ -78,7 +148,7 @@ describe("Agent activity elapsed clock survives navigation", () => {
       { initialEntries: ["/?session=session-one"] },
     );
     render(<RouterProvider router={router} />);
-    await waitFor(() => expect(apiMock.getSessionMessages).toHaveBeenCalledWith("session-one"));
+    await waitFor(() => expect(apiMock.getSessionThread).toHaveBeenCalledWith("session-one"));
 
     // An attempt has been running for a while on this session.
     const originalStart = Date.now() - 51_000;
@@ -106,9 +176,9 @@ describe("Agent activity elapsed clock survives navigation", () => {
     expect(activity?.startedAt).toBe(originalStart);
     expect(activity?.endedAt).toBeUndefined();
 
-    // The replayed attempt.started for the same attempt must not restart the clock.
+    // The replayed run.started for the same turn must not restart the clock.
     act(() => {
-      latestHandlers()["attempt.started"]({ attempt_id: "attempt-1" });
+      latestHandlers()["run.started"]({ turn_id: "attempt-1" });
     });
     expect(useAgentStore.getState().activity?.startedAt).toBe(originalStart);
   });
@@ -122,7 +192,7 @@ describe("Agent activity elapsed clock survives navigation", () => {
       { initialEntries: ["/?session=session-one"] },
     );
     render(<RouterProvider router={router} />);
-    await waitFor(() => expect(apiMock.getSessionMessages).toHaveBeenCalledWith("session-one"));
+    await waitFor(() => expect(apiMock.getSessionThread).toHaveBeenCalledWith("session-one"));
 
     act(() => {
       const store = useAgentStore.getState();
@@ -143,7 +213,7 @@ describe("Agent activity elapsed clock survives navigation", () => {
     expect(useAgentStore.getState().activity).toBeNull();
   });
 
-  it("starts the clock from the backend's started_at on a fresh attempt.started", async () => {
+  it("starts the clock from the backend's started_at on a fresh run.started", async () => {
     const router = createMemoryRouter(
       [{ path: "/", element: <Agent /> }],
       { initialEntries: ["/?session=session-one"] },
@@ -153,7 +223,7 @@ describe("Agent activity elapsed clock survives navigation", () => {
 
     const startedAtSec = Math.floor(Date.now() / 1000) - 51;
     act(() => {
-      latestHandlers()["attempt.started"]({ attempt_id: "attempt-2", started_at: startedAtSec });
+      latestHandlers()["run.started"]({ turn_id: "attempt-2", started_at: startedAtSec });
     });
 
     const activity = useAgentStore.getState().activity;
@@ -161,7 +231,7 @@ describe("Agent activity elapsed clock survives navigation", () => {
     expect(activity?.startedAt).toBe(startedAtSec * 1000);
   });
 
-  it("falls back to now when attempt.started carries no started_at", async () => {
+  it("falls back to now when run.started carries no started_at", async () => {
     const router = createMemoryRouter(
       [{ path: "/", element: <Agent /> }],
       { initialEntries: ["/?session=session-one"] },
@@ -171,7 +241,7 @@ describe("Agent activity elapsed clock survives navigation", () => {
 
     const before = Date.now();
     act(() => {
-      latestHandlers()["attempt.started"]({ attempt_id: "attempt-3" });
+      latestHandlers()["run.started"]({ turn_id: "attempt-3" });
     });
     const startedAt = useAgentStore.getState().activity?.startedAt ?? 0;
     expect(startedAt).toBeGreaterThanOrEqual(before);
@@ -184,7 +254,7 @@ describe("Agent activity finished while the page was away", () => {
     useAgentStore.getState().reset();
     sseMock.connect.mockClear();
     apiMock.getGoal.mockResolvedValue(null);
-    apiMock.getRun.mockResolvedValue({});
+    apiMock.getRunPreview.mockResolvedValue({ metrics: null, equity_curve: [], report_worthy: false });
     apiMock.getLLMSettings.mockResolvedValue({
       provider: "deepseek",
       model_name: "deepseek-v4-pro",
@@ -209,7 +279,7 @@ describe("Agent activity finished while the page was away", () => {
     const startedAtMs = Date.UTC(2026, 7, 1, 0, 0, 0);
     const endedAtMs = startedAtMs + 8_000;
     let committed = false;
-    apiMock.getSessionMessages.mockImplementation(() => Promise.resolve(
+    apiMock.getSessionThread.mockImplementation(() => Promise.resolve(
       committed
         ? [
           {
@@ -248,7 +318,7 @@ describe("Agent activity finished while the page was away", () => {
       { initialEntries: ["/?session=session-one"] },
     );
     render(<RouterProvider router={router} />);
-    await waitFor(() => expect(apiMock.getSessionMessages).toHaveBeenCalledWith("session-one"));
+    await waitFor(() => expect(apiMock.getSessionThread).toHaveBeenCalledWith("session-one"));
 
     act(() => {
       const store = useAgentStore.getState();
@@ -285,8 +355,8 @@ describe("Agent completion trusts the backend's attempt start", () => {
     useAgentStore.getState().reset();
     sseMock.connect.mockClear();
     apiMock.getGoal.mockResolvedValue(null);
-    apiMock.getRun.mockResolvedValue({});
-    apiMock.getSessionMessages.mockResolvedValue([]);
+    apiMock.getRunPreview.mockResolvedValue({ metrics: null, equity_curve: [], report_worthy: false });
+    apiMock.getSessionThread.mockResolvedValue([]);
     apiMock.getLLMSettings.mockResolvedValue({
       provider: "deepseek",
       model_name: "deepseek-v4-pro",
@@ -310,12 +380,12 @@ describe("Agent completion trusts the backend's attempt start", () => {
   it("backdates a late-joined live activity to the backend start when the attempt completes", async () => {
     const router = createMemoryRouter(
       [{ path: "/", element: <Agent /> }],
-      { initialEntries: ["/?session=session-one"] },
+      { initialEntries: ["/?session=session-late"] },
     );
     render(<RouterProvider router={router} />);
     await waitFor(() => expect(sseMock.connect).toHaveBeenCalled());
 
-    // We joined 47s into a run whose attempt.started had already rotated out
+    // We joined 47s into a run whose run.started had already rotated out
     // of the ring buffer: the first replayed event was a tool call, so the
     // live clock started late.
     const backendStartSec = Math.floor(Date.now() / 1000) - 165;
@@ -329,8 +399,16 @@ describe("Agent completion trusts the backend's attempt start", () => {
 
     const endedSec = backendStartSec + 165;
     await act(async () => {
-      latestHandlers()["attempt.completed"]({
-        attempt_id: "attempt-late",
+      latestHandlers()["item.completed"]({
+        turn_id: "attempt-late", kind: "item.completed", seq: 1,
+        item: { seq: 1, ts: backendStartSec, turn_id: "attempt-late", type: "assistant", phase: "final", content: "done" },
+      });
+      latestHandlers()["item.completed"]({
+        turn_id: "attempt-late", kind: "item.completed", seq: 2,
+        item: { seq: 2, ts: endedSec, turn_id: "attempt-late", type: "turn_end", status: "completed", elapsed_ms: 165_000 },
+      });
+      latestHandlers()["run.completed"]({
+        turn_id: "attempt-late",
         status: "completed",
         summary: "done",
         started_at: backendStartSec,
@@ -351,4 +429,30 @@ describe("Agent completion trusts the backend's attempt start", () => {
       endedAt: endedSec * 1000,
     });
   });
+  it("keeps explicit provider waiting active but still times out on transport keepalives alone", async () => {
+    const router = createMemoryRouter([{ path: "/", element: <Agent /> }], { initialEntries: ["/?session=session-one"] });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(sseMock.connect).toHaveBeenCalled());
+    await waitFor(() => expect(apiMock.getLLMSettings).toHaveBeenCalled());
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        const store = useAgentStore.getState();
+        store.startActivity("attempt-wait");
+        store.setStatus("streaming");
+      });
+      for (let i = 0; i < 4; i++) {
+        act(() => { vi.advanceTimersByTime(40_000); });
+        act(() => { latestHandlers()["item.delta"]({ turn_id: "attempt-wait", kind: "run.waiting", iter: 1 }); });
+      }
+      expect(useAgentStore.getState().status).toBe("streaming");
+      expect(useAgentStore.getState().streamingText).toBe("");
+      for (let i = 0; i < 3; i++) {
+        act(() => { vi.advanceTimersByTime(40_000); });
+        act(() => { latestHandlers().heartbeat({}); });
+      }
+      expect(useAgentStore.getState().status).toBe("idle");
+    } finally { vi.useRealTimers(); }
+  });
+
 });

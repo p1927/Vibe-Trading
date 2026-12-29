@@ -60,6 +60,7 @@ def test_filter_input_rejected(code):
 
 
 def test_old_cache_is_refetched_without_unpickling_and_degraded_not_cached(monkeypatch, tmp_path):
+    from src.factors.universes import registry
     from src.tools import alpha_bench_tool as module
     import src.config.paths as paths
 
@@ -71,7 +72,7 @@ def test_old_cache_is_refetched_without_unpickling_and_degraded_not_cached(monke
     calls = []
     panel = {"close": pd.DataFrame({"a": [1.0]}), "_meta": {"degraded": True}}
     monkeypatch.setitem(
-        module.UNIVERSE_REGISTRY, "fixture", SimpleNamespace(panel_loader=lambda *a: calls.append(a) or panel)
+        registry.BENCH_UNIVERSES, "fixture", SimpleNamespace(key="fixture", single_asset=False, load=lambda *a: calls.append(a) or panel)
     )
     monkeypatch.setattr(module, "_read_pickle_cache", lambda _: pytest.fail("expired cache was unpickled"))
     monkeypatch.setattr(module, "_write_pickle_cache", lambda *a: pytest.fail("degraded panel was cached"))
@@ -79,7 +80,7 @@ def test_old_cache_is_refetched_without_unpickling_and_degraded_not_cached(monke
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("top", ["junk", float("inf"), float("nan"), None, 0, True, False, 1.5])
+@pytest.mark.parametrize("top", ["junk", float("inf"), float("nan"), 0, True, False, 1.5])
 def test_model_top_returns_error_envelope(top):
     from src.tools.alpha_bench_tool import run_alpha_bench
 

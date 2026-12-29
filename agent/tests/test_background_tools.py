@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.tools import background_tools
+from tests.module_os_helpers import patch_module_os
 from src.tools.background_tools import BackgroundManager
 
 
@@ -23,6 +24,8 @@ def _execute(manager: BackgroundManager, task_id: str, command: str) -> dict:
         "result": None,
         "command": command,
         "exit_code": None,
+        "owner_id": manager.scope.owner_id,
+        "attempt_id": manager.scope.attempt_id,
     }
     manager._execute(task_id, command)
     return manager.tasks[task_id]
@@ -74,6 +77,8 @@ def test_check_running_task_reports_timeout_context(
         "process": None,
         "cancel_requested": False,
         "started_at": 100.0,
+        "owner_id": manager.scope.owner_id,
+        "attempt_id": manager.scope.attempt_id,
     }
     monkeypatch.setattr(background_tools.time, "monotonic", lambda: 297.0)
 
@@ -104,6 +109,8 @@ def test_cancel_targets_only_the_tracked_process(
             "exit_code": None,
             "process": target,
             "cancel_requested": False,
+            "owner_id": manager.scope.owner_id,
+            "attempt_id": manager.scope.attempt_id,
         },
         "sibling": {
             "status": "running",
@@ -112,6 +119,8 @@ def test_cancel_targets_only_the_tracked_process(
             "exit_code": None,
             "process": sibling,
             "cancel_requested": False,
+            "owner_id": manager.scope.owner_id,
+            "attempt_id": manager.scope.attempt_id,
         },
     }
     stopped: list[object] = []
@@ -148,6 +157,8 @@ def test_cancel_completed_task_does_not_touch_process(
         "exit_code": 0,
         "process": process,
         "cancel_requested": False,
+        "owner_id": manager.scope.owner_id,
+        "attempt_id": manager.scope.attempt_id,
     }
     stop = MagicMock()
     monkeypatch.setattr(background_tools, "_force_stop_process_tree", stop)
@@ -163,7 +174,7 @@ def test_cancel_completed_task_does_not_touch_process(
 
 
 def test_cancel_background_tool_contract() -> None:
-    tool = background_tools.CancelBackgroundTool()
+    tool = background_tools.CancelBackgroundTool(background_tools.get_background_manager())
 
     assert tool.name == "cancel_background"
     assert tool.parameters["required"] == ["task_id"]
@@ -345,3 +356,35 @@ def test_timeout_kills_descendant_and_reaps_shell(
     assert processes[0].poll() is not None
     time.sleep(1.0)
     assert not orphan_marker.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group regression")
+def test_signalling_a_group_that_only_holds_unreaped_children_is_not_an_error() -> None:
+    """macOS answers EPERM for a group whose members exited but are unreaped."""
+    import subprocess
+
+    process = subprocess.Popen(["sh", "-c", "exit 0"], start_new_session=True)
+    try:
+        time.sleep(0.5)
+        background_tools._signal_posix_process_group(process, __import__("signal").SIGKILL)
+    finally:
+        process.wait()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group regression")
+def test_timeout_stays_timeout_when_the_final_group_signal_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_killpg = os.killpg
+
+    def killpg(pid: int, sig: int) -> None:
+        if sig == __import__("signal").SIGKILL:
+            raise PermissionError(1, "Operation not permitted")
+        real_killpg(pid, sig)
+
+    monkeypatch.setattr(background_tools, "_COMMAND_TIMEOUT_SECONDS", 0.5)
+    patch_module_os(monkeypatch, background_tools, killpg=killpg)
+    manager = BackgroundManager()
+    task = _execute(manager, "slow", f"{shlex.quote(sys.executable)} -c 'import time; time.sleep(5)'")
+
+    assert task["status"] == "timeout"

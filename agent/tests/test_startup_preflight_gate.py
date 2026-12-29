@@ -17,6 +17,15 @@ READY = CheckResult("Environment", "ready", "ok", "")
 LLM_DOWN = CheckResult("LLM (minimax)", "error", "SSLError", "agent cannot function", critical=True)
 TUSHARE_OFF = CheckResult("Tushare", "not_configured", "no token", "CN data degraded")
 
+# Bind the real get_env_config before any test stubs the accessor: a first import under a stub keeps it.
+import src.scheduled_research.executor  # noqa: E402,F401
+
+
+@pytest.fixture(autouse=True)
+def _no_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lifespan tests cover wiring order; no scheduler loop may start in them."""
+    monkeypatch.setenv("VIBE_TRADING_ENABLE_SCHEDULER", "0")
+
 
 def _stub_startup(monkeypatch: pytest.MonkeyPatch, results: list[CheckResult]) -> list[str]:
     started: list[str] = []

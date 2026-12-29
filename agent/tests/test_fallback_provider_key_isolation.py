@@ -1,14 +1,12 @@
-"""A fallback provider with no key of its own must not inherit the configured provider's mirrored OPENAI_API_KEY."""
+"""A fallback provider with no key of its own must not inherit the configured provider's OPENAI_API_KEY."""
 
-from src.providers.capabilities import get_llm_credentials
+from src.providers.chat import fallback_environment
+from src.providers.settings import get_llm_credentials
 
 
-def test_fallback_provider_does_not_borrow_the_mirrored_openai_key(monkeypatch):
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-configured-provider")
+def test_fallback_provider_does_not_borrow_the_generic_openai_key():
+    settings = {"LANGCHAIN_PROVIDER": "openai", "OPENAI_API_KEY": "sk-configured-provider"}
 
-    fallback = get_llm_credentials("deepseek", "deepseek-chat", allow_generic_openai_env=False)
-    assert fallback["api_key"] == ""
+    environment = fallback_environment(settings, "deepseek", "deepseek-chat")
 
-    primary = get_llm_credentials("deepseek", "deepseek-chat", allow_generic_openai_env=True)
-    assert primary["api_key"] == "sk-configured-provider"
+    assert get_llm_credentials("deepseek", "deepseek-chat", environment=environment)["api_key"] == ""
