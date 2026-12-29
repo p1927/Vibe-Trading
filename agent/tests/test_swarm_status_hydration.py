@@ -808,7 +808,7 @@ def test_swarm_tool_forwards_started_and_live_events(monkeypatch):
             return loaded
 
     class FakeRuntime:
-        def __init__(self, store, max_workers=4, agent_config=None):
+        def __init__(self, store, max_workers=4, agent_config=None, session_id=None):
             self._store = store
 
         def start_run(self, preset, variables, live_callback=None, include_shell_tools=False):
@@ -861,7 +861,7 @@ def test_swarm_tool_without_session_callback_preserves_plain_runtime(monkeypatch
             return loaded
 
     class FakeRuntime:
-        def __init__(self, store, max_workers=4, agent_config=None):
+        def __init__(self, store, max_workers=4, agent_config=None, session_id=None):
             self._store = store
 
         def start_run(self, preset, variables, live_callback=None, include_shell_tools=False):
