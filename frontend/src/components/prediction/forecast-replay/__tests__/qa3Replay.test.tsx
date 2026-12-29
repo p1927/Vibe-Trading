@@ -144,6 +144,18 @@ describe("duplicate ids", () => {
     expect(result.current.records).toHaveLength(1);
     vi.restoreAllMocks();
   });
+
+  it("keeps every horizon of a replayed day, which all share one issue instant", async () => {
+    const bundle = {
+      sources: [src("a")],
+      records: [rec("a", "2026-10-08", 7, "2026-10-19"), rec("a", "2026-10-08", 14, "2026-10-22")],
+    } as unknown as ForecastReplayResponse;
+    vi.spyOn(api, "getForecastReplay").mockResolvedValue(bundle);
+    const { result } = renderHook(() => useReplayView({ ticker: "NIFTY", horizon: 14, defaultSources: ["a"], defaultProvenance: ["live"] }));
+    await waitFor(() => expect(result.current.loaded).toHaveLength(2));
+    expect(result.current.records).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
 });
 
 describe("legend swatches share the series colours", () => {

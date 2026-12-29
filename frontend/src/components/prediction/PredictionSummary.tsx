@@ -83,10 +83,11 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       ? spot * (1 + expected / 100)
       : null;
 
-  // The rate is walk-forward when there is one; the MAE is always the live ledger's, and says so.
+  // The rate is walk-forward when there is one; the MAE is always the live ledger's, and says so. A ledger rate
+  // says its own span: it can differ from the matured count's (all time) beside it.
   const ledgerLine =
     sampleCount > 0
-      ? `Live ledger · ${sampleCount} matured forecasts · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan})`
+      ? `Live ledger · ${sampleCount} matured forecasts · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan})` : ""}`
       : null;
   const walkForwardLine =
     walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS · ${evalCount} eval rows` : null;

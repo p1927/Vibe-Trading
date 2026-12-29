@@ -107,7 +107,7 @@ export function PredictionMissAnalysisPanel({
             Prediction miss root-cause
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Compares macro factors at prediction date (T0) vs maturity (T0+{report.horizon_days ?? "?"}d) for
+            Compares macro factors at prediction date (T0) vs maturity{report.horizon_days != null ? ` (T0+${report.horizon_days}d)` : ""} for
             every direction miss — learn what changed while the forecast was live.
             {report.as_of ? ` Computed ${formatIst(report.as_of)}.` : ""}
           </p>
@@ -154,7 +154,7 @@ export function PredictionMissAnalysisPanel({
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">MAE</span>
-          <p className="text-lg font-semibold tabular-nums">{formatSignedPercent(summary.mae_pct)}</p>
+          <p className="text-lg font-semibold tabular-nums">{summary.mae_pct != null ? `${summary.mae_pct.toFixed(2)}%` : "—"}</p>
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Top miss type</span>
