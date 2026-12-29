@@ -5,6 +5,8 @@ simulator was unreachable and a weekly job then waits a week)."""
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 
 from src.scheduled_research import job_tier_policy as policy
 from src.scheduled_research.dispatch_admission import DispatchPool
@@ -65,5 +67,38 @@ def test_probe_is_cached_and_unreachable_means_false(monkeypatch) -> None:
     monkeypatch.setattr("trade_integrations.stock_simulator.client.StockSimulatorClient", _Client)
     monkeypatch.setattr(policy, "_simulator_probe_cache", None)
     assert policy._simulator_reachable() is False
+    policy._simulator_probe_thread.join(5)
     assert policy._simulator_reachable() is False
     assert len(calls) == 1
+
+
+def test_a_silent_simulator_never_blocks_the_caller(monkeypatch) -> None:
+    release = threading.Event()
+    calls = []
+
+    class _Client:
+        def health_check(self):
+            calls.append(1)
+            release.wait(10)
+            return {}
+
+    monkeypatch.setattr("trade_integrations.stock_simulator.client.StockSimulatorClient", _Client)
+    monkeypatch.setattr(policy, "_simulator_probe_cache", None)
+    started = time.monotonic()
+    assert policy._simulator_reachable() is False  # unknown: deferred, not waited for
+    assert policy._simulator_reachable() is False
+    assert time.monotonic() - started < 1 and len(calls) <= 1
+    release.set()
+    policy._simulator_probe_thread.join(5)
+    assert policy._simulator_reachable() is True
+    # a stale verdict is still served while its refresh runs, but not one older than the cap
+    release.clear()
+    monkeypatch.setattr(policy, "_simulator_probe_cache", (time.monotonic() - 60, True))
+    assert policy._simulator_reachable() is True
+    release.set()
+    policy._simulator_probe_thread.join(5)
+    release.clear()
+    monkeypatch.setattr(policy, "_simulator_probe_cache", (time.monotonic() - 600, True))
+    assert policy._simulator_reachable() is False
+    release.set()
+    policy._simulator_probe_thread.join(5)

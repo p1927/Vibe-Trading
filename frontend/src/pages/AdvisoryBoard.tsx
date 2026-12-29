@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { api, ApiError, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
+import { api, orderOutcomeUnknown, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { MiniPayoffChart } from "@/components/charts/MiniPayoffChart";
@@ -78,7 +78,7 @@ function CandidateCard({
           Net EV <span className="font-medium text-foreground">{fmtInr(candidate.net_ev_inr)}</span>
         </div>
         <div>
-          Max loss <span className="font-medium text-foreground">{fmtInr(candidate.max_loss_inr)}</span>
+          Max loss <span className="font-medium text-foreground">{fmtInr(candidate.unlimited_loss ? -Infinity : candidate.max_loss_inr)}</span>
         </div>
         <div>
           Score <span className="font-medium text-foreground">{candidate.base_score.toFixed(2)}</span>
@@ -166,18 +166,21 @@ export function AdvisoryBoard() {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  const beginPrepare = useLatestRequest();
+
   const handleApprove = useCallback(async (ticker: string, candidate: AdvisoryCandidate) => {
     setDetailTarget(null);
     setPreparing(candidate.name);
+    const current = beginPrepare(); // two quick Approve clicks: only the last one may be confirmed
     try {
       const res = await api.prepareAdvisoryWidget({ ticker, strategyName: candidate.name });
-      setPending({ ticker, candidate, widgetId: res.widget_id, orders: res.orders });
+      if (current()) setPending({ ticker, candidate, widgetId: res.widget_id, orders: res.orders });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to prepare order");
+      if (current()) toast.error(err instanceof Error ? err.message : "Failed to prepare order");
     } finally {
-      setPreparing(null);
+      if (current()) setPreparing(null);
     }
-  }, []);
+  }, [beginPrepare]);
 
   const { mode: execMode } = useExecutionMode(pending);
 
@@ -202,11 +205,9 @@ export function AdvisoryBoard() {
         toast.success((result.message || "Basket order submitted") + mode);
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        toast.error(
-          "No response from the server — the order status is unknown. Check your positions before retrying.",
-          { duration: 10000 },
-        );
+      const unknown = orderOutcomeUnknown(err);
+      if (unknown) {
+        toast.error(unknown, { duration: Infinity, closeButton: true });
       } else {
         toast.error(err instanceof Error ? err.message : "Execution failed");
       }
@@ -313,7 +314,15 @@ export function AdvisoryBoard() {
       >
         {pending ? (
           <div className="text-xs text-muted-foreground">
-            Net EV {fmtInr(pending.candidate.net_ev_inr)} · Max loss {fmtInr(pending.candidate.max_loss_inr)}
+            {/* the orders that will be sent, which may be newer than the card the figures come from */}
+            <ul className="mb-1 font-mono">
+              {pending.orders.map((o, i) => (
+                <li key={i}>
+                  {String(o.action ?? "")} {String(o.quantity ?? "")} {String(o.symbol ?? "")}
+                </li>
+              ))}
+            </ul>
+            Card figures: Net EV {fmtInr(pending.candidate.net_ev_inr)} · Max loss {fmtInr(pending.candidate.unlimited_loss ? -Infinity : pending.candidate.max_loss_inr)}
           </div>
         ) : null}
       </ConfirmDialog>

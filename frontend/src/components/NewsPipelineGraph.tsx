@@ -6,6 +6,7 @@ import {
   type HubNewsPipelineTraceItem,
   type HubNewsPipelineTraceSummary,
 } from "@/lib/api";
+import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { safeHttpUrl } from "@/lib/safeUrl";
 
 // Display names for known source families. The source nodes themselves come from the data
@@ -174,8 +175,11 @@ export function NewsPipelineGraph({ entityId = "NIFTY" }: { entityId?: string })
     void loadSummary();
   }, [loadSummary]);
 
+  // Clicking a second node before the first answers must not list the first node's items under it.
+  const beginItems = useLatestRequest();
   const selectNode = useCallback(
     async (node: SelectedNode) => {
+      const isCurrent = beginItems();
       setSelected(node);
       setLoadingItems(true);
       setError(null);
@@ -187,20 +191,17 @@ export function NewsPipelineGraph({ entityId = "NIFTY" }: { entityId?: string })
           source: node.kind === "source" ? node.key : undefined,
           stage: node.kind === "stage" ? node.key : undefined,
           status: node.kind === "stage" ? node.status : undefined,
+          finalStatus: node.kind === "final" ? node.key : undefined,
           limit: 40,
         });
-        let list = res.items ?? [];
-        if (node.kind === "final") {
-          list = list.filter((it) => it.final_status === node.key);
-        }
-        setItems(list);
+        if (isCurrent()) setItems(res.items ?? []);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load pipeline items");
+        if (isCurrent()) setError(err instanceof Error ? err.message : "Failed to load pipeline items");
       } finally {
-        setLoadingItems(false);
+        if (isCurrent()) setLoadingItems(false);
       }
     },
-    [entityId],
+    [entityId, beginItems],
   );
 
   const resolvedCount = summary?.by_final_status?.resolved ?? 0;

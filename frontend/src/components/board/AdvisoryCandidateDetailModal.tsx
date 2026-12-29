@@ -86,10 +86,10 @@ export function AdvisoryCandidateDetailModal({ ticker, candidate, approving, onC
             Net EV <div className="font-medium text-foreground">{fmtInr(candidate.net_ev_inr)}</div>
           </div>
           <div>
-            Max profit <div className="font-medium text-foreground">{fmtInr(candidate.max_profit_inr)}</div>
+            Max profit <div className="font-medium text-foreground">{fmtInr(candidate.unlimited_profit ? Infinity : candidate.max_profit_inr)}</div>
           </div>
           <div>
-            Max loss <div className="font-medium text-foreground">{fmtInr(candidate.max_loss_inr)}</div>
+            Max loss <div className="font-medium text-foreground">{fmtInr(candidate.unlimited_loss ? -Infinity : candidate.max_loss_inr)}</div>
           </div>
           <div>
             Risk/Reward <div className="font-medium text-foreground">{fmtRatio(candidate.risk_reward_ratio)}</div>

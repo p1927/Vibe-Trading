@@ -145,8 +145,8 @@ export function ForecastEnginePredictedVsActualChart({ ticker = "NIFTY", recipe,
         Predicted vs actual (backtest)
       </p>
       <p className="mt-1 text-[11px] text-muted-foreground">
-        Every past forecast cutoff for this recipe: what TimesFM predicted for {evaluation?.horizon_days ?? "?"} days
-        out (dashed, shaded p10-p90 band) vs what Nifty actually did (solid).
+        Every past forecast cutoff for this recipe: what TimesFM predicted{" "}
+        {evaluation?.horizon_days ? `for ${evaluation.horizon_days} days out` : "at its horizon"} (dashed, shaded p10-p90 band) vs what Nifty actually did (solid).
       </p>
       {loading ? (
         <p className="mt-3 text-[11px] text-muted-foreground">Loading evaluation history…</p>

@@ -41,9 +41,13 @@ export function ConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
   const inFlight = useRef(false);
+  // A running action cannot be cancelled: closing here would look like it was, while it still goes out.
+  const cancel = () => {
+    if (!inFlight.current) onCancel();
+  };
+  const onCancelRef = useRef(cancel);
+  onCancelRef.current = cancel;
   const [busy, setBusy] = useState(false);
 
   // One confirm = one action. Orders, mandates and agent commits all confirm through here; the second click of a
@@ -111,7 +115,7 @@ export function ConfirmDialog({
   return createPortal(
     <div
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4"
-      onClick={onCancel}
+      onClick={cancel}
     >
       <div
         ref={dialogRef}
@@ -131,7 +135,8 @@ export function ConfirmDialog({
           <button
             type="button"
             ref={cancelRef}
-            onClick={onCancel}
+            onClick={cancel}
+            disabled={busy}
             className="rounded-lg border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             {cancelLabel}

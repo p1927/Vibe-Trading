@@ -329,6 +329,22 @@ async def maybe_orchestrator_propose_guard(
         return False
 
 
+def bind_plan_widget(session_id: str, event_type: str, data: Dict[str, Any]) -> None:
+    """Bind a finished widget tool call's plan where it is produced, watched or not."""
+    try:
+        from src.api.sse_frames import finished_tool_result
+
+        tool_result = finished_tool_result(event_type, data)
+        if tool_result is None:
+            return
+        from src.trade.plan_widget_hook import bind_plan_widget_from_tool_result
+
+        bind_plan_widget_from_tool_result(session_id, tool_result)
+    except Exception:
+        # Binding failure must be visible (2026-09-07-plan-widget-never-bound); the turn goes on.
+        logger.exception("plan widget binding failed for session %s", session_id)
+
+
 def maybe_widget_guard(
     event_bus: "EventBus",
     session_id: str,

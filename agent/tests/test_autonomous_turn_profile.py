@@ -49,7 +49,7 @@ def _no_capability_resolver(monkeypatch) -> None:
 def test_scheduler_turn_keeps_only_its_kind_tools_in_registry_order(monkeypatch) -> None:
     _no_capability_resolver(monkeypatch)
     reg = _registry(
-        "run_swarm", "mcp_openalgo_record_autonomous_decision", "backtest", "load_skill",
+        "factor_analysis", "mcp_openalgo_record_autonomous_decision", "backtest", "load_skill",
         "mcp_openalgo_submit_partial_close", "mcp_openalgo_get_us_quote", "mcp_openalgo_get_order_book",
     )
     research = profile.filter_registry_for_autonomous_agent(reg, {**_AGENT, "turn_kind": "research"})
@@ -86,7 +86,10 @@ def test_every_listed_tool_still_exists() -> None:
         pytest.skip("openalgo submodule not checked out; MCP tool names cannot be checked")
     mcp_src = "\n".join(p.read_text(encoding="utf-8") for p in mcp_dir.glob("*.py"))
     mcp = set(re.findall(r"^\s*(?:async\s+)?def\s+([a-z_0-9]+)\s*\(", mcp_src, re.M))
-    listed = set().union(*profile.TURN_KIND_TOOLS.values())
+    caps = pytest.importorskip("trade_integrations.autonomous_agents.intent_capabilities")
+    # a renamed web tool would slip back onto a simulation agent's chat turn; the fallback must cover each
+    assert all(profile._LIVE_WEB_FALLBACK.search(n) for n in caps.LIVE_WEB_TOOLS)
+    listed = set().union(caps.LIVE_WEB_TOOLS, *profile.TURN_KIND_TOOLS.values())
     assert sorted(listed - local - mcp) == []
 
 
@@ -101,3 +104,15 @@ def test_scheduler_turn_system_prompt_is_the_agent_prompt(monkeypatch) -> None:
     assert "- options-strategy:" in prompt and "- trade-journal:" not in prompt  # turn-kind skills only
     chat = ContextBuilder(reg, WorkspaceMemory(), SkillsLoader(), session_config=_AGENT).build_system_prompt()
     assert "mcp_openalgo_get_quote" not in chat  # agent chat turns drop the duplicate prose list too
+
+
+@pytest.mark.parametrize("simulated", [True, False])
+def test_simulation_agent_chat_turn_has_no_live_web_tool(monkeypatch, simulated) -> None:
+    """A simulation agent decides on replay data; the live web (or a swarm worker that browses it) is after its time."""
+    store = pytest.importorskip("trade_integrations.autonomous_agents.store")
+    monkeypatch.setattr(store, "get_agent", lambda _id: {"id": _id, "simulation_agent": simulated})
+    web = ["web_search", "read_url", "run_swarm", "mcp_openalgo_run_browser_task",
+           "mcp_openalgo_run_nse_browser_mission"]
+    kept = ["load_skill", "mcp_openalgo_get_nse_browser_data", "mcp_openalgo_get_hub_news"]
+    chat = profile.filter_registry_for_autonomous_agent(_registry(*web, *kept), _AGENT)
+    assert list(chat._tools) == (kept if simulated else web + kept)

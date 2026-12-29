@@ -45,6 +45,7 @@ export function TrackScoreboardProgressPanel({
   const [now, setNow] = useState(() => Date.now());
 
   const active = loading || recomputing;
+  const notComputed = !active && report?.status === "empty"; // nothing ran: no step is done, nothing is stale
 
   useEffect(() => {
     if (!active) return;
@@ -126,7 +127,7 @@ export function TrackScoreboardProgressPanel({
         </p>
         <ul className="space-y-2">
           {PIPELINE_STEPS.map((step, idx) => {
-            const done = !active || idx < activeStepIndex;
+            const done = !notComputed && (!active || idx < activeStepIndex);
             const current = active && idx === activeStepIndex;
             return (
               <li key={step.id} className="flex items-start gap-2 text-[11px]">
@@ -176,7 +177,7 @@ export function TrackScoreboardProgressPanel({
         <p className="text-[10px] text-muted-foreground">
           {active
             ? "Scored after all track eval rows are collected."
-            : report?.combiners
+            : report?.combiners && !notComputed
               ? `${Object.keys(report.combiners).length} combiner metrics in cache`
               : "Run recompute to score combiners."}
         </p>
@@ -194,7 +195,7 @@ export function TrackScoreboardProgressPanel({
         {lastAsOf ? (
           <p className="mt-1">Cached as of {formatIst(lastAsOf)}</p>
         ) : null}
-        {report?.needs_refresh && !active ? (
+        {report?.needs_refresh && !active && !notComputed ? (
           <p className="mt-1 text-amber-700 dark:text-amber-400">Cache stale — recompute recommended.</p>
         ) : null}
       </div>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Scheduled } from "@/pages/Scheduled";
@@ -420,6 +420,23 @@ describe("Scheduled page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "not a recognized IANA timezone",
     );
+  });
+
+  it("keeps a failed delete's error on screen across the next poll", async () => {
+    mocked.listScheduledRuns.mockResolvedValue([run()]);
+    mocked.deleteScheduledRun.mockRejectedValue(new ApiError("delete refused", 409));
+    vi.useFakeTimers({ shouldAdvanceTime: true }); // before render, so the 15s poll is on the fake clock
+    render(<Scheduled />, { wrapper: MemoryRouter });
+
+    fireEvent.click(await screen.findByRole("button", { name: /Delete scheduled run/ }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByText("delete refused")).toBeInTheDocument();
+
+    const polls = mocked.listScheduledRuns.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(16_000)); // the poll succeeds and clears the list error
+    expect(mocked.listScheduledRuns.mock.calls.length).toBeGreaterThan(polls);
+    expect(screen.getByText("delete refused")).toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it("deletes only after an explicit confirm click, and cancel disarms", async () => {

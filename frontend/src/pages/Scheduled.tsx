@@ -373,12 +373,14 @@ export function Scheduled() {
 
   async function handleConfirmedDelete({ id, revision }: ScheduledRun) {
     setPendingDelete(null);
+    setActionError(null);
     try {
       await api.deleteScheduledRun(id, revision);
       if (editingId === id) resetComposer();
       await refresh();
     } catch (error) {
-      setListError(error instanceof ApiError ? error.message : String(error));
+      // Not listError: the next 15s poll clears that, so a failed delete would vanish unread.
+      setActionError(error instanceof ApiError ? error.message : String(error));
     }
   }
 

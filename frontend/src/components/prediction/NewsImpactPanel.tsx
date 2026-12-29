@@ -599,7 +599,7 @@ export function NewsImpactPanel({
                       <p
                         className={cn(
                           "text-[14px] font-semibold tabular-nums",
-                          (predicted?.nifty_points ?? 0) < 0
+                          (predicted?.nifty_points ?? predicted?.return_pct ?? 0) < 0
                             ? "text-red-600 dark:text-red-400"
                             : "text-emerald-700 dark:text-emerald-400",
                         )}

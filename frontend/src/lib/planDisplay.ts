@@ -66,7 +66,9 @@ export function buildPlanSummary(artifact: HubPlanArtifact): string {
     const parts = [rationale];
     if (legs) parts.push(`Legs: ${legs}.`);
     if (rec?.max_profit != null && rec?.max_loss != null) {
-      parts.push(`Max profit ₹${formatNumber(Math.round(rec.max_profit))} · Max loss ₹${formatNumber(Math.round(Math.abs(rec.max_loss)))}.`);
+      const bound = (value: number, unlimited?: boolean) =>
+        unlimited ? "unlimited" : `₹${formatNumber(Math.round(Math.abs(value)))}`;
+      parts.push(`Max profit ${bound(rec.max_profit, rec.unlimited_profit)} · Max loss ${bound(rec.max_loss, rec.unlimited_loss)}.`);
     }
     return parts.join(" ");
   }

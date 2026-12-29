@@ -144,7 +144,7 @@ export function TrackScoreboardPanel({
             Forecast track lab — scoreboard
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {report.history_start} → {report.history_end} · {evalCount} OOS eval dates · {horizonDays}d horizon
+            {report.history_start ? `${report.history_start} → ${report.history_end} · ` : ""}{evalCount} OOS eval dates · {horizonDays}d horizon
             {report.history_rows ? ` · ${report.history_rows} history rows` : ""}
             {report.hybrid_eval_count != null
               ? ` · ${report.hybrid_eval_count} hybrid constituent days`
@@ -215,7 +215,7 @@ export function TrackScoreboardPanel({
         </div>
       ) : null}
 
-      {report.needs_refresh && !recomputing ? (
+      {report.needs_refresh && report.status !== "empty" && !recomputing ? (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200" data-testid="scoreboard-stale">
           Cached scoreboard is stale{report.as_of ? ` (computed ${formatIst(report.as_of)})` : ""} — the numbers below
           may predate the current track set and promotion bar. Recompute scoreboard to refresh them.
@@ -226,8 +226,9 @@ export function TrackScoreboardPanel({
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-950 dark:text-red-100">
           <p className="font-medium">Scoreboard has no OOS eval rows — charts and metrics stay empty.</p>
           <p className="mt-1 text-muted-foreground">
-            Cached history: {report.history_rows ?? "?"} rows
-            {report.history_days != null ? ` (${report.history_days}d requested)` : ""}.
+            {report.history_rows == null
+              ? "No scoreboard has been computed yet."
+              : `Cached history: ${report.history_rows} rows${report.history_days != null ? ` (${report.history_days}d requested)` : ""}.`}
             {(report.history_rows ?? 0) >= 200
               ? " History looks sufficient — walk-forward likely skipped all tracks (check API logs for track failures), then Recompute scoreboard."
               : " Recompute needs ~730 trading days to produce walk-forward eval points. Click Recompute scoreboard; if this persists after a full run, check API logs for track failures."}

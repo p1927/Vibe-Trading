@@ -47,7 +47,15 @@ const renderPage = () =>
     </MemoryRouter>,
   );
 
+/** Render and wait until agent a1's stream is the connected one. The agent's name shows a tick before the page resets
+ * the positions and reconnects for that agent, so a frame pushed on the name alone could be wiped (a flaky test). */
+const renderForAlpha = async () => {
+  renderPage();
+  await waitFor(() => expect(mocked.commandCenterStreamUrl).toHaveBeenLastCalledWith("a1", "NIFTY"));
+};
+
 beforeEach(() => {
+  mocked.commandCenterStreamUrl.mockClear();
   sse.status = "connected";
   mocked.listAutonomousAgents.mockResolvedValue({ agents: [{ id: "a1", name: "Alpha" }] });
 });
@@ -67,8 +75,7 @@ describe("CommandCenter page", () => {
   });
 
   it("one leg recovering does not hide another leg's error", async () => {
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     act(() => sse.handlers.prediction_error({ message: "prediction down" }));
     act(() => sse.handlers.positions({ groups: [], skipped: [] }));
     expect(screen.getByRole("alert")).toHaveTextContent("prediction: prediction down");
@@ -78,31 +85,27 @@ describe("CommandCenter page", () => {
 
   it("a dead stream says disconnected, not 'Connecting…' forever", async () => {
     sse.status = "disconnected";
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     expect(screen.getAllByText("Live feed disconnected — no data.").length).toBeGreaterThan(0);
     expect(screen.queryByText("Connecting…")).toBeNull();
   });
 
   it("a failed prior-day history fetch says so instead of leaving the strip unexplained", async () => {
     mocked.getHubIndexHistoryDays.mockRejectedValueOnce(new Error("history 503"));
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     act(() => sse.handlers.prediction({ artifact: { as_of: "2026-10-13", spot: 25000, prediction: { expected_return_pct: 1 }, upcoming_events: [] } }));
     expect(await screen.findByTestId("prior-day-error")).toHaveTextContent("history 503");
   });
 
   it("does not draw a 0-level 0% forecast when the artifact has no spot or expected return", async () => {
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     act(() => sse.handlers.prediction({ artifact: { as_of: "2026-10-13", prediction: {}, upcoming_events: [] } }));
     expect(screen.queryByTestId("forecast-chart")).toBeNull();
     expect(screen.getByText(/Forecast chart unavailable/)).toBeInTheDocument();
   });
 
   it("draws the chart with the real values when they are present, including a real 0% return", async () => {
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     act(() =>
       sse.handlers.prediction({
         artifact: { as_of: "2026-10-13", spot: 25000, prediction: { expected_return_pct: 0 }, upcoming_events: [] },
@@ -112,8 +115,7 @@ describe("CommandCenter page", () => {
   });
 
   it("total P&L is unknown (not 0) when a group has no observed trajectory", async () => {
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     act(() =>
       sse.handlers.positions({
         groups: [{ underlying: "NIFTY", expiry_days: 3, trajectory: [], pnl_forecast_band: [] }],
@@ -125,8 +127,7 @@ describe("CommandCenter page", () => {
 
   it("switching agent drops the previous agent's positions until the new agent's frame arrives", async () => {
     mocked.listAutonomousAgents.mockResolvedValue({ agents: [{ id: "a1", name: "Alpha" }, { id: "a2", name: "Beta" }] });
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     act(() =>
       sse.handlers.positions({
         groups: [{ underlying: "NIFTYOLD", expiry_days: 3, trajectory: [{ pnl_inr: 10 }], pnl_forecast_band: [] }],
@@ -139,8 +140,7 @@ describe("CommandCenter page", () => {
   });
 
   it("shows when the forecast on screen was made", async () => {
-    renderPage();
-    await screen.findByText("Alpha");
+    await renderForAlpha();
     act(() => sse.handlers.prediction({ artifact: { as_of: "2026-10-13T04:30:00Z", prediction: {}, upcoming_events: [] } }));
     expect(screen.getByTestId("command-center-forecast-as-of")).toHaveTextContent(/Forecast as of/);
   });

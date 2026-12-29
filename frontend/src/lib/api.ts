@@ -108,6 +108,14 @@ export async function downloadWrittenOutput(file: WrittenOutput): Promise<void> 
   downloadBlob(blob, file.filename, 1000);
 }
 
+/** The persistent warning for a basket that may or may not have reached the broker (no reply at all, or the
+ * server's own "Order outcome unknown"), else `null`: resending it could place it twice. */
+export function orderOutcomeUnknown(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status === 0) return "No response from the server — the order status is unknown. Check your positions before retrying.";
+  return err.status === 502 && err.message.startsWith("Order outcome unknown") ? err.message : null;
+}
+
 export class ApiError extends Error {
   status: number;
   detail?: unknown;
@@ -3304,6 +3312,7 @@ export const api = {
     source?: string;
     stage?: string;
     status?: string;
+    finalStatus?: string;
     limit?: number;
   } = {}) => {
     const search = new URLSearchParams();
@@ -3311,6 +3320,7 @@ export const api = {
     if (params.source) search.set("source", params.source);
     if (params.stage) search.set("stage", params.stage);
     if (params.status) search.set("status", params.status);
+    if (params.finalStatus) search.set("final_status", params.finalStatus);
     search.set("limit", String(params.limit ?? 40));
     return request<HubNewsPipelineTraceItemsResponse>(
       `/trade/hub/news-pipeline/trace/items?${search.toString()}`,
@@ -4750,6 +4760,9 @@ export interface TradePlanRecommended {
   max_loss?: number;
   net_max_profit?: number;
   net_max_loss?: number;
+  /** The side has no bound; the max figure is then only the P&L at the chart's edge. */
+  unlimited_profit?: boolean;
+  unlimited_loss?: boolean;
 }
 
 export interface RankedStrategy {
@@ -4778,6 +4791,8 @@ export interface TradePlanLeg {
   price?: number;
   strike?: number;
   option_type?: string;
+  /** Set on a calendar's legs; absent means the plan's expiry. */
+  expiry?: string;
 }
 
 export interface TradePlanStaleness {
@@ -4897,6 +4912,8 @@ export interface ExternalPredictionTarget {
 }
 
 export interface ExternalPredictionProvenance {
+  /** Placeholder of a source no refresh has reached yet. */
+  never_fetched?: boolean;
   url?: string;
   title?: string;
   snippet?: string;
@@ -5990,7 +6007,8 @@ export interface HubStockHistoryCoverageBucketStatus {
 
 export interface HubStockHistoryCoverageDay {
   day: string;
-  is_weekday: boolean;
+  /** A settled NSE session; a holiday or unsettled day carries no buckets. */
+  is_session: boolean;
   is_complete: boolean;
   present: string[];
   missing: string[];
@@ -9460,6 +9478,9 @@ export interface AdvisoryCandidate {
   net_ev_inr: number;
   max_loss_inr: number | null;
   max_profit_inr: number | null;
+  /** The side has no bound; its `max_*_inr` is then null. */
+  unlimited_loss?: boolean;
+  unlimited_profit?: boolean;
   /** Reward:risk = `max_profit_inr / abs(max_loss_inr)` — a different definition from
    * the India Options Selector's `risk_reward_ratio` (there: risk relative to a
    * user-supplied target profit; the advisory pipeline has no such target). `null`

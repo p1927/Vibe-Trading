@@ -105,8 +105,8 @@ def _widget_id_from_preview(preview: str) -> Optional[str]:
     return None
 
 
-def trade_plan_widget_frame_from_tool_result(event: Any) -> Optional[str]:
-    """Build trade_plan.widget SSE frame from MCP tool_result."""
+def trade_plan_widget_from_tool_result(event: Any) -> Optional[Dict[str, Any]]:
+    """The stored widget a successful widget tool_result names, else None."""
     data = getattr(event, "data", None)
     if getattr(event, "event_type", None) != "tool_result" or not isinstance(data, dict):
         return None
@@ -117,7 +117,12 @@ def trade_plan_widget_frame_from_tool_result(event: Any) -> Optional[str]:
     widget_id = _widget_id_from_preview(preview)
     if not widget_id:
         return None
-    widget = load_trade_widget(widget_id)
+    return load_trade_widget(widget_id)
+
+
+def trade_plan_widget_frame_from_tool_result(event: Any) -> Optional[str]:
+    """Build trade_plan.widget SSE frame from MCP tool_result."""
+    widget = trade_plan_widget_from_tool_result(event)
     if widget is None:
         return None
     from src.session.events import SSEEvent
@@ -1024,6 +1029,8 @@ def _external_prediction_source_health(snapshot: Any) -> list[dict[str, Any]]:
             fetch_status, "unknown"
         )
         provenance = dict(getattr(record, "provenance", None) or {})
+        if provenance.get("never_fetched"):
+            status = "unknown"  # no refresh has reached this source: not an error
         last_attempt = provenance.get("last_refresh_attempt") or {}
         rows.append(
             {

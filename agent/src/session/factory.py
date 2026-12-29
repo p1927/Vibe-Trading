@@ -155,6 +155,7 @@ class SessionAgentFactory:
                 data["attempt_id"] = attempt_id
                 service_hooks.emit_provenance_if_needed(self.event_bus, session_id, attempt_id, event_type, data)
                 self.thread_events.emit(session_id, event_type, data)
+                service_hooks.bind_plan_widget(session_id, event_type, data)
 
             def _mcp_collision_warn(msg: str) -> None:
                 """Forward MCP server-name collision warnings to the operator event channel."""

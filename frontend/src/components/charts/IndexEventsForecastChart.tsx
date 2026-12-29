@@ -185,6 +185,7 @@ export function IndexEventsForecastChart({
         showSymbol: false,
         lineStyle: { opacity: 0 },
         areaStyle: { opacity: 0.18, color: t.infoColor },
+        itemStyle: { color: t.infoColor }, // the legend icon, else a palette colour unlike the band
       });
     }
 
@@ -216,6 +217,8 @@ export function IndexEventsForecastChart({
       title: {
         text: `Spot → ${horizonDays}d`,
         left: 0,
+        top: 0,
+        padding: 0, // keeps clear of the y-axis name just below
         textStyle: { fontSize: 10, color: t.textColor, fontWeight: 600 },
       },
       legend: {

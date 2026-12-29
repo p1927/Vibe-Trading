@@ -202,7 +202,7 @@ function mergeCoverage(
     const present = entries.filter(([, s]) => s.present).map(([k]) => k);
     return { ...day, buckets, missing, present, is_complete: missing.length === 0 };
   });
-  const missing_days = days.filter((d) => d.is_weekday && !d.is_complete).map((d) => d.day);
+  const missing_days = days.filter((d) => !d.is_complete).map((d) => d.day);
   const labels = [...base.bucket_labels, ...update.bucket_labels.filter((b) => !base.bucket_labels.includes(b))];
   return { ...base, bucket_labels: labels, days, missing_days, is_complete: missing_days.length === 0 };
 }
@@ -227,9 +227,7 @@ function filterCoverageByCountry(
     const present = entries.filter(([, s]) => s.present).map(([k]) => k);
     return { ...day, buckets, missing, present, is_complete: missing.length === 0 };
   });
-  const missing_days = days
-    .filter((d) => d.is_weekday && !d.is_complete)
-    .map((d) => d.day);
+  const missing_days = days.filter((d) => !d.is_complete).map((d) => d.day);
   return {
     ...resp,
     bucket_labels: resp.bucket_labels.filter(matches),

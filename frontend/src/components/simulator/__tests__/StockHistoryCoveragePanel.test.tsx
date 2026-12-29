@@ -36,7 +36,7 @@ function report() {
     days: [
       {
         day: "2026-10-13",
-        is_weekday: true,
+        is_session: true,
         is_complete: true,
         present: ["a"],
         missing: [],
@@ -70,6 +70,18 @@ describe("StockHistoryCoveragePanel day drawer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "10-13" }));
     await waitFor(() => expect(screen.getByText(/Every selected bucket is present on 2026-10-13/)).toBeInTheDocument());
     expect(screen.queryByTestId("day-unknown-buckets")).toBeNull();
+  });
+});
+
+describe("StockHistoryCoveragePanel market filter", () => {
+  it("still reports a missing day after the report is restricted to one market", async () => {
+    const missing = report();
+    missing.bucket_labels = ["valuation_in"];
+    missing.days[0].buckets = { valuation_in: status("valuation_in", false) } as never;
+    mocked.getHubStockHistoryCoverage.mockResolvedValue(missing);
+    render(<StockHistoryCoveragePanel initialWeekStart="2026-10-12" countryFilter="in" />);
+    expect(await screen.findByText("1 day(s) incomplete")).toBeInTheDocument();
+    expect(screen.queryByText("Week fully covered")).toBeNull();
   });
 });
 

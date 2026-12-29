@@ -190,14 +190,6 @@ def _trade_plan_widget_frame_from_tool_result(event: Any) -> Optional[str]:
         return frame
     if isinstance(widget, dict) and _should_skip_duplicate_trade_widget(session_id, widget):
         return None
-    try:
-        from src.trade.plan_widget_hook import notify_trade_plan_widget
-
-        notify_trade_plan_widget(session_id, widget)
-    except Exception:
-        # Binding failure must be visible (2026-09-07-plan-widget-never-bound); the frame is
-        # still forwarded so the user's stream is not cut off by a binder error.
-        logger.exception("plan widget hook failed for session %s", session_id)
     return frame
 
 
@@ -255,22 +247,21 @@ def is_autonomous_listing(session: Any) -> bool:
     return str(getattr(session, "title", "") or "").startswith("autonomous:")
 
 
+def finished_tool_result(event_type: str, data: Any) -> Optional[dict[str, Any]]:
+    """The Trade ``tool_result`` payload of a finished tool call item, else None."""
+    if event_type != "item.completed" or not isinstance(data, dict) or data.get("kind") not in {"tool.completed", "tool.failed"}:
+        return None
+    item = data.get("item") if isinstance(data.get("item"), dict) else {}
+    return {"tool": item.get("name"), "status": item.get("status"), "preview": str(item.get("content") or ""),
+            "call_id": item.get("call_id") or item.get("tool_call_id")}
+
+
 def trade_frames(event: Any) -> list[str]:
     """Extra SSE frames for a finished tool call of the Trade stack (proposal, audit, widget)."""
-    data = getattr(event, "data", None)
-    if (
-        not isinstance(data, dict)
-        or getattr(event, "event_type", None) != "item.completed"
-        or data.get("kind") not in {"tool.completed", "tool.failed"}
-    ):
+    payload = finished_tool_result(getattr(event, "event_type", None), getattr(event, "data", None))
+    if payload is None:
         return []
-    item = data.get("item") if isinstance(data.get("item"), dict) else {}
-    result = SimpleNamespace(
-        event_type="tool_result",
-        session_id=getattr(event, "session_id", "") or "",
-        data={"tool": item.get("name"), "status": item.get("status"), "preview": str(item.get("content") or ""),
-              "call_id": item.get("call_id")},
-    )
+    result = SimpleNamespace(event_type="tool_result", session_id=getattr(event, "session_id", "") or "", data=payload)
     builders = (
         _autonomous_agent_proposal_frame_from_tool_result,
         _agent_audit_frame_from_tool_result,

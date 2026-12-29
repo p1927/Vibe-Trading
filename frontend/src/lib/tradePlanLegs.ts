@@ -48,16 +48,18 @@ export function tradePlanLegsToStrategyLegs(
     const optionType = leg.option_type?.toUpperCase() === "PE" ? "PE" : "CE";
     const strike = leg.strike ?? 0;
     const qty = leg.quantity ?? lotSize;
+    // A calendar's legs carry their own expiry; every other leg settles on the plan's.
+    const legExpiry = leg.expiry || expiry;
     const symbol =
       leg.symbol ||
-      (strike > 0 ? buildOptionSymbol(underlying, expiry, strike, optionType) : "");
+      (strike > 0 ? buildOptionSymbol(underlying, legExpiry, strike, optionType) : "");
     return {
       id: `leg-${i}`,
       segment: "OPTION",
       side,
       lots: 1,
       lotSize: qty,
-      expiry,
+      expiry: legExpiry,
       strike: strike || undefined,
       optionType,
       price: leg.price ?? 0,
@@ -76,6 +78,7 @@ export function strategyLegsToTradePlanLegs(legs: StrategyLeg[]): TradePlanLeg[]
     price: leg.price,
     strike: leg.strike,
     option_type: leg.optionType,
+    expiry: leg.expiry,
   }));
 }
 
@@ -123,7 +126,7 @@ export function formatLegLine(leg: TradePlanLeg | StrategyLeg): string {
       : "lots" in leg && "lotSize" in leg
         ? leg.lots * leg.lotSize
         : undefined;
-  const parts = [side, qty ? `${qty}×` : null, opt, strike, symbol, price != null ? `@ ₹${price}` : null]
+  const parts = [side, qty ? `${qty}×` : null, opt, strike, symbol, price != null && price > 0 ? `@ ₹${price}` : null] // 0 is "unknown" (a dragged leg)
     .filter(Boolean)
     .join(" ");
   return parts.trim();
@@ -197,7 +200,7 @@ export function computePnlOverTimeSamples(
   points = 6,
 ): PnlOverTimeSample[] {
   if (spot <= 0 || legs.length === 0) return [];
-  const totalDays = Math.max(1, daysToExpiry(expiry) || nearestLegDays(legs) || 7);
+  const totalDays = Math.max(1, Math.ceil(daysToExpiry(expiry) || nearestLegDays(legs) || 7));
   const samples: PnlOverTimeSample[] = [];
   for (let i = 0; i < points; i++) {
     const dte =

@@ -5,6 +5,7 @@
 import { finiteOrNull } from "@/lib/finite";
 
 export function fmtInr(v: number | null | undefined): string {
+  if (v === Infinity || v === -Infinity) return "Unlimited";
   if (v == null || !Number.isFinite(v)) return "—";
   return v.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 }

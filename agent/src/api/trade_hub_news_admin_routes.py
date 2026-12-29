@@ -305,6 +305,7 @@ def list_hub_news_pipeline_trace_items(
     source: str = "",
     stage: str = "",
     status: str = "",
+    final_status: str = "",
     limit: int = 40,
     _auth: None = Depends(require_local_or_auth),
 ) -> HubNewsPipelineTraceItemsResponse:
@@ -321,6 +322,7 @@ def list_hub_news_pipeline_trace_items(
             source=source or None,
             stage=stage or None,
             status=status or None,
+            final_status=final_status or None,
             limit=max(1, min(limit, 200)),
         )
         return HubNewsPipelineTraceItemsResponse(status="ok", items=items, count=len(items))
