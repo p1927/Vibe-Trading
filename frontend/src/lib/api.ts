@@ -4181,6 +4181,11 @@ export interface IndexAccuracy {
   direction_hit_rate_walk_forward?: number | null;
   direction_sample_count?: number | null;
   direction_hit_rate_14d?: number | null;
+  /** The settled headline rows split by what stood behind the number: a model, or `no_model_edge` (D539). */
+  by_headline_basis?: Record<
+    string,
+    { sample_count: number; mae_pct?: number | null; direction_hit_rate?: number | null; direction_sample_count?: number | null }
+  >;
   window_days?: number;
   retrained?: boolean;
   [key: string]: unknown;
