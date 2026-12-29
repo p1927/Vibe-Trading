@@ -127,7 +127,7 @@ function SkeletonRows() {
 }
 
 interface Props {
-  /** Entry spot from the builder — anchors the ATM highlight when available. */
+  /** Entry spot from the builder — ATM anchor only when the chain carries no spot of its own. */
   referenceSpot?: number;
   /** Market/source are controlled from the page-level selector (OptionsLab). */
   market: MarketId;
@@ -215,10 +215,15 @@ export function OptionsChainTable({
     if (!data) return null;
     const rows = data.calls.length > 0 ? data.calls : data.puts;
     if (rows.length === 0) return null;
+    // The chain's own spot first: its underlying price, else where its call ITM flags flip.
+    // The builder's spot is only a placeholder for a chain that says neither (US has no LTP).
+    const itm = data.calls.filter((r) => r.in_the_money === true).map((r) => r.strike);
+    const otm = data.calls.filter((r) => r.in_the_money === false).map((r) => r.strike);
+    const flip = itm.length && otm.length ? (Math.max(...itm) + Math.min(...otm)) / 2 : undefined;
     const anchor =
-      referenceSpot !== undefined && Number.isFinite(referenceSpot) && referenceSpot > 0
-        ? referenceSpot
-        : [...rows].sort((a, b) => a.strike - b.strike)[Math.floor(rows.length / 2)].strike;
+      [data.underlying_ltp, flip, referenceSpot].find(
+        (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0,
+      ) ?? [...rows].sort((a, b) => a.strike - b.strike)[Math.floor(rows.length / 2)].strike;
     return rows[nearestStrikeIndex(rows, anchor)].strike;
   }, [data, referenceSpot]);
 
