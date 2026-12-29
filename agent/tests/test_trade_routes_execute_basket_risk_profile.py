@@ -29,7 +29,8 @@ def _selector_widget(*, max_loss=-2291.25, max_profit=4208.75) -> dict:
 
 
 @pytest.fixture(autouse=True)
-def _paper_mode_config(monkeypatch: pytest.MonkeyPatch):
+def _paper_mode_config(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    monkeypatch.setenv("TRADE_STACK_HUB_DIR", str(tmp_path))  # a queued basket is remembered in the hub
     monkeypatch.setenv("OPENALGO_API_KEY", "test-openalgo-key")
     monkeypatch.setenv("OPENALGO_PAPER_MODE", "true")
     yield
