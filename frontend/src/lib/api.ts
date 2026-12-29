@@ -2432,6 +2432,7 @@ export const api = {
     source?: string;
     stage?: string;
     status?: string;
+    finalStatus?: string;
     limit?: number;
   } = {}) => {
     const search = new URLSearchParams();
@@ -2439,6 +2440,7 @@ export const api = {
     if (params.source) search.set("source", params.source);
     if (params.stage) search.set("stage", params.stage);
     if (params.status) search.set("status", params.status);
+    if (params.finalStatus) search.set("final_status", params.finalStatus);
     search.set("limit", String(params.limit ?? 40));
     return request<HubNewsPipelineTraceItemsResponse>(
       `/trade/hub/news-pipeline/trace/items?${search.toString()}`,
