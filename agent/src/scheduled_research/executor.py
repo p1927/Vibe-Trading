@@ -1546,7 +1546,7 @@ class ScheduledResearchExecutor:
                 emit(
                     "schedule",
                     "job_dispatch_done",
-                    level="error" if dispatch_error else "info",
+                    level="warn" if dispatch_error else "info",  # emit_job_rollup owns the one issue
                     job_id=job.id,
                     duration_ms=elapsed_ms,
                     detail={

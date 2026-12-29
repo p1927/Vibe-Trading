@@ -2268,3 +2268,19 @@ def test_start_stop_manages_both_loops(tmp_path: Path) -> None:
         assert executor.is_operational_running is False
 
     asyncio.run(scenario())
+
+
+def test_failed_dispatch_emits_no_second_error_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``emit_job_rollup`` owns a failed job's one issue; an error-level event here opens another."""
+    emitter = pytest.importorskip("trade_integrations.observability.emitter")
+    levels: dict[str, str] = {}
+    monkeypatch.setattr(emitter, "emit_job_rollup", lambda *a, **k: None)
+    monkeypatch.setattr(emitter, "emit", lambda module, event, *, level="info", **k: levels.update({event: level}))
+    store = _store(tmp_path)
+    store.upsert(_job("j", next_run_at=50))
+
+    async def dispatch(job: ScheduledResearchJob) -> None:
+        raise RuntimeError("boom")
+
+    asyncio.run(ScheduledResearchExecutor(store, dispatch).tick(100))
+    assert levels["job_dispatch_done"] == "warn"
