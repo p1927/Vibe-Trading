@@ -45,9 +45,9 @@ function AdvisoryCard({ advisory, now }: { advisory: ExecutionAdvisorAdvisory; n
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="text-sm font-semibold">
           {advisory.symbol}
-          {advisory.product ? (
-            <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">{advisory.product}</span>
-          ) : null}
+          <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">
+            {[advisory.exchange, advisory.product].filter(Boolean).join(" ")}
+          </span>
         </div>
         <div className="flex items-center gap-1.5">
           {notYetAdvised ? (
