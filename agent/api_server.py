@@ -271,8 +271,9 @@ from src.api.live_routes import (  # noqa: F401, E402
 )
 
 # --- Autonomous agents ---
-from src.api.autonomous_routes import autonomous_router  # noqa: E402
+from src.api.autonomous_routes import autonomous_router, register_record_errors  # noqa: E402
 app.include_router(autonomous_router)
+register_record_errors(app)
 from src.api.qveris_routes import qveris_router  # noqa: E402  # QVERIS-INTEGRATION
 app.include_router(qveris_router)  # QVERIS-INTEGRATION
 
