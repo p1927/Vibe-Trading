@@ -24,6 +24,10 @@ from src.tools.path_utils import safe_run_dir
 def find_peaks_valleys(close: pd.Series, window: int = 5) -> dict:
     """Detect peaks and valleys in a price series.
 
+    Lookahead: the window is centred, so index ``i`` is a peak/valley only once the
+    ``window`` bars after it are known. A signal built on these must act at ``i + window``
+    or later, never at ``i``.
+
     Args:
         close: Closing price series.
         window: Half-window size; effective window is 2*window+1.

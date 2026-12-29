@@ -325,7 +325,6 @@ def run_index_factor_snapshot_job(config: dict[str, Any] | None = None) -> dict[
     summary = {**summary, "snapshot": snapshot_summary}
 
     enrich_days = int(cfg.get("enrich_days") or 7)
-    participant_oi_days = int(cfg.get("participant_oi_days") or min(7, enrich_days))
     live_fetch_days = int(cfg.get("live_fetch_days") or 1)
     enrich_rolling_only = bool(cfg.get("enrich_rolling_only", False))
     emit_stage_event("stage backfill_participant_oi: starting")
@@ -335,11 +334,9 @@ def run_index_factor_snapshot_job(config: dict[str, Any] | None = None) -> dict[
             backfill_participant_oi,
         )
 
-        oi_summary = backfill_participant_oi(
-            days=enrich_days,
-            max_days=participant_oi_days,
-            skip_if_complete=True,
-        )
+        # Catch-up window in sessions, not `enrich_days`: it is gap-fill only, so held days cost
+        # no vendor call, and sessions missed while the scheduler was stopped are filled.
+        oi_summary = backfill_participant_oi(days=60, max_days=None, skip_if_complete=True)
         summary["participant_oi"] = oi_summary
         emit_stage_event(
             f"stage backfill_participant_oi: done in {int((time.monotonic() - stage_started) * 1000)}ms"
@@ -1029,7 +1026,15 @@ def run_futures_positioning_job(config: dict[str, Any] | None = None) -> dict[st
     trading_day = cfg.get("trading_day") or (
         datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
     )
-    return persist_futures_day(trading_day)
+    summary = persist_futures_day(trading_day)
+
+    # Warm the positioning view's per-day report cache (strike ladder, participant OI/volume), so its
+    # first page load does not fetch ~40 NSE files. Only days not yet cached are fetched.
+    from trade_integrations.stock_simulator.client import StockSimulatorClient
+
+    positioning = StockSimulatorClient().get_nifty_positioning(day=trading_day).get("data") or {}
+    summary["positioning_participants_date"] = positioning.get("participants_date")
+    return summary
 
 
 def run_max_pain_bhavcopy_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1564,7 +1569,6 @@ def register_default_index_jobs(store: ScheduledResearchJobStore) -> int:
                 "enrich_days": 7,
                 "enrich_rolling_only": True,
                 "skip_constituents": True,
-                "participant_oi_days": 1,
                 "live_fetch_days": 1,
                 "dispatch_timeout_ms": 3_600_000,
             },
@@ -2228,7 +2232,8 @@ def register_default_index_jobs(store: ScheduledResearchJobStore) -> int:
             id="nifty-futures-positioning",
             prompt=(
                 "Daily post-close raw NIFTY futures-OI persistence from NSE's F&O bhavcopy "
-                "(accumulates history for the short-buildup-then-unwind detector)"
+                "(accumulates history for the short-buildup-then-unwind detector) and collection of the "
+                "positioning view's NSE reports"
             ),
             schedule=futures_positioning_cron,
             next_run_at=now_ms,

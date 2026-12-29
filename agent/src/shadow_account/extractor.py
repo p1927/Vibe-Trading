@@ -58,6 +58,7 @@ _MARKET_KEY_MAP = {
     "hk": "hk_equity",
     "uk": "uk_equity",
     "crypto": "crypto",
+    "india": "india_equity",
 }
 
 
@@ -531,6 +532,7 @@ _MARKET_LABELS = {
     "hk": "HK equity",
     "uk": "UK equity",
     "crypto": "Crypto",
+    "india": "India equity",
     "other": "Other",
 }
 

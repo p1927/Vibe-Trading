@@ -759,7 +759,7 @@ class TradeConfig(_EnvBase):
         alias="PUMP_DUMP_PROXY_CRON", default="50 15 * * 1-5",
     )
     futures_positioning_cron: str = Field(
-        alias="FUTURES_POSITIONING_CRON", default="30 17 * * 1-5",
+        alias="FUTURES_POSITIONING_CRON", default="30 20 * * 1-5",
     )
     max_pain_bhavcopy_cron: str = Field(
         alias="MAX_PAIN_BHAVCOPY_CRON", default="30 17 * * 1-5",

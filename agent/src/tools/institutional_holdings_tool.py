@@ -105,10 +105,11 @@ import logging
 import re
 import threading
 import time
-import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+from defusedxml import ElementTree as ET
 
 from backtest.loaders._http import throttled_get
 from backtest.loaders.sec_edgar_client import get_submissions
