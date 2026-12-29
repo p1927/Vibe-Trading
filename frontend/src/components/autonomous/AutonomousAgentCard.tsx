@@ -285,7 +285,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
           {agent.trading_halted && (
             <p className="text-red-600/90">
               <span className="font-medium">Trading halted: </span>
-              {agent.trading_halt_reason || "no reason recorded"} — exits still run; Resume lifts the halt.
+              {agent.trading_halt_reason || "no reason recorded"} — exits still run{agent.status === "stopped" ? "." : "; Resume lifts the halt."}
             </p>
           )}
           {bootstrapFailed && bootstrapError && (
@@ -326,7 +326,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
                 Pause
               </button>
             )}
-            {(agent.status === "paused" || agent.trading_halted) && onResume && (
+            {(agent.status === "paused" || agent.trading_halted) && agent.status !== "stopped" && onResume && (
               agent.trading_halted ? (
                 // Lifting a trading halt is the same human-confirmed act as the global kill switch (D306).
                 <ResumeHaltButton
