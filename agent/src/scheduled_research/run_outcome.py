@@ -77,7 +77,7 @@ def _json_size(value: Any) -> int:
 
 
 #: What says why a part failed or declined: never cut away with the bulk around it.
-_WHY_KEYS = ("error", "errors", "reason", "refused")
+_WHY_KEYS = ("error", "errors", "reason", "message", "refused")
 
 
 def _bounded(value: Any, depth: int = 0) -> Any:
@@ -182,6 +182,8 @@ def run_error_detail(summary: Any) -> str:
         errors = node.get("errors")
         if not text and isinstance(errors, list) and errors:
             text = "; ".join(str(e)[:200] for e in errors[:2])
+        if not text and failed:  # calibration and backtest steps say why under "message"
+            text = node.get("message")
         if text:
             parts.append(f"{path}: {text}" if path else str(text))
         for key, child in node.items():
