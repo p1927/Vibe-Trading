@@ -463,16 +463,17 @@ describe("Portfolio page", () => {
   it("shows no day change while the snapshot is incomplete (a failed account would read as a loss)", async () => {
     mocked.getPortfolioHistory.mockResolvedValue({
       status: "ok",
-      history: [{ id: "h1", created_at: "2026-08-08T23:00:00Z", complete: true, total_usd: 1500 }],
+      history: [{ id: "h1", created_at: "2026-08-09T11:00:00Z", complete: true, total_usd: 1500 }], // same local day as the snapshot in any zone
     });
-    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: snapshotWithFailedSource });
+    const midDay = { created_at: "2026-08-09T12:00:00Z" };
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: { ...snapshotWithFailedSource, ...midDay } });
     const { unmount } = render(<Portfolio />);
     const tile = (await screen.findByText(i18n.t("portfolio.metrics.change"))).closest("div.rounded-xl")!;
     expect(tile).toHaveTextContent("—");
     expect(tile).not.toHaveTextContent("-$500.00");
     unmount();
 
-    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot });
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: { ...snapshot, ...midDay } });
     render(<Portfolio />);
     const okTile = (await screen.findByText(i18n.t("portfolio.metrics.change"))).closest("div.rounded-xl")!;
     expect(okTile).toHaveTextContent("-$500.00");
