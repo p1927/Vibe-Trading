@@ -91,9 +91,10 @@ export function PredictionMissAnalysisPanel({
 
   const summary = report.summary ?? {};
   const misses = report.misses ?? [];
-  // The live ledger has one miss per (date, horizon); the backtest report has no horizon_days on either side.
-  const rowKey = (row: { prediction_date?: string; horizon_days?: number }) =>
-    `${row.prediction_date ?? ""}|${row.horizon_days ?? ""}`;
+  // A live-ledger miss is one row per (predicted_at, horizon): a day's headline, fan and batch rows share the date.
+  // The backtest report has neither predicted_at nor horizon_days on either side.
+  const rowKey = (row: { predicted_at?: string; prediction_date?: string; horizon_days?: number }) =>
+    `${row.predicted_at ?? row.prediction_date ?? ""}|${row.horizon_days ?? ""}`;
   const cfByKey = new Map((counterfactual ?? []).map((row) => [rowKey(row), row]));
   const patterns = summary.top_miss_patterns ?? [];
   const categories = summary.miss_categories ?? {};

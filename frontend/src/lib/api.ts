@@ -6662,7 +6662,8 @@ export interface IndexMissAnalysisReport {
 
 export interface IndexMissAnalysisRow {
   prediction_date?: string;
-  /** Live-ledger rows only: one miss per (date, horizon). */
+  /** Live-ledger rows only: one miss per (predicted_at, horizon). */
+  predicted_at?: string;
   horizon_days?: number;
   maturity_date?: string;
   predicted_return_pct?: number;
@@ -6728,7 +6729,8 @@ export interface IndexDataAuditResponse {
 
 export interface IndexCounterfactualRow {
   prediction_date?: string;
-  /** Live-ledger rows only: one miss per (date, horizon). */
+  /** Live-ledger rows only: one miss per (predicted_at, horizon). */
+  predicted_at?: string;
   horizon_days?: number;
   maturity_date?: string;
   predicted_t0_pct?: number;
