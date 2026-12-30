@@ -15,7 +15,8 @@ export interface PayoffChartProps {
   showTplus0?: boolean;
   height?: number;
   legs?: StrategyLeg[];
-  strikeStep?: number;
+  /** The strikes this leg can be dragged to: its chain's listed ones. Empty = unknown, so the strike is not draggable. */
+  strikesFor?: (leg: StrategyLeg) => number[];
   onStrikeChange?: (legId: string, strike: number) => void;
   onResetStrikes?: () => void;
   canResetStrikes?: boolean;
@@ -28,11 +29,6 @@ function legLabel(leg: StrategyLeg): string {
   return `${side} ${opt} ${strike}`;
 }
 
-function snapStrike(value: number, step: number): number {
-  if (!step || step <= 0) return Math.round(value);
-  return Math.round(value / step) * step;
-}
-
 export function PayoffChart({
   title,
   spot,
@@ -42,7 +38,7 @@ export function PayoffChart({
   showTplus0 = true,
   height = 320,
   legs = [],
-  strikeStep = 50,
+  strikesFor,
   onStrikeChange,
   onResetStrikes,
   canResetStrikes = false,
@@ -383,6 +379,11 @@ export function PayoffChart({
             const strike = leg.strike ?? spot;
             const isCe = leg.optionType === "CE";
             const isBuy = leg.side === "BUY";
+            const listed = strikesFor?.(leg) ?? [];
+            // The leg's own strike stays on the track even when it sits outside the chart's range.
+            const choices = listed.length
+              ? [...new Set([...listed.filter((k) => k >= xBounds.min && k <= xBounds.max), strike])].sort((a, b) => a - b)
+              : [];
             return (
               <label key={leg.id} className="flex items-center gap-3 text-xs">
                 <span
@@ -402,19 +403,24 @@ export function PayoffChart({
                   </span>
                   <span style={{ color: isCe ? colors.ceStrike : colors.peStrike }}>{leg.optionType}</span>
                 </span>
-                <input
-                  type="range"
-                  className="h-2 flex-1 cursor-pointer accent-current"
-                  style={{ accentColor: isCe ? colors.ceStrike : colors.peStrike }}
-                  min={xBounds.min}
-                  max={xBounds.max}
-                  step={strikeStep > 0 ? strikeStep : 1}
-                  value={strike}
-                  onChange={(e) => {
-                    const next = snapStrike(Number(e.target.value), strikeStep);
-                    if (next !== strike) onStrikeChange(leg.id, next);
-                  }}
-                />
+                {choices.length ? (
+                  <input
+                    type="range"
+                    className="h-2 flex-1 cursor-pointer accent-current"
+                    style={{ accentColor: isCe ? colors.ceStrike : colors.peStrike }}
+                    min={0}
+                    max={choices.length - 1}
+                    step={1}
+                    value={choices.indexOf(strike)}
+                    aria-valuetext={String(strike)}
+                    onChange={(e) => {
+                      const next = choices[Number(e.target.value)];
+                      if (next !== undefined && next !== strike) onStrikeChange(leg.id, next);
+                    }}
+                  />
+                ) : (
+                  <span className="flex-1 text-[10px] text-muted-foreground">Listed strikes unknown, so this strike can’t be moved</span>
+                )}
                 <span className="w-16 shrink-0 text-right font-semibold tabular-nums">{strike}</span>
                 <span className="hidden w-24 shrink-0 truncate text-[10px] text-muted-foreground sm:inline">
                   {leg.price > 0 ? `₹${leg.price.toFixed(1)}` : "₹—"}

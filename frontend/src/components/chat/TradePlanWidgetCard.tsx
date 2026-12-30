@@ -28,11 +28,10 @@ import {
   NewsScenarioPathChart,
   formatOutcomeReturn,
 } from "@/components/charts/NewsScenarioPathChart";
-import { buildOptionSymbol, type StrategyLeg } from "@/lib/strategyMath";
+import { buildOptionSymbol, parseExpiryDate, type StrategyLeg } from "@/lib/strategyMath";
 import {
   computePnlOverTimeSamples,
   editedBasketOrders,
-  inferStrikeStep,
   normalizeStrategyKey,
   resolveWidgetSpot,
   strategyLegsToTradePlanLegs,
@@ -271,9 +270,10 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     [widget, legs, resolvedSpot],
   );
 
-  const strikeStep = useMemo(
-    () => inferStrikeStep(widget.underlying, strategyLegsToTradePlanLegs(legs)),
-    [widget.underlying, legs],
+  // The plan's chain lists strikes for its own expiry only: a calendar's far leg has none here.
+  const strikesFor = useCallback(
+    (leg: StrategyLeg) => (parseExpiryDate(leg.expiry)?.getTime() === parseExpiryDate(widget.expiry || "")?.getTime() ? (widget.listed_strikes ?? []) : []),
+    [widget.expiry, widget.listed_strikes],
   );
 
   // A strike drag is the only edit. The new strike's premium is not known here, so nothing priced from premiums
@@ -988,7 +988,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                     : payoffInputs.payoff
                 }
                 legs={legs}
-                strikeStep={strikeStep}
+                strikesFor={strikesFor}
                 onStrikeChange={handleStrikeChange}
                 onResetStrikes={resetStrikes}
                 canResetStrikes={legsModified}

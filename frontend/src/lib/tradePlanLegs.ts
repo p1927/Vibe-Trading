@@ -19,25 +19,6 @@ export function normalizeStrategyKey(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, "_").replace(/-/g, "_");
 }
 
-export function inferStrikeStep(underlying: string, legs: TradePlanLeg[]): number {
-  const sym = underlying.toUpperCase();
-  if (sym.includes("BANKNIFTY") || sym.includes("SENSEX")) return 100;
-  if (sym === "NIFTY" || sym === "FINNIFTY") return 50; // the listed step, not the plan's spread width
-  const strikes = legs
-    .map((l) => l.strike)
-    .filter((s): s is number => typeof s === "number" && Number.isFinite(s))
-    .sort((a, b) => a - b);
-  if (strikes.length >= 2) {
-    const diffs: number[] = [];
-    for (let i = 1; i < strikes.length; i++) {
-      const d = strikes[i] - strikes[i - 1];
-      if (d > 0) diffs.push(d);
-    }
-    if (diffs.length) return Math.min(...diffs);
-  }
-  return 50;
-}
-
 /** Empty when any leg names no quantity: there is no payoff to show, and one unit is not a stand-in. */
 export function tradePlanLegsToStrategyLegs(
   legs: TradePlanLeg[],
