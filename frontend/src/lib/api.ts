@@ -2556,9 +2556,16 @@ export const api = {
       warning?: boolean; caution?: boolean; active?: boolean; exchange_symbol?: string }[];
   }>("/api/connections/public-listing", { method: "POST", body: JSON.stringify({ profile_id, symbol }) }),
   brokerEvidence: () => request<{ profiles: BrokerEvidenceRow[] }>("/api/connections/evidence"),
-  getLiveStatus: (signal?: AbortSignal) => request<LiveStatus>("/live/status", { signal }),
-  getTradingConnectors: (signal?: AbortSignal) =>
-    request<TradingConnectorsResponse>("/trading/connectors", { signal }),
+  getLiveStatus: async (signal?: AbortSignal) => {
+    const res = await request<LiveStatus>("/live/status", { signal });
+    requireList(res?.brokers, "brokers", "/live/status");
+    return res;
+  },
+  getTradingConnectors: async (signal?: AbortSignal) => {
+    const res = await request<TradingConnectorsResponse>("/trading/connectors", { signal });
+    requireList(res?.profiles, "profiles", "/trading/connectors");
+    return res;
+  },
   selectTradingConnector: (profileId: string) =>
     request<SelectTradingConnectorResponse>("/trading/connectors/select", {
       method: "POST",
@@ -2618,7 +2625,14 @@ export const api = {
     }),
   getTradeWidget: (widgetId: string) =>
     request<TradePlanWidget>(`/trade/widget/${encodeURIComponent(widgetId)}`),
-  getTradeExecutionMode: () => request<TradeExecutionMode>("/trade/execution-mode"),
+  getTradeExecutionMode: async () => {
+    const res = await request<TradeExecutionMode>("/trade/execution-mode");
+    // an absent flag would read as "not analyze mode", i.e. LIVE: a partial answer is unknown
+    if (typeof res?.analyze_mode !== "boolean") {
+      throw new ApiError("/trade/execution-mode returned no order mode (unexpected response)", 200);
+    }
+    return res;
+  },
   getPlanContext: (ticker: string) =>
     request<PlanContextResponse>(`/trade/plan-context/${encodeURIComponent(ticker)}`),
   getHubPlan: (ticker: string, asset = "options", refresh = false) =>
@@ -2803,19 +2817,25 @@ export const api = {
   // ~90 buckets x 5 days of on-disk/parquet existence checks routinely takes
   // 20-40s (observed directly) — the default 20s abort was cutting this off
   // before it could finish, surfacing as a false "timed out" error.
-  getHubStockHistoryCoverage: (params: {
+  getHubStockHistoryCoverage: async (params: {
     week: string;
     symbol?: string;
     include_optional?: boolean;
-  }) =>
-    request<HubStockHistoryCoverageResponse>(
+  }) => {
+    const res = await request<HubStockHistoryCoverageResponse>(
       `/trade/hub/stock-history/coverage${api._hubStockHistoryQS({
         week: params.week,
         symbol: params.symbol ?? "NIFTY",
         include_optional: params.include_optional ? "1" : undefined,
       })}`,
       { timeoutMs: 120_000 },
-    ),
+    );
+    if (res?.status === "ok") {
+      requireList(res.days, "days", "/trade/hub/stock-history/coverage");
+      requireList(res.bucket_labels, "bucket labels", "/trade/hub/stock-history/coverage");
+    }
+    return res;
+  },
   // /trade/hub/stock-history/backfill-runs — background per-day backfill (D195): start returns
   // at once with a run whose `stream_url` is the live-log SSE; poll `get` for status/summary.
   startHubStockHistoryBackfillRun: (req: HubStockHistoryBackfillRunRequest) =>
@@ -3437,7 +3457,12 @@ export const api = {
   },
 
   // --- Board 1 (Advisory) — 2026-08-25-advisory-board-live-prediction-approve-reject-ui ---
-  getAdvisoryCandidates: () => request<AdvisoryCandidatesResponse>("/board/advisory/candidates"),
+  getAdvisoryCandidates: async () => {
+    const res = await request<AdvisoryCandidatesResponse>("/board/advisory/candidates");
+    // keyed by ticker: every value must carry its candidates
+    for (const entry of Object.values(res ?? {})) requireList(entry?.candidates, "candidates", "/board/advisory/candidates");
+    return res;
+  },
   // 2026-08-27-advisory-candidate-detail-view: doc-level prediction explanation + that
   // candidate's legs/rationale only — the richer per-candidate numbers (payoff curve,
   // risk/reward, predicted trajectory) already reached the frontend via
