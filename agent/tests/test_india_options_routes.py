@@ -1038,3 +1038,28 @@ def test_research_with_no_chain_is_an_error_with_its_reason_not_an_empty_ranking
     doc = SimpleNamespace(ranked_strategies=[], chain_snapshot={}, stages=[stage])
     monkeypatch.setattr(aggregator, "run_options_research", lambda *a, **k: doc)
     assert json.loads(IndiaOptionsResearchTool().execute(ticker="NIFTY")) == {"ok": False, "error": "no chain for NIFTY"}
+
+
+def test_pop_overlay_counts_days_to_expiry_from_the_replayed_day(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """During a replay "today" is the replayed day: the wall clock called every recorded expiry past."""
+    monkeypatch.setattr(
+        "trade_integrations.autonomous_agents.replay_clock.current_utc",
+        lambda market="IN", **_: datetime(2024, 8, 21, 5, 0, tzinfo=timezone.utc),
+    )
+    tool = _FakeChainTool()
+    tool.envelope = _chain_envelope(expiration=int(datetime(2024, 8, 29, tzinfo=timezone.utc).timestamp()))
+    monkeypatch.setattr(india_options_routes, "IndiaOptionsChainTool", lambda: tool)
+    import trade_integrations.dataflows.options_research.pop_engine as pop_engine_mod
+
+    forecast = pop_engine_mod.QuantileForecast(horizon_days=7, quantiles={"p10": -2.0, "p50": 0.0, "p90": 2.0})
+    monkeypatch.setattr(india_options_routes, "_quantile_forecast_for_pop", lambda *_: forecast)
+
+    monkeypatch.setattr(pop_engine_mod, "compute_chain_pop_overlay", lambda **_: [])
+    monkeypatch.setattr(pop_engine_mod, "event_window_for_ticker", lambda *_: None)
+
+    response = client.get("/options/india/pop-overlay", params={"ticker": "NIFTY"})
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["expiry_days"] == 8

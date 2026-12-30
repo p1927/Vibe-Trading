@@ -322,9 +322,9 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             )
 
         try:
-            from trade_integrations.dataflows.company_research.market import india_trading_date
+            from trade_integrations.autonomous_agents.replay_clock import current_market_date
 
-            today = india_trading_date()
+            today = current_market_date("IN")  # the replayed day during a replay
             expiry_day = datetime.fromtimestamp(expiration_epoch, tz=timezone.utc).date()
             expiry_days = (expiry_day - today).days
             if expiry_days <= 0:
@@ -492,9 +492,9 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             return JSONResponse(status_code=502, content={"ok": False, "error": f"no resolvable expiry for {ticker_norm}"})
 
         try:
-            from trade_integrations.dataflows.company_research.market import india_trading_date
+            from trade_integrations.autonomous_agents.replay_clock import current_market_date
 
-            today = india_trading_date()
+            today = current_market_date("IN")  # the replayed day during a replay
             expiry_day = datetime.strptime(str(expiry_str)[:10], "%Y-%m-%d").date()
             expiry_days = (expiry_day - today).days
             if expiry_days <= 0:

@@ -65,6 +65,7 @@ from src.api.india_options_routes import fetch_india_chain, register_india_optio
 from src.quantlib.options import bs_greeks
 from src.quantlib.volatility import diagnose_iv_surface, implied_volatility_surface
 from src.tools.options_chain_tool import OptionsChainTool
+from src.quantlib.options import INR_RISK_FREE_RATE
 from src.tools.options_payoff_tool import OptionsPayoffTool, _coerce_legs, _shared_grid
 
 logger = logging.getLogger(__name__)
@@ -126,7 +127,7 @@ class PayoffRequest(BaseModel):
     alternatives: list[PayoffAlternative] = Field(default_factory=list, max_length=5)
     entry_spot: float = Field(..., gt=0)
     expiry_days: float = Field(..., ge=0)
-    risk_free_rate: float = Field(0.05)
+    risk_free_rate: float = Field(INR_RISK_FREE_RATE)
     volatility: float = Field(0.3, gt=0)
     multiplier: float = Field(1.0, gt=0)
     underlying_qty: float = Field(0.0, allow_inf_nan=False)

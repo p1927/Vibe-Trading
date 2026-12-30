@@ -7,7 +7,7 @@ import math
 from typing import Any
 
 from src.agent.tools import BaseTool
-from src.quantlib.options import bs_greeks, bs_price
+from src.quantlib.options import INR_RISK_FREE_RATE, bs_greeks, bs_price
 
 
 def _validate_inputs(
@@ -89,7 +89,7 @@ class OptionsPricingTool(BaseTool):
             "spot": {"type": "number", "description": "Current underlying price"},
             "strike": {"type": "number", "description": "Strike price"},
             "expiry_days": {"type": "number", "description": "Days to expiry"},
-            "risk_free_rate": {"type": "number", "description": "Annual risk-free rate as a fraction (default 0.07, the INR rate)", "default": 0.07},
+            "risk_free_rate": {"type": "number", "description": f"Annual risk-free rate as a fraction (default {INR_RISK_FREE_RATE}, the INR rate)", "default": INR_RISK_FREE_RATE},
             "volatility": {"type": "number", "description": "Annualised volatility"},
             "option_type": {"type": "string", "enum": ["call", "put"], "description": "Option type"},
         },
@@ -122,7 +122,7 @@ class OptionsPricingTool(BaseTool):
             strike = float(kwargs["strike"])
             expiry_days = float(kwargs["expiry_days"])
             r_val = kwargs.get("risk_free_rate")
-            r = float(r_val if r_val is not None and r_val != "" else 0.07)
+            r = float(r_val if r_val is not None and r_val != "" else INR_RISK_FREE_RATE)
             sigma = float(kwargs["volatility"])
             option_type = str(kwargs.get("option_type") or "")
         except (TypeError, ValueError, KeyError, OverflowError) as exc:

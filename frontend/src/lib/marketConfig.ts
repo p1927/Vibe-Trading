@@ -25,6 +25,8 @@ export interface MarketConfig {
   /** Rough placeholder spot before a real chain loads (refined by the
    * chain's `underlying_ltp` once available). */
   defaultSpotGuess: number;
+  /** Starting risk-free rate, percent. India's is the INR rate the backend pricing tools default to. */
+  riskFreeRatePct: number;
   /** i18n key for this market's display name (used in the market selector
    * and interpolated into "{{market}} Options Chain"-style titles). */
   labelKey: string;
@@ -38,6 +40,7 @@ export const MARKETS: Record<MarketId, MarketConfig> = {
     locale: "en-US",
     defaultTicker: "AAPL",
     defaultSpotGuess: 100,
+    riskFreeRatePct: 5,
     labelKey: "options.chain.marketUs",
   },
   india_equity: {
@@ -47,6 +50,7 @@ export const MARKETS: Record<MarketId, MarketConfig> = {
     locale: "en-IN",
     defaultTicker: "NIFTY",
     defaultSpotGuess: 24000,
+    riskFreeRatePct: 7,
     labelKey: "options.chain.marketIndia",
   },
 };

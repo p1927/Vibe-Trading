@@ -30,3 +30,16 @@ def test_dropdown_expiries_are_upcoming_iso(monkeypatch, source, listed, clock, 
         lambda: dt.datetime.fromisoformat(f"2026-12-29T{clock}:00+05:30"),
     )
     assert tool._fetch_expiries(source, "NIFTY", "NSE_INDEX") == expected
+
+
+def test_replay_dropdown_rolls_on_the_replayed_day(monkeypatch) -> None:
+    """The recorded archive is read on the replayed instant: the wall clock dropped every replayed expiry."""
+    monkeypatch.setattr(
+        "trade_integrations.stock_simulator.client.StockSimulatorClient.get_recorded_option_expiries",
+        lambda self, **_: {"data": ["2024-08-15", "2024-08-22", "2024-08-29"]},
+    )
+    monkeypatch.setattr(
+        "trade_integrations.autonomous_agents.replay_clock.current_replay_as_of",
+        lambda market="IN": dt.datetime.fromisoformat("2024-08-21T05:00:00+00:00"),
+    )
+    assert tool._fetch_expiries("stock_simulator", "NIFTY", "NSE_INDEX") == ["2024-08-22", "2024-08-29"]

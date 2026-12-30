@@ -28,6 +28,9 @@ from typing import Dict
 
 import numpy as np
 
+#: Annual risk-free rate the option tools assume when none is given: the INR rate (India-first; a US caller passes its own).
+INR_RISK_FREE_RATE = 0.07
+
 
 class _LazyNorm:
     """`scipy.stats.norm`, imported on first use: scipy.stats + scipy.optimize cost the Vibe API

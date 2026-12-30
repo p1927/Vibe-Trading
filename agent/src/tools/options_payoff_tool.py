@@ -10,6 +10,7 @@ import numpy as np
 
 from backtest.options_payoff import OptionLeg, _validate_legs, expiry_payoff, scenario_grid
 from src.agent.tools import BaseTool
+from src.quantlib.options import INR_RISK_FREE_RATE
 from src.quantlib.units import compare_rates
 
 _MAX_LEGS = 20
@@ -107,7 +108,7 @@ class OptionsPayoffTool(BaseTool):
             },
             "risk_free_rate": {
                 "type": "number",
-                "default": 0.05,
+                "default": INR_RISK_FREE_RATE,
                 "description": "Annual risk-free rate (continuous).",
             },
             "volatility": {
@@ -247,7 +248,7 @@ class OptionsPayoffTool(BaseTool):
         entry_spot = _required_float(kwargs, "entry_spot")
         underlying_qty = _optional_float(kwargs, "underlying_qty", 0.0)
         expiry_days = _required_float(kwargs, "expiry_days")
-        rate = _optional_float(kwargs, "risk_free_rate", 0.05)
+        rate = _optional_float(kwargs, "risk_free_rate", INR_RISK_FREE_RATE)
         volatility = _optional_float(kwargs, "volatility", 0.3)
         multiplier = _optional_float(kwargs, "multiplier", 1.0)
         commission_rate = _optional_float(kwargs, "commission_rate", 0.001)

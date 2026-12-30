@@ -204,7 +204,8 @@ function StrategyLab() {
   const setMarket = (market: MarketId) => {
     // 100 is the US contract. India's lot comes from the chain; until it does, figures are per unit.
     const multiplier = market === "us" ? DEFAULT_PARAMS.multiplier : 1;
-    setDraft((d) => ({ ...d, market, lotTicker: null, params: { ...d.params, multiplier } }));
+    const { riskFreeRatePct: risk_free_rate_pct } = MARKETS[market];
+    setDraft((d) => ({ ...d, market, lotTicker: null, params: { ...d.params, multiplier, risk_free_rate_pct } }));
     applySpot(MARKETS[market].defaultSpotGuess);
   };
 
@@ -331,7 +332,7 @@ function StrategyLab() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          {req&&<a className="text-sm underline" href={"/portfolio?"+new URLSearchParams({overlay:JSON.stringify({spot:req.entry_spot,days:req.expiry_days,multiplier:req.multiplier,volatility:params.volatility_pct/100,rate:params.risk_free_rate_pct/100,legs:req.legs.map(l=>({kind:l.option_type,strike:l.strike,contracts:l.qty}))})})}>{t("casebook.joint")} ↗</a>}
+          {req&&<a className="text-sm underline" href={"/portfolio?"+new URLSearchParams({overlay:JSON.stringify({spot:req.entry_spot,days:req.expiry_days,multiplier:req.multiplier,volatility:params.volatility_pct/100,rate:params.risk_free_rate_pct/100,legs:req.legs.map(l=>({kind:l.option_type,strike:l.strike,contracts:l.qty,currency:MARKETS[market].currencyCode}))})})}>{t("casebook.joint")} ↗</a>}
           {result && resultRequest && !fresh && (
             <section aria-label={t("analysis.previousResult")} className="rounded-lg border bg-muted/30 p-3 text-sm">
               <p className="font-medium">
