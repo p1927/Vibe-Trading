@@ -2602,6 +2602,7 @@
     "removeAttachment": "{{filename}} dosyasını kaldır",
     "uploadFailed": "Yükleme başarısız: {{error}}",
     "failedToSend": "Mesaj gönderilemedi, yeniden deneyin.",
+    "alreadyReceived": "Bu mesaj zaten alınmıştı, yeniden gönderilmedi. Tekrarlamak için bir kez daha gönderin.",
     "failedToContinue": "Hedefe devam edilemedi, yeniden deneyin.",
     "runtimeBadge": "ÇALIŞMA ORTAMI",
     "activeResearchGoal": "Etkin araştırma hedefi",
