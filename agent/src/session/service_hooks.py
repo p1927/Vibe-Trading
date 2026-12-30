@@ -17,6 +17,7 @@ from the corresponding point in `service.py`'s attempt lifecycle.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
@@ -156,6 +157,48 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
     """Narrow the tool registry to what this kind of session may call."""
     if not session_config:
         return registry
+    kept = _filter_registry_for_kind(registry, session_config)
+    if session_config.get("unattended_research"):
+        kept = _strip_unattended_writers(kept)
+    if kept is not registry:
+        # The narrowed registry keeps the lifecycle hooks and background scope of the full one.
+        for name in ("hooks", "background"):
+            if hasattr(registry, name):
+                setattr(kept, name, getattr(registry, name))
+    return kept
+
+
+#: A scheduled run reads web pages with nobody watching: it gets no order path and nothing that writes a skill.
+_UNATTENDED_DENIED = (
+    "execute_autonomous_basket", "submit_bridge_execution_intent", "submit_partial_close", "submit_roll",
+    "submit_strike_roll", "submit_hedge", "stop_autonomous_agents", "paper_trade",
+    "save_skill", "patch_skill", "delete_skill", "skill_file",
+)
+
+
+def _strip_unattended_writers(registry: Any) -> Any:
+    """Drop order tools, code-running tools and the skill writers (the shell is already off for these runs)."""
+    from src.agent.tools import ToolRegistry
+    from src.session.autonomous_agent_profile import _CODE_RUNNING_TOOLS, _RAW_ORDER_FALLBACK
+    from src.tools import _SHELL_TOOL_NAMES
+
+    filtered = ToolRegistry(policy=registry.policy)
+    for name, tool in registry._tools.items():
+        denied = name in _SHELL_TOOL_NAMES or name in _CODE_RUNNING_TOOLS or _RAW_ORDER_FALLBACK.search(name.lower())
+        if denied or name in _UNATTENDED_DENIED or (
+            name.startswith("mcp_") and any(name.endswith(f"_{bare}") for bare in _UNATTENDED_DENIED)
+        ):
+            continue
+        filtered.register(tool)
+    spawn = filtered.get("spawn_agent")
+    if spawn is not None:  # its children are projected from the registry it holds: this narrowed one (D785)
+        spawn = copy.copy(spawn)
+        spawn._registry = filtered
+        filtered.register(spawn)
+    return filtered
+
+
+def _filter_registry_for_kind(registry: Any, session_config: Dict[str, Any]) -> Any:
     from src.session.orchestrator_profile import filter_registry_for_orchestrator, is_orchestrator_session
     from src.session.news_scenario_profile import filter_registry_for_news_scenario, is_news_scenario_session
 
@@ -167,11 +210,6 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
         from src.session.autonomous_agent_profile import filter_registry_for_autonomous_agent
 
         filtered = filter_registry_for_autonomous_agent(registry, session_config)
-    if filtered is not registry:
-        # The narrowed registry keeps the lifecycle hooks and background scope of the full one.
-        for name in ("hooks", "background"):
-            if hasattr(registry, name):
-                setattr(filtered, name, getattr(registry, name))
     return filtered
 
 
