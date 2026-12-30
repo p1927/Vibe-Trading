@@ -218,7 +218,7 @@ export interface OptionsContractRow {
   /** null when the underlying price is unknown (no ITM mark is drawn). */
   in_the_money: boolean | null;
   expiration: number;
-  /** Replay: the price is an earlier session's close, not a quote of the replayed day (D604). */
+  /** Replay: an old price (an earlier session's, or no recent trade), not a current quote (D604, D671). */
   stale?: boolean;
 }
 

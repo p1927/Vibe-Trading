@@ -33,7 +33,7 @@ function ChainRow({ row }: { row: PopOverlayRow }) {
       </td>
       <td className="py-1 pr-2 tabular-nums">
         {formatNumber(row.last_price, { maximumFractionDigits: 2 })}
-        {row.stale ? <span className="ms-1 text-[10px] text-warning">old close</span> : null}
+        {row.stale ? <span className="ms-1 text-[10px] text-warning">old price</span> : null}
       </td>
       <td className="py-1 pr-2 tabular-nums">{formatNumber(row.bid, { maximumFractionDigits: 2 })}</td>
       <td className="py-1 pr-2 tabular-nums">{formatNumber(row.ask, { maximumFractionDigits: 2 })}</td>
@@ -42,7 +42,7 @@ function ChainRow({ row }: { row: PopOverlayRow }) {
       </td>
       <td className="py-1 pr-2 tabular-nums">{pop ? formatNumber(pop.expected_pnl, { maximumFractionDigits: 2 }) : "–"}</td>
       <td className="py-1 pr-2 tabular-nums text-muted-foreground">
-        {pop ? `${formatNumber(pop.pnl_p10, { maximumFractionDigits: 2 })} / ${formatNumber(pop.pnl_p50, { maximumFractionDigits: 2 })} / ${formatNumber(pop.pnl_p90, { maximumFractionDigits: 2 })}` : (row.stale ? "Not scored: the price is an earlier session's close" : row.pop_skip_reason ?? "–")}
+        {pop ? `${formatNumber(pop.pnl_p10, { maximumFractionDigits: 2 })} / ${formatNumber(pop.pnl_p50, { maximumFractionDigits: 2 })} / ${formatNumber(pop.pnl_p90, { maximumFractionDigits: 2 })}` : (row.stale ? "Not scored: the price is old" : row.pop_skip_reason ?? "–")}
       </td>
     </tr>
   );

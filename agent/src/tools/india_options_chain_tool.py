@@ -304,7 +304,7 @@ def _leg_row_live(
         "implied_volatility": _normalize_iv(leg.get("iv")),
         "in_the_money": _in_the_money(strike, option_type, underlying_ltp),
         "expiration": expiration,
-        **({"stale": True} if leg.get("stale") else {}),  # replay: an earlier session's close (D604)
+        **({"stale": True} if leg.get("stale") else {}),  # replay: an old price (D604, D671)
     }
 
 
@@ -326,6 +326,7 @@ def _leg_row_history(
         "implied_volatility": _normalize_iv(leg.get("iv")),
         "in_the_money": _in_the_money(strike, option_type, underlying_ltp),
         "expiration": expiration,
+        **({"stale": True} if leg.get("stale") else {}),
     }
 
 
@@ -355,13 +356,21 @@ def _snapshot_stamp(source: str, chain: Dict[str, Any], read_at: datetime) -> Di
     """When the prices are from. A vendor chain carries no clock, so it is the read time; a recorded-archive chain is
     its session's (the close, or now while that session runs), ``stale`` once a later session has completed."""
     day = str(chain.get("as_of") or "")[:10] if source == "stock_simulator" else ""
+    not_current = ""
+    if chain.get("synthetic"):
+        not_current = "model prices (Black-Scholes), not recorded ones: this expiry has no recorded chain here"
+    elif chain.get("quality_flags"):
+        not_current = f"the recorded chain is not current: {', '.join(chain['quality_flags'])}"
+    marks = {"stale": True, "stale_reason": not_current} if not_current else {}
+    if chain.get("synthetic"):
+        marks["synthetic"] = True
     if not day:
-        return {"as_of": read_at.isoformat()}
+        return {"as_of": read_at.isoformat(), **marks}
     from trade_integrations.dataflows.index_research.history_panel import last_completed_session
 
     now = _listing_now(source)
     recorded = date.fromisoformat(day)
-    stamp = {"as_of": min(datetime.combine(recorded, time(15, 30), tzinfo=now.tzinfo), now).isoformat()}
+    stamp = {"as_of": min(datetime.combine(recorded, time(15, 30), tzinfo=now.tzinfo), now).isoformat(), **marks}
     latest = last_completed_session(now)
     if recorded < latest:
         stamp["stale"] = True
