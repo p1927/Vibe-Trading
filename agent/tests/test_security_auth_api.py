@@ -716,7 +716,7 @@ def test_loopback_shutdown_accepts_valid_bearer(
 
     response = _local_client().post(
         "/system/shutdown",
-        headers={"Authorization": "Bearer secret", "Origin": "http://127.0.0.1:8899"},
+        headers={"Authorization": "Bearer secret", "Origin": "http://127.0.0.1:8899", "Host": "127.0.0.1:8899"},
     )
 
     assert response.status_code == 200
@@ -890,3 +890,12 @@ def test_keyless_loopback_trust_does_not_block_safe_cross_site_reads() -> None:
     client = TestClient(_bare_app_with_local_or_auth_routes(), client=("127.0.0.1", 50000))
 
     assert client.get("/local-or-auth", headers={"Origin": "https://attacker.example"}).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/local-or-auth", "/settings-write"])
+@pytest.mark.parametrize("origin", ["http://localhost:3999", "http://127.0.0.1:5001"])
+def test_keyless_loopback_trust_refuses_a_page_of_another_local_app(path: str, origin: str) -> None:
+    """Any local web server's page is loopback too: it could approve a plan or lift the kill switch."""
+    client = TestClient(_bare_app_with_local_or_auth_routes(), client=("127.0.0.1", 50000))
+
+    assert client.post(path, headers={"Origin": origin}).status_code == 403
