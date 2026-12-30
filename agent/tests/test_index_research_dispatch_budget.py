@@ -21,6 +21,8 @@ def _isolated_job_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(run_jobs, "_ACTIVE_BY_TICKER", {})
     monkeypatch.setattr("src.trade.hub_bridge.trade_repo_root", lambda: tmp_path)
     monkeypatch.setenv("TRADE_STACK_ROOT", str(tmp_path))
+    # The job store follows TRADE_LOG_DIR (session-wide): another test's active NIFTY job would be reused.
+    monkeypatch.setenv("TRADE_LOG_DIR", str(tmp_path / "log"))
 
 
 def test_dispatch_binds_budget_inside_dispatch_timeout(monkeypatch: pytest.MonkeyPatch) -> None:

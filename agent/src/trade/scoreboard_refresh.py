@@ -6,6 +6,7 @@ start while one runs returns the running job (`started: False`) instead of queue
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 from datetime import datetime, timezone
@@ -84,8 +85,9 @@ def start_refresh(
                 }
             )
             _THREAD = threading.Thread(
-                target=_run,
-                args=(_JOB, key, effective_days, horizon_days, eval_step),
+                # the caller's context carries a scheduled job's cancel scope into the walk-forward
+                target=contextvars.copy_context().run,
+                args=(_run, _JOB, key, effective_days, horizon_days, eval_step),
                 name="track-scoreboard-refresh",
                 daemon=True,
             )

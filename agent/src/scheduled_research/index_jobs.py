@@ -683,6 +683,9 @@ def run_quantile_forecast_ledger_push_job(config: dict[str, Any] | None = None) 
         logger.exception("quantile forecast ledger push: forecast_nifty_range failed")
         return {"status": "error", "error": str(exc)}
 
+    from trade_integrations.dataflows.index_research.pipeline_cancel import check_pipeline_cancel
+
+    check_pipeline_cancel()  # the forecast takes a while: a cancel that arrived meanwhile writes no ledger row
     rows_appended = push_forecast_to_ledger(result)
     summary = {"status": "ok", "rows_appended": rows_appended, "as_of_date": result.get("as_of_date")}
     skipped = result.get("skipped_horizons")
@@ -900,7 +903,7 @@ def run_global_macro_eod_refresh_job(config: dict[str, Any] | None = None) -> di
     """
     _ensure_trade_integrations_on_path()
     from src.trade.stock_simulator_facade import sim_client
-    from trade_integrations.dataflows.index_research.pipeline_cancel import emit_stage_event
+    from trade_integrations.dataflows.index_research.pipeline_cancel import check_pipeline_cancel, emit_stage_event
 
     sh = sim_client()
     cfg = config or {}
@@ -909,6 +912,7 @@ def run_global_macro_eod_refresh_job(config: dict[str, Any] | None = None) -> di
     results: dict[str, Any] = {}
     had_errors = False
     for series in series_list:
+        check_pipeline_cancel()  # outside the per-series try: a cancelled run fetches no further series
         emit_stage_event(f"stage global_macro_eod[{series}]: starting")
         stage_started = time.monotonic()
         try:
