@@ -8491,6 +8491,10 @@ export interface AutonomousAgentExecutionContext {
 }
 
 export interface AutonomousAgentRuntime {
+  /** [label, text] rows: what the agent is held to (the same rows its approval card showed). */
+  enforced_terms?: [string, string][];
+  /** Whether its stops are armed now, read from the handoff and the watcher. */
+  stops?: { state: "flat" | "armed" | "not_armed"; headline: string; rows: [string, string][] };
   mandate_summary?: AutonomousAgentMandateSummary;
   alert_rules_summary?: Record<string, unknown>;
   bootstrap_status?: "pending" | "running" | "done" | "failed" | null;

@@ -78,3 +78,13 @@ describe("AutonomousAgentCard — status dot", () => {
     expect(container.querySelector(".rounded-full.h-2")!.classList.contains("bg-amber-500")).toBe(amber);
   });
 });
+
+it("says when a held position's stops are not active", () => {
+  render(
+    <AutonomousAgentCard
+      agent={{ id: "a", name: "n", status: "running", symbols: ["NIFTY"], runtime: { stops: { state: "not_armed", headline: "STOPS NOT ACTIVE", rows: [] } } } as never}
+      onOpen={() => {}}
+    />,
+  );
+  expect(screen.getByText("STOPS NOT ACTIVE")).toBeInTheDocument();
+});
