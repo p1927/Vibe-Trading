@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from backtest.engines._market_hooks import _detect_market
+from backtest.engines._market_hooks import _MARKET_CURRENCY, _detect_market
 from backtest.india_market_bridge import (
     is_india_index,
     option_exercise_stt,
@@ -268,7 +268,7 @@ def run_options_backtest(
     if config.get("extra_slippage_bps", 0):
         raise ValueError("Options orders fill at the one-tick book and take no extra_slippage_bps; use zero")
     options_cfg = config.get("options_config", {})
-    # One rate prices the whole run: the INR rate when every underlying is Indian, else the US one.
+    # A stated rate prices the whole run; otherwise each underlying has its own (``rate_of``).
     india = bool(codes) and all(_detect_market(code) == "india_equity" for code in codes)
     risk_free_rate = options_cfg.get("risk_free_rate", INR_RISK_FREE_RATE if india else 0.05)
     contract_multiplier = options_cfg.get("contract_multiplier", 1.0)
@@ -301,6 +301,10 @@ def run_options_backtest(
         if "risk_free_rate" in options_cfg and risk_free_rate != portfolio.risk_free_rate:
             raise ValueError("Use one risk_free_rate for margin and valuation")
         risk_free_rate = portfolio.risk_free_rate
+        if not india and "risk_free_rate" not in {**options_cfg, **params} and any(
+            _detect_market(code) == "india_equity" for code in codes
+        ):
+            raise ValueError("Portfolio margin prices every underlying at one rate: state options_config.risk_free_rate")
     liquidating = False
 
     # Load underlying data
@@ -369,7 +373,7 @@ def run_options_backtest(
             iv_val = ivs.get(pos.underlying_code, 0.3)
             mark_iv = leg_iv(spot, pos.strike, iv_val, iv_skew, iv_curvature)
             mark = bs_price(spot, pos.strike, pos.time_to_expiry(ts),
-                            risk_free_rate, mark_iv, pos.option_type)
+                            rate_of(pos.underlying_code), mark_iv, pos.option_type)
             total += short_margin_per_unit(
                 pos.option_type, spot, pos.strike, mark
             ) * abs(pos.qty) * contract_multiplier
@@ -378,6 +382,11 @@ def run_options_backtest(
     def is_india(code: str) -> bool:
         """Charges and the book are per underlying: an Indian leg beside a US one is still an Indian order."""
         return _detect_market(code) == "india_equity"
+
+    def rate_of(code: str) -> float:
+        if "risk_free_rate" in options_cfg or portfolio is not None or not is_india(code):
+            return risk_free_rate
+        return INR_RISK_FREE_RATE
 
     def order_fee(code: str, side: str, price: float, quantity: float, ts: pd.Timestamp) -> float:
         """Charges of one order: Indian underlyings pay the published India stack, not ``commission``."""
@@ -482,7 +491,7 @@ def run_options_backtest(
                 # The continuation value must use the same vol the leg is
                 # marked at, or early exercise triggers off a mispriced hold.
                 iv_ex = leg_iv(spot, pos.strike, iv_val_ex, iv_skew, iv_curvature)
-                continuation = bs_price(spot, pos.strike, T_ex, risk_free_rate, iv_ex, pos.option_type)
+                continuation = bs_price(spot, pos.strike, T_ex, rate_of(pos.underlying_code), iv_ex, pos.option_type)
                 if intrinsic > 0 and intrinsic > continuation * 1.02:
                     # Early exercise is optimal
                     settlement = intrinsic * pos.qty * contract_multiplier
@@ -534,7 +543,7 @@ def run_options_backtest(
                     continue
                 spot = spot_prices[code]
                 vol = leg_iv(spot, pos.strike, ivs[code], iv_skew, iv_curvature)
-                price = bs_price(spot, pos.strike, pos.time_to_expiry(ts), risk_free_rate, vol, pos.option_type)
+                price = bs_price(spot, pos.strike, pos.time_to_expiry(ts), rate_of(code), vol, pos.option_type)
                 close_lot(pos, price, str(pos.expiry.date()), reason="margin_liquidation")
 
         for sig in fills_by_bar.get(ts, []):
@@ -568,7 +577,7 @@ def run_options_backtest(
                 T = max(_time_until_expiry(expiry_ts, ts, calendar_tz).days / 365.0, 0.001)
 
                 adj_iv = leg_iv(spot, strike, iv_val, iv_skew, iv_curvature)
-                opt_price = bs_price(spot, strike, T, risk_free_rate, adj_iv, leg_type)
+                opt_price = bs_price(spot, strike, T, rate_of(underlying), adj_iv, leg_type)
 
                 if action == "open" and _time_until_expiry(expiry_ts, ts, calendar_tz) < pd.Timedelta(0):
                     # The underlying's next close came after expiry: the
@@ -736,10 +745,10 @@ def run_options_backtest(
 
             mark_iv = leg_iv(spot, pos.strike, iv_val, iv_skew, iv_curvature)
 
-            mark_price = bs_price(spot, pos.strike, T, risk_free_rate, mark_iv, pos.option_type)
+            mark_price = bs_price(spot, pos.strike, T, rate_of(pos.underlying_code), mark_iv, pos.option_type)
             portfolio_value += mark_price * pos.qty * contract_multiplier
 
-            greeks = bs_greeks(spot, pos.strike, T, risk_free_rate, mark_iv, pos.option_type)
+            greeks = bs_greeks(spot, pos.strike, T, rate_of(pos.underlying_code), mark_iv, pos.option_type)
             total_delta += greeks["delta"] * pos.qty * contract_multiplier
             total_gamma += greeks["gamma"] * pos.qty * contract_multiplier
             total_theta += greeks["theta"] * pos.qty * contract_multiplier
@@ -828,6 +837,10 @@ def run_options_backtest(
     if same_day_fill:
         warnings.append("same_day_fill uses the decision close and IV for execution. "
                         "Close-based signals may overstate achievable performance.")
+    currencies = sorted({_MARKET_CURRENCY[m] for code in codes if (m := _detect_market(code)) in _MARKET_CURRENCY})
+    if len(currencies) > 1:
+        warnings.append(f"Cash, equity and returns add {', '.join(currencies)} amounts with no conversion: "
+                        "read the totals per underlying only.")
     write_run_card(
         run_dir,
         config,

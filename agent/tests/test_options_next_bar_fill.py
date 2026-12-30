@@ -379,7 +379,7 @@ def test_missing_last_session_cannot_leave_expired_position_open(tmp_path: Path)
 
 
 @pytest.mark.parametrize(
-    ("codes", "rate"), [(["NIFTY", "RELIANCE.NS"], 0.07), (["SPY"], 0.05), (["NIFTY", "SPY"], 0.05)]
+    ("codes", "rate"), [(["NIFTY", "RELIANCE.NS"], 0.07), (["SPY"], 0.05), (["NIFTY", "SPY"], 0.07)]
 )
 def test_default_risk_free_rate_follows_the_underlyings(tmp_path, monkeypatch, codes, rate) -> None:
     """An all-India run priced its options at the US 5% when the config named no rate."""

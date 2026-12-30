@@ -189,3 +189,25 @@ def test_an_indian_leg_beside_a_us_code_still_trades_whole_lots_only(tmp_path):
     )
 
     assert "not a whole number of lots" in (tmp_path / "artifacts" / "trades.csv").read_text()
+
+
+def test_a_mixed_run_prices_nifty_at_the_inr_rate_and_says_it_adds_currencies(tmp_path):
+    class _TwoMarkets(_Loader):
+        def fetch(self, codes, start_date, end_date):  # noqa: ANN001
+            return {code: _BARS.copy() for code in codes}
+
+    def run(codes, out, **options):
+        run_options_backtest(
+            {"codes": codes, "start_date": "2026-06-01", "end_date": "2026-06-04", "engine": "options",
+             "initial_cash": 1_000_000,
+             "options_config": {"default_iv": 0.15, "iv_source": "constant", "same_day_fill": True, **options}},
+            _TwoMarkets(), _Signal((_DATES[0], "open", 65), (_DATES[1], "close", 65)), out,
+        )
+        return pd.read_csv(out / "artifacts" / "equity.csv")["cash"].iloc[-1], (out / "run_card.json").read_text()
+
+    mixed, card = run(["^NSEI", "SPY"], tmp_path / "mixed")
+    alone, alone_card = run(["^NSEI"], tmp_path / "india")
+    assert mixed == pytest.approx(alone)
+    assert "INR, USD" in card and "INR, USD" not in alone_card
+    with pytest.raises(ValueError, match="risk_free_rate"):  # portfolio margin prices everything at one rate
+        run(["^NSEI", "SPY"], tmp_path / "portfolio", margin_model="portfolio")
