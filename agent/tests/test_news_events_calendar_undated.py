@@ -49,3 +49,40 @@ def test_the_current_week_lists_only_recently_reported_undated_claims() -> None:
 def test_a_past_week_lists_no_undated_claims() -> None:
     names, _ = _events("2020-01-06", "2020-01-12")
     assert names == ["dated"]
+
+
+def test_only_a_confirmed_date_is_served_as_a_date() -> None:
+    rows = [
+        {"date": "2026-12-28", "event": status, "verification_status": status}
+        for status in ("fact_check_confirmed", "calendar_corroborated", "single_source_unverified",
+                       "fact_check_unconfirmed", "multi_source", "near_calendar_match")
+    ]
+    with patch(_BRIDGE + "list_extracted_future_events", return_value=rows), patch(
+        _BRIDGE + "query_verified_news", return_value=[]
+    ):
+        res = TestClient(api_server.app, client=("127.0.0.1", 50000)).get("/trade/hub/news-events/calendar")
+    assert res.status_code == 200, res.text
+    served = {e["event"]: e["date"] for e in res.json()["events"]}
+    assert served.pop("fact_check_confirmed") == served.pop("calendar_corroborated") == "2026-12-28"
+    assert set(served.values()) == {""}
+
+
+def test_a_failing_date_check_or_drafting_is_said() -> None:
+    from trade_integrations.dataflows import source_availability
+
+    def message() -> str:
+        with patch(_BRIDGE + "list_extracted_future_events", return_value=[]), patch(
+            _BRIDGE + "query_verified_news", return_value=[]
+        ):
+            res = TestClient(api_server.app, client=("127.0.0.1", 50000)).get("/trade/hub/news-events/calendar")
+        assert res.status_code == 200, res.text
+        return res.json()["message"]
+
+    source_availability.clear_availability_cache()
+    try:
+        assert message() == ""
+        for _ in range(5):
+            source_availability.record_failure("event_check", "fact_check", "no verdict")
+        assert "Event date checks failing" in message()
+    finally:
+        source_availability.clear_availability_cache()

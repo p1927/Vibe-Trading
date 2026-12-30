@@ -62,6 +62,8 @@ export function EventsCalendar({
   const [historicalStructuralEvents, setHistoricalStructuralEvents] = useState<HistoricalUpcomingEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Why the news events may be behind (failing date checks or scenario drafting). */
+  const [warning, setWarning] = useState("");
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<CalendarEventItem | null>(null);
 
@@ -90,6 +92,7 @@ export function EventsCalendar({
     // The previous week's events must not stay on screen (undated ones show in every week) while the next
     // loads or when it fails.
     setNewsEvents([]);
+    setWarning("");
     const start = weekStartIso;
     const end = weekEndIso;
     api
@@ -97,6 +100,7 @@ export function EventsCalendar({
       .then((res) => {
         if (cancelled) return;
         setNewsEvents(res.events || []);
+        setWarning(res.message || "");
       })
       .catch((err) => {
         if (cancelled) return;
@@ -233,6 +237,11 @@ export function EventsCalendar({
           {error}
         </p>
       ) : null}
+      {warning ? (
+        <p role="alert" className="mb-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-400">
+          {warning}
+        </p>
+      ) : null}
       {historyError ? (
         <p role="alert" className="mb-2 rounded-md border border-dashed bg-muted/10 px-3 py-2 text-[12px] text-muted-foreground">
           Past structural events could not be loaded for this week: {historyError}
@@ -310,7 +319,7 @@ export function EventsCalendar({
       {eventsByDate.undated.length ? (
         <div className="mt-3">
           <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Undated events ({eventsByDate.undated.length})
+            No confirmed date ({eventsByDate.undated.length})
           </p>
           <div className="flex flex-wrap gap-1.5">
             {eventsByDate.undated.map((item) => (
@@ -322,6 +331,14 @@ export function EventsCalendar({
               >
                 <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotClass(item))} />
                 {itemLabel(item)}
+                {item.kind === "news" && item.data.timeline_phrase ? (
+                  <span className="text-muted-foreground">· {item.data.timeline_phrase}</span>
+                ) : null}
+                {item.kind === "news" && item.data.verification_status ? (
+                  <span className="rounded-full bg-amber-500/10 px-1.5 text-[9px] text-amber-700 dark:text-amber-400">
+                    {item.data.verification_status.replace(/_/g, " ")}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>

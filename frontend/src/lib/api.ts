@@ -7211,6 +7211,7 @@ export interface HubNewsCalendarEventArticle {
 }
 
 export interface HubNewsCalendarEvent {
+  /** Only a confirmed date; an unconfirmed event has `timeline_phrase` and `verification_status`. */
   date?: string;
   event?: string;
   type?: string;

@@ -111,7 +111,8 @@ def tell_stopped_collectors(store, now_ms: int) -> None:
         if job.paused:
             if str(job.auto_paused_reason or "").startswith("auto-paused:"):
                 stopped[job.id] = "auto-paused"
-        elif job.status == JobStatus.FAILED or job.consecutive_failures >= _failure_threshold_for(job, default):
+        # A job exempt from auto-pause (a huge threshold of its own) is still told about at the default count.
+        elif job.status == JobStatus.FAILED or job.consecutive_failures >= min(_failure_threshold_for(job, default), default):
             stopped[job.id] = "keeps failing"
         elif job.status != JobStatus.RUNNING and _missed_slots(job, now_ms):
             stopped[job.id] = "overdue"

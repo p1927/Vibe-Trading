@@ -250,6 +250,8 @@ def get_hub_news_events_calendar(
 
         ensure_trade_stack_path()
         from trade_integrations.dataflows.news_hub_bridge import (
+            confirmed_event_date,
+            event_check_outage_warning,
             now_instant,
             list_extracted_future_events,
             query_verified_news,
@@ -295,7 +297,7 @@ def get_hub_news_events_calendar(
             articles = [article_by_id[eid] for eid in event_ids if eid in article_by_id]
             events.append(
                 HubNewsCalendarEvent(
-                    date=str(row.get("date") or ""),
+                    date=confirmed_event_date(row),
                     event=str(row.get("event") or ""),
                     type=str(row.get("type") or ""),
                     timeline_phrase=str(row.get("timeline_phrase") or ""),
@@ -307,4 +309,4 @@ def get_hub_news_events_calendar(
                 )
             )
 
-        return HubNewsEventsCalendarResponse(status="ok", events=events)
+        return HubNewsEventsCalendarResponse(status="ok", events=events, message=event_check_outage_warning())

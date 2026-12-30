@@ -829,7 +829,7 @@ class HubNewsCalendarEventArticle(BaseModel):
 
 
 class HubNewsCalendarEvent(BaseModel):
-    date: str = ""
+    date: str = ""  # only a confirmed date; an unconfirmed row has `timeline_phrase` and its status
     event: str = ""
     type: str = ""
     timeline_phrase: str = ""
