@@ -6278,6 +6278,8 @@
     "off": "off",
     "lastWorker": "Last worker: {{processed}} processed",
     "workerErrors": " · {{n}} errors",
+    "pipelineStatusFailed": "Status pipeline berita tidak dapat dibaca, sehingga pengurasan yang macet tidak akan tampil di sini: {{error}}",
+    "drainStalled": "Pemrosesan berita macet untuk {{tickers}}: {{deferred}} item ditunda, tidak ada yang disimpan. Terakhir berjalan {{at}}.",
     "cardVerified": "Verified news (counts)",
     "recordsN": "{{n}} records",
     "noVerified": "No verified news stats",

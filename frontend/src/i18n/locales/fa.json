@@ -6278,6 +6278,8 @@
     "off": "off",
     "lastWorker": "Last worker: {{processed}} processed",
     "workerErrors": " · {{n}} errors",
+    "pipelineStatusFailed": "وضعیت خط لوله اخبار خوانده نشد، بنابراین گیر کردن تخلیه صف اینجا نشان داده نمی‌شود: {{error}}",
+    "drainStalled": "پردازش اخبار برای {{tickers}} متوقف شده است: {{deferred}} مورد به تعویق افتاد و چیزی ذخیره نشد. آخرین اجرا {{at}}.",
     "cardVerified": "Verified news (counts)",
     "recordsN": "{{n}} records",
     "noVerified": "No verified news stats",

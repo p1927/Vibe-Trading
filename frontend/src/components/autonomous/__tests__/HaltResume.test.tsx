@@ -56,6 +56,14 @@ describe("lifting a live-trading halt always needs the second confirmation", () 
   });
 });
 
+it("a stopped agent that was halted is not offered a Resume the server refuses", () => {
+  const agent = { id: "aa_3", name: "C", status: "stopped", symbols: ["NIFTY"], trading_halted: true };
+  render(<AutonomousAgentCard agent={agent as AutonomousAgentInstance} onOpen={() => {}} onResume={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /more/i }));
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  expect(screen.queryByText(/Resume lifts the halt/)).toBeNull();
+});
+
 it("a halted agent says so on the card face, not only inside More", () => {
   const agent = { id: "aa_2", name: "B", status: "running", symbols: ["NIFTY"], trading_halted: true };
   render(<AutonomousAgentCard agent={agent as AutonomousAgentInstance} onOpen={() => {}} />);

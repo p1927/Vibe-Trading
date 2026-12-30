@@ -48,7 +48,8 @@ function StatCard({
   className?: string;
 }) {
   return (
-    <div className={cn("rounded-xl border bg-card p-4 shadow-sm", className)}>
+    // min-w-0: a grid item must not widen its column for one long word (an error's request id), which clipped every card on a phone.
+    <div className={cn("min-w-0 rounded-xl border bg-card p-4 shadow-sm", className)}>
       <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{title}</p>
       <div className="mt-2">{children}</div>
     </div>
@@ -1489,6 +1490,25 @@ export function Hub() {
               <p className="text-[11px] text-muted-foreground">
                 {t("hub.lastWorker", { processed: staging.worker_last.processed ?? "—" })}
                 {(staging.worker_last.errors ?? 0) > 0 ? t("hub.workerErrors", { n: staging.worker_last.errors }) : ""}
+              </p>
+            ) : null}
+            {hub.news_pipeline?.error ? ( // a failed status read carries no drain_stalled: say it is unknown
+              <p role="alert" className="break-words text-[11px] font-medium text-destructive">
+                {t("hub.pipelineStatusFailed", { error: hub.news_pipeline.error })}
+              </p>
+            ) : null}
+            {hub.news_pipeline?.drain_stalled?.length ? (
+              <p role="alert" className="text-[11px] font-medium text-destructive">
+                {t("hub.drainStalled", {
+                  tickers: hub.news_pipeline.drain_stalled.join(", "),
+                  deferred: staging?.worker_last?.deferred ?? "—",
+                  at: staging?.worker_last?.finished_at ? formatIst(staging.worker_last.finished_at) : "—",
+                })}
+                {staging?.worker_last?.defer_error ?? staging?.worker_last?.error ? (
+                  <span className="block break-words font-normal">
+                    {staging.worker_last.defer_error ?? staging.worker_last.error}
+                  </span>
+                ) : null}
               </p>
             ) : null}
           </div>

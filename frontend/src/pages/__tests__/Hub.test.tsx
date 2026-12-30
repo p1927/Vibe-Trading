@@ -203,4 +203,29 @@ describe("Hub page", () => {
     expect(screen.queryByText(/99 pending in queue/)).toBeNull();
     expect(screen.getByText(/7 pending in queue/)).toBeInTheDocument();
   });
+
+  it("warns when the news drain is stuck, with the deferred count and the quota error", async () => {
+    mocked.getHubStatus.mockResolvedValue(
+      status({
+        news_staging: { queued: 6, worker_last: { processed: 6, deferred: 6, errors: 0, defer_error: "quota 2056" } },
+        news_pipeline: { drain_stalled: ["NIFTY"] },
+      }),
+    );
+    render(<Hub />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("NIFTY");
+    expect(alert.textContent).toContain("6 items deferred");
+    expect(alert.textContent).toContain("quota 2056");
+  });
+
+  it("a failed news-pipeline status read is said, not left looking like a healthy drain", async () => {
+    mocked.getHubStatus.mockResolvedValue(status({ news_staging: { queued: 6 }, news_pipeline: { error: "parquet unreadable" } }));
+    render(<Hub />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/status could not be read.*parquet unreadable/);
+  });
+
+  it("cards can shrink, so one long error word does not widen the phone column and clip the cards below", async () => {
+    render(<Hub />);
+    expect((await screen.findByText("Source health")).parentElement).toHaveClass("min-w-0");
+  });
 });

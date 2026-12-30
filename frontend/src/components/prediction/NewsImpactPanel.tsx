@@ -23,6 +23,8 @@ interface Props {
    * a poll timer or refresh click. `undefined` (the default) keeps this panel's normal
    * self-fetching behavior unchanged for every other caller (e.g. Prediction.tsx). */
   externalReport?: IndexNewsImpactReport | null;
+  /** Push-driven only: what to say while no report has arrived (nothing is known about the hub yet). */
+  noReportText?: string;
   /** The index research doc's data_warnings; only the news-feed ones are shown, beside the factor ranking. */
   dataWarnings?: string[];
 }
@@ -108,6 +110,7 @@ export function NewsImpactPanel({
   shockCalibration,
   externalReport,
   dataWarnings,
+  noReportText,
 }: Props) {
   const pushDriven = externalReport !== undefined;
   const [report, setReport] = useState<IndexNewsImpactReport | null>(null);
@@ -443,7 +446,13 @@ export function NewsImpactPanel({
       {error ? <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p> : null}
 
       {/* a failed load says only its error: "nothing in the hub" is a claim about a read that never happened */}
-      {!items.length && !loading && !(error && !report) ? (
+      {pushDriven && !report && noReportText ? (
+        <p role="status" className="rounded-xl border border-dashed bg-muted/20 px-4 py-6 text-center text-[12px] text-muted-foreground">
+          {noReportText}
+        </p>
+      ) : null}
+
+      {!items.length && !loading && !(error && !report) && !(pushDriven && !report) ? (
         <div className="rounded-xl border border-dashed bg-muted/20 px-4 py-6 text-center text-[12px] text-muted-foreground space-y-2">
           <p>
             {hubEmpty

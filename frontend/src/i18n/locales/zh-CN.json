@@ -6255,6 +6255,8 @@
     "off": "关",
     "lastWorker": "最近一次 worker:已处理 {{processed}} 条",
     "workerErrors": " · {{n}} 个错误",
+    "pipelineStatusFailed": "无法读取新闻流水线状态，因此处理停滞不会在此显示：{{error}}",
+    "drainStalled": "{{tickers}} 的新闻处理已停滞：{{deferred}} 条被推迟，未保存任何内容。上次运行 {{at}}。",
     "cardVerified": "已验证新闻(数量)",
     "recordsN": "{{n}} 条记录",
     "noVerified": "没有已验证新闻统计",

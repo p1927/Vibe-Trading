@@ -6255,6 +6255,8 @@
     "off": "desligado",
     "lastWorker": "Último worker: {{processed}} processados",
     "workerErrors": " · {{n}} erros",
+    "pipelineStatusFailed": "Não foi possível ler o status do pipeline de notícias, então um dreno travado não apareceria aqui: {{error}}",
+    "drainStalled": "O processamento de notícias travou para {{tickers}}: {{deferred}} itens adiados, nada salvo. Última execução {{at}}.",
     "cardVerified": "Notícias verificadas (contagens)",
     "recordsN": "{{n}} registros",
     "noVerified": "Sem estatísticas de notícias verificadas",

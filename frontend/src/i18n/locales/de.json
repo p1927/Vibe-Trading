@@ -6255,6 +6255,8 @@
     "off": "aus",
     "lastWorker": "Letzter Worker: {{processed}} verarbeitet",
     "workerErrors": " · {{n}} Fehler",
+    "pipelineStatusFailed": "Der Status der Nachrichten-Pipeline konnte nicht gelesen werden, ein festhängender Abbau würde hier nicht angezeigt: {{error}}",
+    "drainStalled": "Nachrichtenverarbeitung hängt für {{tickers}}: {{deferred}} Einträge zurückgestellt, nichts gespeichert. Letzter Lauf {{at}}.",
     "cardVerified": "Verifizierte Nachrichten (Anzahl)",
     "recordsN": "{{n}} Datensätze",
     "noVerified": "Keine Statistiken zu verifizierten Nachrichten",
