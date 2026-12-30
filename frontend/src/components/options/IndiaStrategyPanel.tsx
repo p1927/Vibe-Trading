@@ -7,6 +7,7 @@ import type { IndiaOptionsResearchData, RankedOptionStrategy, SelectorCandidate 
 import { formatCurrency } from "@/lib/marketConfig";
 import { formatNumber } from "@/lib/formatters";
 import { formatIst } from "@/lib/istTime";
+import { MODEL_ESTIMATE_NOTE } from "@/lib/modelEstimateNote";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { LegsTable } from "./LegsTable";
 
@@ -169,6 +170,8 @@ export function IndiaStrategyPanel({ underlying }: Props) {
           </button>
         </form>
       </div>
+
+      <p className="mb-3 text-xs text-muted-foreground">{MODEL_ESTIMATE_NOTE}</p>
 
       {error && (
         <div className="mb-3 rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
