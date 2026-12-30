@@ -347,10 +347,11 @@ def pause_agent(
 @autonomous_router.post("/{agent_id}/resume")
 def resume_agent(
     agent_id: str,
+    seen_halt: str | None = None,
     _auth: None = Depends(require_local_or_auth),
 ) -> Dict[str, Any]:
     from nautilus_openalgo_bridge.risk_state import HaltStateUnavailable
-    from trade_integrations.autonomous_agents.proposals import resume_autonomous_agent
+    from trade_integrations.autonomous_agents.proposals import HaltNotSeen, resume_autonomous_agent
     from trade_integrations.autonomous_agents.store import get_agent, update_agent
     from src.scheduled_research.autonomous_agent_jobs import finalize_infra_heal, register_agent_jobs
     from src.scheduled_research.autonomous_bootstrap import schedule_agent_bootstrap
@@ -359,7 +360,10 @@ def resume_agent(
         before = get_agent(agent_id)
         was_infra = before is not None and str(before.get("pause_reason") or "") == "infra"
         was_restart_paused = before is not None and str(before.get("pause_reason") or "") == "restart"
-        result = resume_autonomous_agent(agent_id)
+        try:
+            result = resume_autonomous_agent(agent_id, seen_halt=seen_halt)
+        except HaltNotSeen as exc:
+            raise HTTPException(status_code=409, detail={"message": str(exc), "halt_reason": exc.halt_reason}) from exc
         agent = get_agent(agent_id)
         if agent and str(agent.get("status")) == "running":
             bootstrap = str(agent.get("bootstrap_status") or "")

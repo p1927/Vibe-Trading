@@ -2435,9 +2435,11 @@ export const api = {
       `/autonomous-agents/${encodeURIComponent(agentId)}/pause`,
       { method: "POST" },
     ),
-  resumeAutonomousAgent: (agentId: string) =>
+  // seenHalt: the halt the operator was shown. The server lifts no other one.
+  resumeAutonomousAgent: (agentId: string, seenHalt?: string) =>
     request<{ status: string; agent: AutonomousAgentInstance; halt_cleared?: string | null; warning?: string }>(
-      `/autonomous-agents/${encodeURIComponent(agentId)}/resume`,
+      `/autonomous-agents/${encodeURIComponent(agentId)}/resume` +
+        (seenHalt ? `?seen_halt=${encodeURIComponent(seenHalt)}` : ""),
       { method: "POST" },
     ),
   deleteAutonomousAgent: (agentId: string, opts?: { flattenPositions?: boolean }) => {
