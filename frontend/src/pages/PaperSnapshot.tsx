@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { paperApi } from "@/lib/api";
+import { ApiError, errorText, paperApi } from "@/lib/api";
 
 const currency = { cn_a: "CNY", us: "USD", hk: "HKD", in: "INR" };
 const example = { cn_a: "600000.SH", us: "AAPL.US", hk: "00700.HK", in: "RELIANCE.NS" };
 const input = "mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2";
 const submit = "rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50";
 const empty = '{"cash": 100000, "positions": []}';
+// Server reasons that mean the price source failed, not the entries.
+const sourceDown = ["data_unavailable", "Strategy or market input unavailable"];
 
 type Holding = { symbol: string; shares: string; cost: string };
 const blank = (): Holding => ({ symbol: "", shares: "", cost: "" });
@@ -127,7 +129,13 @@ export function PaperSnapshot({
         setResult(await paperApi.write({ action: "simulate", simulation }));
       }
     } catch (e) {
-      setError(create ? t("paper.checkHoldings") : e instanceof Error ? e.message : String(e));
+      const reason = e instanceof Error ? e.message : String(e);
+      if (!create) setError(reason);
+      else if (e instanceof SyntaxError) setError(t("paper.checkHoldings"));
+      else if (sourceDown.includes(reason)) setError(t("paper.marketUnavailable"));
+      // A rejected entry keeps the guidance and names the server's reason; anything else is not the entries.
+      else if (e instanceof ApiError && e.status === 422) setError(`${t("paper.checkHoldings")} (${reason})`);
+      else setError(errorText(e, t("projects.saveError")));
     } finally {
       setBusy(false);
     }

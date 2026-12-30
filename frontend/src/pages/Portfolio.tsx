@@ -137,6 +137,7 @@ export function Portfolio() {
   const [draft, setDraft] = useState<{ id: string; targets: Record<string, number> }>();
   const [snapshot, setSnapshot] = useState<PortfolioSnapshot | null>(null);
   const [history, setHistory] = useState<PortfolioHistoryPoint[]>([]);
+  const [historyWithheld, setHistoryWithheld] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [reconnectingSource, setReconnectingSource] = useState<string | null>(null);
@@ -158,6 +159,7 @@ export function Portfolio() {
     setLoading(false);
     setSnapshot(null);
     setHistory([]);
+    setHistoryWithheld(false);
     setSourceFilter("all");
     setRefreshState(null);
     setRefreshing(false);
@@ -189,6 +191,7 @@ export function Portfolio() {
       if (request !== generation.current) return;
       setSnapshot(current.snapshot);
       setHistory(points.history ?? []);
+      setHistoryWithheld(!!points.withheld);
       setDisplayCurrencies(configuration.display_currencies);
       setPortfolioSettings(configuration.settings);
       setSourceCatalog(configuration.catalog);
@@ -228,9 +231,11 @@ export function Portfolio() {
       if (request !== generation.current) return;
       setSnapshot(result.snapshot);
       setHistory([]);
+      setHistoryWithheld(false);
       const points = await api.getPortfolioHistory();
       if (request !== generation.current) return;
       setHistory(points.history ?? []);
+      setHistoryWithheld(!!points.withheld);
       const status = await api.getPortfolioRefreshStatus();
       if (request === generation.current) setRefreshState(normalizeRefreshState(status.refresh));
     } catch (err) {
@@ -515,7 +520,7 @@ export function Portfolio() {
               <Metric
                 label={t("portfolio.metrics.lastComplete")}
                 value={latestCompleteAt ? formatIstTime(latestCompleteAt) : "—"}
-                note={dateTime(latestCompleteAt)}
+                note={historyWithheld ? t("portfolio.history.withheldShort") : dateTime(latestCompleteAt)}
                 tone={snapshot.complete ? "positive" : "warning"}
                 icon={snapshot.complete ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
               />
@@ -580,7 +585,7 @@ export function Portfolio() {
             </section>
 
             <RebalanceProposal onReview={targets => setDraft({ id: snapshot.snapshot_id, targets })} key={snapshot.snapshot_id + displayCurrency} snapshot={snapshot} />
-            <HistoryChart history={history} currency={displayCurrency} />
+            <HistoryChart history={history} currency={displayCurrency} withheld={historyWithheld} />
 
             <section className="rounded-xl border bg-card p-5">
               <div className="mb-4 flex items-center gap-2"><KeyRound className="h-4 w-4 text-muted-foreground" /><h2 className="font-semibold">{t("portfolio.credentials.title")}</h2></div>
@@ -858,7 +863,7 @@ function historyValue(row: PortfolioHistoryPoint, currency: string) {
   return value == null || !Number.isFinite(Number(value)) ? null : Number(value);
 }
 
-function HistoryChart({ history, currency = "USD" }: { history: PortfolioHistoryPoint[]; currency?: string }) {
+function HistoryChart({ history, currency = "USD", withheld = false }: { history: PortfolioHistoryPoint[]; currency?: string; withheld?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const { t, i18n: instance } = useTranslation();
   const dark = useThemeDark();
@@ -892,10 +897,10 @@ function HistoryChart({ history, currency = "USD" }: { history: PortfolioHistory
   return <section className="rounded-xl border bg-card p-5">
     <div className="flex items-start justify-between gap-3">
       <div><h2 className="font-semibold">{t("portfolio.history.title")}</h2><p className="mt-1 text-xs text-muted-foreground">{t("portfolio.history.hint")}</p></div>
-      <span className="rounded-full bg-positive/10 px-2 py-1 text-xs text-positive">{t("portfolio.history.count", { count: history.length })}</span>
+      {!withheld && <span className="rounded-full bg-positive/10 px-2 py-1 text-xs text-positive">{t("portfolio.history.count", { count: history.length })}</span>}
     </div>
     {history.some(row => row.fx_stale) && <p className="mt-2 text-xs text-muted-foreground">{t("portfolio.history.fxGap")}</p>}
-    {history.length ? <div ref={ref} className="mt-4 h-64 w-full" /> : <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">{t("portfolio.history.empty")}</div>}
+    {history.length ? <div ref={ref} className="mt-4 h-64 w-full" /> : <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">{t(withheld ? "portfolio.history.withheld" : "portfolio.history.empty")}</div>}
   </section>;
 }
 

@@ -4153,6 +4153,8 @@
       "title": "Riwayat aset",
       "hint": "Hanya snapshot lengkap; perubahan dapat mencakup arus kas.",
       "fxGap": "Kurs dari cache atau yang belum dikonfirmasi menimbulkan celah pada grafik. Saldo tersebut tidak disertakan dalam perbandingan.",
+      "withheld": "Riwayat disembunyikan karena pembaruan terakhir tidak dapat memastikan login broker. Riwayat muncul lagi setelah pembaruan lengkap.",
+      "withheldShort": "Riwayat disembunyikan",
       "count": "{{count}} snapshot lengkap",
       "empty": "Riwayat dimulai setelah refresh lengkap"
     },
@@ -4412,6 +4414,7 @@
     "manualDraft": "Nonaktifkan penyelesaian otomatis.",
     "accountDraft": "Tanyakan pasar, nama, kas, kode, jumlah dan biaya. Tunggu konfirmasi sebelum membuat akun simulasi.",
     "checkHoldings": "Periksa pasar, kode, jumlah dan biaya. Hindari kode ganda.",
+    "marketUnavailable": "Akun tidak dapat dibuat karena sumber harga tidak tersedia. Isian Anda tetap tersimpan; coba lagi nanti.",
     "remainingCash": "Kas di luar posisi",
     "replaySpeed": "Kecepatan pemutaran: {{speed}}×",
     "replay": "Putar ulang",

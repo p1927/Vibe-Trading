@@ -4153,6 +4153,8 @@
       "title": "Histórico de ativos",
       "hint": "Apenas instantâneos completos; as alterações podem incluir fluxos de caixa.",
       "fxGap": "Quando a cotação está em cache ou não foi confirmada, o gráfico fica com uma lacuna e o saldo é excluído da comparação.",
+      "withheld": "O histórico está oculto porque a última atualização não confirmou o login da corretora. Ele volta após uma atualização completa.",
+      "withheldShort": "Histórico oculto",
       "count": "Instantâneos completos {{count}}",
       "empty": "O histórico começa após uma atualização completa"
     },
@@ -4412,6 +4414,7 @@
     "manualDraft": "Desative a liquidação automática.",
     "accountDraft": "Pergunte mercado, nome, caixa, ativos, quantidades e custos. Aguarde confirmação para criar a conta simulada.",
     "checkHoldings": "Confira mercado, códigos, quantidades e custos. Evite códigos duplicados.",
+    "marketUnavailable": "Não foi possível criar a conta porque a fonte de preços está indisponível. Seus dados foram mantidos; tente mais tarde.",
     "remainingCash": "Caixa sem posições",
     "replaySpeed": "Velocidade de reprodução: {{speed}}×",
     "replay": "Reproduzir",

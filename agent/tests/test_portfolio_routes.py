@@ -30,7 +30,10 @@ class _Service:
     def sources(self):
         return [{"profile_id": "ibkr-live-official-mcp-readonly"}]
 
-    def history(self, limit):
+    def history(self, limit, on_withheld=None):
+        if limit == 13:
+            on_withheld()
+            return []
         return [{"id": "one", "limit": limit}]
 
     def reconnect_target(self, source_id):
@@ -70,6 +73,8 @@ def test_portfolio_routes_are_readonly_and_return_expected_shapes(monkeypatch):
         client.get("/api/portfolio/history?limit=12").json()["history"][0]["limit"]
         == 12
     )
+    assert client.get("/api/portfolio/history?limit=12").json()["withheld"] is False
+    assert client.get("/api/portfolio/history?limit=13").json() == {"status": "ok", "history": [], "withheld": True}
     settings = client.get("/api/portfolio/settings").json()
     assert settings["settings"]["display_currency"] == "USD"
     assert {"JPY", "GBP", "SGD", "MYR", "KRW", "INR", "BRL", "ZAR"} <= set(settings["display_currencies"])

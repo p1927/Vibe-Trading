@@ -4153,6 +4153,8 @@
       "title": "Asset history",
       "hint": "Complete snapshots only; changes may include cash flows.",
       "fxGap": "Gaps mark cached or unconfirmed exchange rates. Those balances are excluded from comparisons.",
+      "withheld": "History is hidden because the latest refresh could not confirm the broker login. It returns after a complete refresh.",
+      "withheldShort": "History hidden",
       "count": "{{count}} complete snapshots",
       "empty": "History begins after a complete refresh"
     },
@@ -4412,6 +4414,7 @@
     "manualDraft": "Keep automatic settlement off.",
     "accountDraft": "Help me set up a paper account. Ask for the market, name, remaining cash, tickers, quantities and average costs. Wait for my confirmation.",
     "checkHoldings": "Could not create the account. Check the market, tickers, quantities and costs. Enter each ticker once.",
+    "marketUnavailable": "Could not create the account because the price source is unavailable. Your entries are kept; try again later.",
     "remainingCash": "Cash excluding positions",
     "replaySpeed": "Replay speed: {{speed}}×",
     "replay": "Replay",

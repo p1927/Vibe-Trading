@@ -382,7 +382,9 @@ def register_portfolio_routes(app: FastAPI) -> None:
     @app.get("/api/portfolio/history", dependencies=[Depends(require_auth)])
     def portfolio_history(response: Response, limit: int = Query(180, ge=1, le=2000)):
         response.headers["Cache-Control"] = "private, no-store"
-        return {"status": "ok", "history": service().history(limit)}
+        withheld: list[bool] = []
+        history = service().history(limit, on_withheld=lambda: withheld.append(True))
+        return {"status": "ok", "history": history, "withheld": bool(withheld)}
 
     @app.get("/api/portfolio/attribution", dependencies=[Depends(require_auth)])
     def portfolio_attribution(version: str = Query(min_length=1), start: str | None = None, end: str | None = None):

@@ -1,7 +1,7 @@
 import { MemoryRouter, Routes, Route, useLocation } from "react-router";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PaperTrading } from "../PaperTrading";
-import { paperApi, personalApi, combineShadows } from "@/lib/api";
+import { ApiError, paperApi, personalApi, combineShadows } from "@/lib/api";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
@@ -10,7 +10,8 @@ vi.mock("@/components/projects/LinkResearch", () => ({
   LinkResearch: ({ evidence, origin }: { evidence: unknown; origin?: unknown }) =>
     <output data-testid="paper-link" data-origin={JSON.stringify(origin)}>{JSON.stringify(evidence)}</output>,
 }));
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   api: { reviewPortfolio: vi.fn().mockResolvedValue({preflight:{status:"compatible"}}) },
   combineShadows: vi.fn(),
   personalApi: { list: vi.fn(), execute: vi.fn() },
@@ -650,4 +651,19 @@ test("switching accounts persists the new selection without carrying over report
   expect(await screen.findByText(target.id)).toBeInTheDocument();
   expect(screen.getByTestId("paper-query")).toHaveTextContent("?account=" + target.id);
   expect(paperApi.write).not.toHaveBeenCalled();
+});
+
+test.each([
+  [new ApiError("data_unavailable", 422), "paper.marketUnavailable"],
+  [new ApiError("duplicate_position", 422), "paper.checkHoldings (duplicate_position)"],
+  [new ApiError("server exploded", 500), "server exploded"],
+])("a failed account creation names its real cause: %s", async (failure, shown) => {
+  vi.mocked(paperApi.write).mockRejectedValueOnce(failure);
+  renderPage();
+  await screen.findByText(account.id);
+  fireEvent.click(screen.getByText("paper.snapshot"));
+  fireEvent.click(screen.getByRole("button", { name: "paper.newAccount" }));
+  fireEvent.change(screen.getByLabelText("paper.label"), { target: { value: "Test" } });
+  fireEvent.click(screen.getByRole("button", { name: "paper.create" }));
+  expect(await screen.findByText(shown)).toBeVisible();
 });

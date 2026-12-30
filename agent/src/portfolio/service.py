@@ -1352,7 +1352,9 @@ class PortfolioService:
             raise RuntimeError(f"the {profile.connector} MCP connection does not configure OAuth")
         return source, profile, server
 
-    def history(self, limit: int = 180) -> list[dict[str, Any]]:
+    def history(
+        self, limit: int = 180, *, on_withheld: Callable[[], None] | None = None,
+    ) -> list[dict[str, Any]]:
         """Return the value series built only from complete snapshots.
 
         Incomplete snapshots are excluded because a source that failed
@@ -1361,6 +1363,7 @@ class PortfolioService:
 
         Args:
             limit: Maximum number of snapshots to return, oldest first.
+            on_withheld: Called when points are hidden for an unconfirmed login.
 
         Returns:
             One row per complete snapshot. Cached or unconfirmed FX leaves
@@ -1370,6 +1373,7 @@ class PortfolioService:
         connections = self._active_connections(sources)
         return self.store.history(
             limit,
+            on_withheld=on_withheld,
             bindings={key: conn.binding_key for key, conn in connections.items()},
             allow_recovered=lambda record: self._verified_legacy(record, sources),
             profiles={key: conn.profile_id for key, conn in connections.items()},
