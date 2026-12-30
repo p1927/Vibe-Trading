@@ -129,7 +129,7 @@ def _sync(db, now):
             continue
         try:
             rows = list(load(now))
-        except (sqlite3.Error, OSError, RuntimeError, ValueError) as exc:
+        except (sqlite3.Error, OSError, RuntimeError, ValueError, ImportError) as exc:
             # A broken ledger must not stall reviews, or vice versa.
             log.warning("Cannot refresh %s automation source (%s)", name, type(exc).__name__)
             with db:
@@ -417,9 +417,10 @@ class Worker:
         self.delay = HEARTBEAT
         if self.next_review <= _now() and enabled():
             self.next_review = _now() + 60
-            from src.projects.cadence import tick
-
             try:
+                # Inside the try: a missing dependency of this one job must not skip the lanes below.
+                from src.projects.cadence import tick
+
                 await asyncio.to_thread(tick)
             except Exception:
                 log.exception("Unable to check confirmed research schedules")

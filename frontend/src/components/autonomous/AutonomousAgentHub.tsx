@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { OctagonX, Plus, Radio, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -122,10 +122,12 @@ export function StackHealthStrip({ health }: { health: AutonomousStackHealth | u
           "rounded border px-1.5 py-0.5",
           health.agent_trading_enabled
             ? "border-emerald-500/40 text-emerald-700"
-            : "text-muted-foreground",
+            : health.agent_trading_enabled === null
+              ? "border-amber-500/40 text-amber-700"
+              : "text-muted-foreground",
         )}
       >
-        trading {health.agent_trading_enabled ? "on" : "off"}
+        trading {health.agent_trading_enabled === null ? "halt state unknown" : health.agent_trading_enabled ? "on" : "off"}
       </span>
       {health.can_trade !== true && health.cannot_trade_reason && (
         <span
@@ -298,6 +300,18 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       return;
     }
     navigate(`/autonomous?agent=${encodeURIComponent(agent.id)}&session=${encodeURIComponent(session)}`);
+  };
+
+  // A second click while an agent's pause/resume is still being sent must not send it again.
+  const sending = useRef(new Set<string>());
+  const once = async (id: string, send: () => Promise<void>) => {
+    if (sending.current.has(id)) return;
+    sending.current.add(id);
+    try {
+      await send();
+    } finally {
+      sending.current.delete(id);
+    }
   };
 
   const handlePause = async (id: string) => {
@@ -550,10 +564,13 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
             key={agent.id}
             agent={agent}
             onOpen={() => openAgent(agent)}
-            onPause={agent.status === "running" ? () => handlePause(agent.id) : undefined}
+            onPause={agent.status === "running" ? () => once(agent.id, () => handlePause(agent.id)) : undefined}
             onResume={
               agent.status === "paused" || agent.trading_halted
-                ? () => handleResume(agent.id, agent.trading_halted ? (agent.trading_halt_reason ?? "halted") : undefined)
+                ? () =>
+                    once(agent.id, () =>
+                      handleResume(agent.id, agent.trading_halted ? (agent.trading_halt_reason ?? "halted") : undefined),
+                    )
                 : undefined
             }
             onDelete={() => void handleDelete(agent)}

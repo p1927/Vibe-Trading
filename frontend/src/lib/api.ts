@@ -8428,7 +8428,8 @@ export interface AutonomousStackHealth {
   scheduler_health?: string;
   market_open?: boolean;
   paper_session_enabled?: boolean;
-  agent_trading_enabled?: boolean;
+  /** `null`: the halt state cannot be read, so it is neither on nor off. */
+  agent_trading_enabled?: boolean | null;
   /** Whether the anchor agent could actually place a trade right now; `null` when there is no
    * running agent to check (see `cannot_trade_reason` for why, e.g. `"no_running_agent"`). */
   can_trade?: boolean | null;
