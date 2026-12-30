@@ -137,12 +137,17 @@ _FX_RE = _re.compile(
 
 
 def _inactive_equity_bar(symbol, bar):
-    """A reported zero-volume stock bar cannot substantiate a fill."""
+    """A reported zero-volume stock bar cannot substantiate a fill. An India index reports no volume."""
     if "volume" not in bar or bar["volume"] > 0:
         return False
     from backtest.engines._market_hooks import _detect_market
 
-    return _detect_market(symbol) in {"us_equity", "hk_equity", "a_share"}
+    market = _detect_market(symbol)
+    if market == "india_equity":
+        from backtest.india_market_bridge import is_india_index
+
+        return not is_india_index(symbol)
+    return market in {"us_equity", "hk_equity", "a_share"}
 
 
 def _detect_market_for_align(code: str) -> str:
@@ -1929,6 +1934,9 @@ class BaseEngine(ABC):
             rejected("no_bar")
             return None
         bar = df.loc[ts]
+        if _inactive_equity_bar(symbol, bar):
+            rejected("no_volume")
+            return None
         if not self.can_execute(symbol, direction, bar):
             rejected("execution_blocked")
             return None

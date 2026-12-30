@@ -61,7 +61,7 @@ from src.live.gate_result import (
     _breach_decision,
     _refusal_payload,
 )
-from src.live.halt import halt_flag_set, trip_halt
+from src.live.halt import HALTED_REASON, halt_flag_set, trip_halt
 from src.live.mandate.model import MANDATE_SCHEMA_VERSION, Mandate
 from src.trading.verification import alpaca_account_digest
 from src.live.mandate.sdk_accounts import SDK_ACCOUNT_BROKERS, consistent_live_read, etoro_live_ref, live_account_ref
@@ -139,7 +139,7 @@ def execute_live_order(
 
     if halt_flag_set(broker):
         return _deny(
-            broker, session_id, "live trading halted", ["mandate", "expiry", "halt_flag"], mandate, intent=None
+            broker, session_id, HALTED_REASON, ["mandate", "expiry", "halt_flag"], mandate, intent=None
         )
 
     error = order_terms_error(
@@ -493,7 +493,7 @@ def execute_live_action(
                 return _deny(
                     broker,
                     session_id,
-                    "live trading halted",
+                    HALTED_REASON,
                     ["mandate", "expiry", "halt_flag"],
                     mandate,
                     intent=intent,
@@ -1075,7 +1075,7 @@ def _recheck_authority(broker, session_id, mandate, intent, connector_module, co
                      checked, mandate, intent=intent, reauth=True)
     checked.append("halt_flag")
     if halt_flag_set(broker):
-        return _deny(broker, session_id, "live trading halted", checked, mandate, intent=intent)
+        return _deny(broker, session_id, HALTED_REASON, checked, mandate, intent=intent)
     if broker == "binance" or (broker == "okx" and intent.quantity is not None):
         if not _quotes_current(quote_times):
             return _deny(broker, session_id, "Refresh spot prices and retry the order check.",

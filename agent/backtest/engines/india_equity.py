@@ -7,8 +7,8 @@ intraday behaviour.
 
 Market rules:
   - T+1 settlement: shares bought today cannot be sold the same bar (delivery).
-  - No short selling by default: retail cannot hold overnight short delivery
-    positions. Set ``allow_short=True`` to model intraday (MIS) shorting.
+  - No short selling by default. ``allow_short=True`` models intraday (MIS)
+    shorting: a short is bought back at the close of its session's last bar.
   - Circuit bands: per-scrip price bands vary (2/5/10/20%); the exact band is
     not derivable from the symbol alone, so a single configurable band applies
     (default ±20%, the widest common band). Set ``price_limit`` to ``0`` /
@@ -80,6 +80,11 @@ class IndiaEquityEngine(BaseEngine):
             True if the trade is allowed.
         """
         return india_can_execute(self, self, symbol, direction, bar)
+
+    def after_rebalance_bar(self, timestamp, data_map, codes) -> bool:
+        """Square off intraday shorts, then run the shared post-fill hooks."""
+        square_off_india_shorts(self, list(self.positions), timestamp, data_map)
+        return super().after_rebalance_bar(timestamp, data_map, codes)
 
     def round_size(self, raw_size: float, price: float) -> float:
         """Cash equity trades in 1-share lots."""
@@ -165,9 +170,9 @@ def india_can_execute(state, rules, symbol: str, direction: int, bar: pd.Series)
     if direction == -1 and not rules.allow_short:
         return False
 
-    # 2. T+1: can't sell shares bought today (delivery).
+    # 2. T+1: can't sell shares bought today (delivery). A short is covered the same day.
     pos = state.positions.get(symbol) if direction == 0 else None
-    if pos is not None:
+    if pos is not None and pos.direction == 1:
         bar_date = _bar_date(bar)
         entry_date = pos.entry_time.date() if hasattr(pos.entry_time, "date") else None
         if bar_date is not None and entry_date is not None and bar_date == entry_date:
@@ -190,3 +195,21 @@ def india_can_execute(state, rules, symbol: str, direction: int, bar: pd.Series)
         return False
 
     return True
+
+
+def square_off_india_shorts(state, symbols, ts: pd.Timestamp, data_map) -> None:
+    """Buy back the NSE/BSE cash shorts among ``symbols`` at the close of their session's last bar.
+
+    A cash short cannot be carried overnight. ``state`` is the engine holding the positions.
+    """
+    for symbol in symbols:
+        pos = state.positions.get(symbol)
+        frame = data_map.get(symbol)
+        if pos is None or pos.direction != -1 or frame is None or ts not in frame.index:
+            continue
+        later = frame.index.searchsorted(ts, side="right")
+        if later < len(frame.index) and frame.index[later].date() == ts.date():
+            continue
+        state._active_symbol = symbol
+        price = state._execution_price(float(frame.at[ts, "close"]), 1)
+        state._close_position(symbol, price, ts, "intraday_square_off")

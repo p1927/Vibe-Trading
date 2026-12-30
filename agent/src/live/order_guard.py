@@ -70,9 +70,9 @@ from src.live.gate_result import (
     _breach_decision,
     _refusal_payload,
 )
-from src.live.halt import halt_flag_set
+from src.live.halt import HALTED_REASON, halt_flag_set
 from src.live.mandate.model import MANDATE_SCHEMA_VERSION, InstrumentType, Mandate
-from src.live.mandate.store import load_mandate
+from src.live.mandate.store import load_mandate, mandate_absent
 from src.live import pending_action
 from src.live.gate_common import error_message, is_ambiguous_failure, mandate_expired, with_enforced_notional
 from src.live.daily_count import (
@@ -92,6 +92,13 @@ logger = logging.getLogger(__name__)
 _POSITIONS_TOOLS = ("get_positions",)
 _BALANCE_TOOLS = ("get_account",)
 _QUOTE_TOOLS = ("get_quotes",)
+
+
+def is_cancel_tool(broker: str, remote_name: str) -> bool:
+    """Whether ``remote_name`` is the broker's mapped cancel: the one order tool that only removes risk."""
+    from src.trading.service import runner_tool_name
+
+    return runner_tool_name(broker, "cancel_order") == remote_name
 
 
 class LiveOrderGuardTool(MCPRemoteTool):
@@ -138,6 +145,9 @@ class LiveOrderGuardTool(MCPRemoteTool):
             structured refusal envelope (``status: "blocked"``) carrying the
             decision and, for quantitative breaches, the :class:`BreachEvent`.
         """
+        if is_cancel_tool(self.broker, self.remote_name):
+            return self._cancel(kwargs)
+
         mandate = load_mandate(self.broker)
         if mandate is None or mandate.schema_version != MANDATE_SCHEMA_VERSION:
             return self._deny(
@@ -156,7 +166,7 @@ class LiveOrderGuardTool(MCPRemoteTool):
 
         if halt_flag_set(self.broker):
             return self._deny(
-                reason="live trading halted",
+                reason=HALTED_REASON,
                 checked=["mandate", "expiry", "halt_flag"],
                 mandate=mandate,
             )
@@ -242,6 +252,55 @@ class LiveOrderGuardTool(MCPRemoteTool):
         if breach.kind in (BREACH_KIND_UNIVERSE, BREACH_KIND_INSTRUMENT):
             return self._deny_breach(breach, mandate=mandate, intent=intent, reauth=False)
         return self._deny_breach(breach, mandate=mandate, intent=intent, reauth=True)
+
+    # -- cancel (risk-reducing) ---------------------------------------------
+
+    def _cancel(self, kwargs: dict) -> str:
+        """Forward a cancel: the kill switch, mandate expiry and caps never block it (same rule as the SDK gate).
+
+        It stays pinned to the mandate's account, and an unreadable mandate refuses. No daily slot is used, and an
+        unwritable audit ledger does not stop it.
+        """
+        mandate = load_mandate(self.broker)
+        checked = ["risk_reducing", "account"]
+        account_ref = ""
+        if mandate is None:
+            if not mandate_absent(self.broker):
+                return self._deny(reason="the mandate file is unreadable; cancel in the broker's own app",
+                                  checked=checked, mandate=None)
+        else:
+            if mandate.consent.broker != self.broker:
+                return self._deny(reason="the mandate belongs to another broker", checked=checked, mandate=mandate)
+            account_ref, refusal = self._bind_account(mandate, kwargs)
+            if refusal is not None:
+                return self._deny(reason=refusal, checked=checked, mandate=mandate)
+        if account_ref:
+            from src.trading.service import runner_arguments
+
+            kwargs = {key: value for key, value in kwargs.items() if key != "account"}
+            kwargs.update(runner_arguments(self.broker, "orders", account_ref))
+        kwargs.pop("run_dir", None)
+        if self._filter_arguments(kwargs) != kwargs:
+            return self._deny(reason="The broker tool schema drops cancel arguments. Cancel in the broker's own app.",
+                              checked=[*checked, "order_schema"], mandate=mandate)
+        try:
+            forwarded = super().execute(**kwargs)
+            response = self._safe_json(forwarded)
+        except Exception as exc:  # noqa: BLE001 - a lost reply can follow a real cancel
+            response = {"status": "error", "error_type": type(exc).__name__}
+        failed = self._is_error_envelope(response)
+        if failed:
+            message = "Cancellation unconfirmed. Check the account's orders and fills before retrying."
+            forwarded = json.dumps({"status": "error", "cancel_state": "unknown", "cancellation_confirmed": False,
+                                    "error": message})
+        record = self._audit(
+            kind="order_cancel_unconfirmed" if failed else "order_cancel_requested",
+            outcome="error" if failed else "accepted", mandate=mandate, intent=None,
+            broker_request=dict(kwargs), broker_response=response,
+            gate_decision={"allowed": True, "decision": _DECISION_ALLOW, "checked_limits": checked},
+            error=self._error_message(response) if failed else None,
+        )
+        return self._embed_live_action(forwarded, record)
 
     # -- intent normalization (quantity → notional) -------------------------
 
@@ -386,7 +445,7 @@ class LiveOrderGuardTool(MCPRemoteTool):
             )
         checked.append("halt_flag")
         if halt_flag_set(self.broker):
-            return self._deny(reason="live trading halted", checked=checked, mandate=mandate)
+            return self._deny(reason=HALTED_REASON, checked=checked, mandate=mandate)
         try:
             slot = reserve_daily_slot(self.broker, mandate.hard_caps.max_trades_per_day)
             # Persisting the permit can block on disk. Check authority again.

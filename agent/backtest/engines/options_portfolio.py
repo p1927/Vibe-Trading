@@ -30,7 +30,13 @@ import numpy as np
 import pandas as pd
 
 from backtest.engines._market_hooks import _detect_market
-from backtest.india_market_bridge import option_exercise_stt, option_fill_price, option_order_charges
+from backtest.india_market_bridge import (
+    is_india_index,
+    option_exercise_stt,
+    option_fill_price,
+    option_lot_size,
+    option_order_charges,
+)
 from backtest.engines.base import evaluation_start_index
 from backtest.loaders.base import is_intraday_interval
 from backtest.metric_keys import validate_metric_keys
@@ -524,7 +530,7 @@ def run_options_backtest(
                 code = pos.underlying_code
                 if pos.is_expired(ts) or ts not in data_map[code].index:
                     continue
-                if "volume" in data_map[code] and not data_map[code].at[ts, "volume"] > 0:
+                if "volume" in data_map[code] and not data_map[code].at[ts, "volume"] > 0 and not is_india_index(code):
                     continue
                 spot = spot_prices[code]
                 vol = leg_iv(spot, pos.strike, ivs[code], iv_skew, iv_curvature)
@@ -580,6 +586,28 @@ def run_options_backtest(
                         "pnl": 0.0,
                         "entry_date": date_str,
                         "reason": "option expired before the fill bar",
+                    })
+                    continue
+
+                # NSE/BSE take whole lots only; closing a whole position is always one.
+                held = _find_matching_position(positions, underlying, leg_type, strike, expiry)
+                partial = action == "close" and held and "qty" in leg and abs(qty) < abs(held.qty)
+                lot = option_lot_size(underlying, expiry_ts.date()) if india and (action == "open" or partial) else None
+                units = abs(qty) * contract_multiplier
+                if lot and abs(units / lot - round(units / lot)) > 1e-9:
+                    rejected_opens += int(action == "open")
+                    trade_records.append({
+                        "timestamp": date_str,
+                        "code": underlying,
+                        "option_type": leg_type,
+                        "strike": strike,
+                        "expiry": expiry,
+                        "side": "reject",
+                        "price": 0.0,
+                        "qty": qty,
+                        "pnl": 0.0,
+                        "entry_date": date_str,
+                        "reason": f"{units:g} units is not a whole number of lots of {lot}",
                     })
                     continue
 
