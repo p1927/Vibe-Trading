@@ -279,7 +279,8 @@ class _FakeLatestBar:
         self.close = close
 
 
-@pytest.mark.parametrize("clock, anchor_day", [("15:29", 27), ("15:30", 28)])
+# Options trade to 15:40 on this date (Trade D929), past the 15:30 cash close: the listing rolls at their close.
+@pytest.mark.parametrize("clock, anchor_day", [("15:30", 27), ("15:39", 27), ("15:40", 28)])
 def test_fetch_latest_option_chain_anchors_default_expiry_on_real_trading_date(monkeypatch, clock, anchor_day) -> None:
     """Regression test for the "resolved expiry is already in the past" bug: when
     `recorded_index_days`' latest day lags behind the real India trading date (recorder gap),
