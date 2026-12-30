@@ -18,7 +18,7 @@ function viewTone(view: string | null | undefined): string {
 
 /** The band's provenance as the server recorded it (D401); an incomplete run or an old artifact has none. */
 export function bandSourceLabel(range: { half_width_pct?: number; band_source?: string } | null | undefined): string {
-  if (range?.band_source === "walk_forward_oos") return "80% conformal, walk-forward OOS error";
+  if (range?.band_source === "walk_forward_oos") return "80% target, set from past forecast errors";
   if (range?.band_source === "prior") return "prior width, not measured (under 20 OOS evaluations)";
   if (range?.band_source) return `band source: ${range.band_source}`; // a source this page does not know is named, not hidden
   return "width not recorded for this run";

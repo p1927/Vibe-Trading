@@ -26,10 +26,10 @@ describe("PredictionSummary band", () => {
     expect(t).toContain("width not recorded");
   });
 
-  it("shows the recorded half-width and says it is the 80% conformal band", () => {
+  it("shows the recorded half-width and calls 80% a target, not a promise", () => {
     const t = text(withPred({ range: { low: 21000, high: 23000, half_width_pct: 4.26, band_source: "walk_forward_oos" } }));
     expect(t).toContain("±4.26%");
-    expect(t).toContain("80% conformal");
+    expect(t).toContain("80% target");
   });
 
   it("says how often the band held once there are enough matured forecasts", () => {
