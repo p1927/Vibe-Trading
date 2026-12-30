@@ -369,7 +369,8 @@ class LiveOrderGuardTool(MCPRemoteTool):
             earlier = True
         if earlier is not None:
             return self._deny(
-                reason="an earlier order has an unresolved broker outcome — recover it before ordering again",
+                reason="an earlier order has an unresolved broker outcome — a person must check the broker, then run "
+                f"`vibe-trading connector pending {self.broker}`",
                 checked=["mandate", "pending_action"], mandate=mandate,
             )
         checked = ["mandate", "dispatch_recheck"]

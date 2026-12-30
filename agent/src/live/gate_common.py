@@ -14,6 +14,7 @@ from src.live.mandate.model import Mandate, consent_current
 # adapter / connector error envelope.
 AMBIGUOUS_MARKERS = (
     "timeout", "timed out", "connection", "network", "reset by peer", "unreachable", "502", "503", "504",
+    "unconfirmed", "outcome unknown", "disconnect", "broken pipe", "remote end",
 )
 
 
@@ -56,8 +57,12 @@ def error_message(result: object, default: str = "broker order returned an error
 
 def is_ambiguous_failure(result: Any) -> bool:
     """Whether an error result leaves it unknown if the broker placed the order (timeout, dropped connection,
-    unparseable reply); a broker that answered with a refusal is a definite rejection."""
+    unparseable or unexplained reply, or the connector saying so); a broker that answered with a refusal is a definite rejection."""
     if not isinstance(result, dict):
         return True
+    if result.get("outcome") == "unknown" or "order_outcome_unknown" in (result.get("code"), result.get("error_code")):
+        return True
     text = error_message(result, "").lower()
+    if not text:  # an exception with no message says nothing about whether the order went
+        return True
     return any(marker in text for marker in AMBIGUOUS_MARKERS)

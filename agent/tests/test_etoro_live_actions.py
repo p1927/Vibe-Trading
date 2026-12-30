@@ -635,3 +635,35 @@ def test_live_cancel_only_matched_open_order(monkeypatch, fault):
         assert audit[0].kind == "order_cancel_unconfirmed"
     else:
         assert not deletes and result["status"] == "blocked" and audit[0].outcome == "blocked"
+
+
+def test_unconfirmed_copy_allocation_cannot_be_sent_again(monkeypatch, tmp_path) -> None:
+    """A lost reply to a risk-increasing action keeps the pending marker: a resend would allocate twice."""
+    from src.live import paths as live_paths
+
+    monkeypatch.setattr(live_paths, "get_runtime_root", lambda: tmp_path)
+    _patch_gate(monkeypatch, mandate=_mandate())
+    monkeypatch.setattr(gate, "_reserve_and_recheck", lambda *a: None)
+    monkeypatch.setattr(gate, "check_mandate", lambda *a, **k: None)
+    monkeypatch.setattr(gate, "_check_etoro_book", lambda *a: None)
+    module = _FakeEtoroModule()
+    sent: list[int] = []
+
+    def _lost_reply():
+        sent.append(1)
+        raise TimeoutError("response lost")
+
+    def _dispatch():
+        return gate.execute_live_action(
+            broker="etoro", connector_module=module, config=module.build_config({"profile": "live"}, {}),
+            remote_tool="copy_start_or_adjust", risk_reducing=False,
+            intent=OrderIntent(symbol="COPY:7", side="buy", notional_usd=100.0, quantity=None,
+                               instrument_type=InstrumentType.EQUITY, asset_class=AssetClass.US_EQUITY),
+            execute_fn=_lost_reply,
+        )
+
+    first, second = _dispatch(), _dispatch()
+
+    assert first["outcome"] == "unknown" and first["recovery_pending"] is True
+    assert second["status"] == "blocked" and second["reason_code"] == "pending_action_unresolved"
+    assert sent == [1]
