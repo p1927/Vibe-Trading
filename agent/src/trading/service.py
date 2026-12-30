@@ -901,7 +901,8 @@ def _write_config(profile, module, overrides):
     return config
 
 
-_PAPER_HALTED = "the global kill switch is on, so no new order is sent, paper included"
+_PAPER_HALTED = ("the global kill switch is on, so no new order is sent, paper included. Cancels still go through; "
+                 "only a sell this app can prove is a close (OpenAlgo delivery) is sent")
 
 
 def _account_cap_refusal(connector: str, side: str) -> str | None:
@@ -968,7 +969,10 @@ def place_order(
     }
 
     if profile.environment == "paper":
-        if halt_flag_set(profile.connector):  # the kill switch is the app's: paper orders too (D756)
+        # The kill switch is the app's: paper orders too (D756). An OpenAlgo order is CNC, and its sandbox refuses a
+        # CNC sell beyond what is held less the sells already waiting, so that sell can only close and is sent.
+        closes_only = profile.connector == "openalgo" and str(side or "").strip().lower() == "sell"
+        if not closes_only and halt_flag_set(profile.connector):
             return _with_profile(profile, {"status": "error", "error": _PAPER_HALTED})
         error = order_terms_error(profile.connector, "paper", order_type, limit_price, time_in_force) or (
             _account_cap_refusal(profile.connector, side))

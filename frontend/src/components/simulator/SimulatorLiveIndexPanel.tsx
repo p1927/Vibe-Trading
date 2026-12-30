@@ -85,7 +85,8 @@ export function modeBadge(
   if (source === "parquet_fallback") return { label: "RECENT · FALLBACK", live: false };
   if (lastSessionDay) return { label: `LAST SESSION · ${lastSessionDay}`, live: false };
   if (sessionOpen === false) return { label: "MARKET CLOSED", live: false };
-  return { label: "LIVE", live: true };
+  // Still loading, or the read failed: nothing says this number is live.
+  return { label: "SOURCE UNKNOWN", live: false };
 }
 
 // Falls back to the most recently recorded full trading day's bars when the

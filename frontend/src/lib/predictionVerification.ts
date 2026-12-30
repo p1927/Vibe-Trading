@@ -128,11 +128,12 @@ function globalFactorMap(artifact: IndexPredictionArtifact): Map<string, number 
   return map;
 }
 
+/** `warn` is "partly there" (or there but stale), so it outranks `ok` being unmet; a condition that must stay an
+ *  error says so by not setting `warn`. */
 function statusFrom(checks: { ok: boolean; warn?: boolean; empty?: boolean }): VerificationStatus {
   if (checks.empty) return "empty";
-  if (!checks.ok) return "error";
   if (checks.warn) return "warn";
-  return "ok";
+  return checks.ok ? "ok" : "error";
 }
 
 function summarize(rows: UiVerificationRow[]): PredictionUiAudit["summary"] {
@@ -206,7 +207,7 @@ export function runPredictionUiAudit(
     modelRole: "feeds",
     status: statusFrom({
       ok: spotOk && !artifact.spot_error && artifact.spot_source === "openalgo",
-      warn: spotOk && (artifact.spot_source !== "openalgo" || spotStale),
+      warn: spotOk && !artifact.spot_error && (artifact.spot_source !== "openalgo" || spotStale),
     }),
     source: "OpenAlgo LIVE quote (INDmoney); never a replayed quote: with the market closed or the simulator replaying it is the last real close (`last_close:<date>`, D397)",
     userValue: artifact.spot_error
@@ -225,7 +226,7 @@ export function runPredictionUiAudit(
     modelRole: "display",
     status: statusFrom({
       ok: spotOk && pred.expected_return_pct != null,
-      warn: !pred.range?.low,
+      warn: spotOk && pred.expected_return_pct != null && !pred.range?.low,
     }),
     source: "artifact.prediction, regime, accuracy",
     userValue: spotOk
@@ -265,7 +266,7 @@ export function runPredictionUiAudit(
     modelRole: "feeds",
     status: statusFrom({
       ok: (artifact.factor_explanation?.contributors?.length ?? 0) > 0,
-      warn: missingMacro.length > 8,
+      warn: (artifact.factor_explanation?.contributors?.length ?? 0) > 0 && missingMacro.length > 8,
     }),
     source: "factor_explanation + POST /index-prediction/simulate",
     userValue: `${artifact.factor_explanation?.contributors?.length ?? 0} ranked contributors`,

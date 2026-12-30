@@ -93,3 +93,9 @@ it("says a pause came from a restart", () => {
   render(<AutonomousAgentCard agent={baseAgent({ status: "paused", pause_reason: "restart" })} onOpen={() => {}} />);
   expect(screen.getByText(/paused by a restart/)).toBeTruthy();
 });
+
+it("shows legs the agent holds that its position count leaves out", () => {
+  const runtime = { open_positions: 0, held_not_booked: 2 };
+  render(<AutonomousAgentCard agent={baseAgent({ runtime } as never)} onOpen={() => {}} />);
+  expect(screen.getByText(/2 leg\(s\) held, not booked yet/)).toBeTruthy();
+});
