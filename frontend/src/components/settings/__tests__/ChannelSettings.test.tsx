@@ -25,6 +25,7 @@ vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
     info: vi.fn(),
+    warning: vi.fn(),
     error: vi.fn(),
   },
 }));
@@ -1206,5 +1207,26 @@ describe("ChannelSettings lost save reply", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Enable channel" })).toBeChecked());
     expect(screen.getByText(/Failed to enable the channel/)).toBeInTheDocument();
+  });
+});
+
+describe("ChannelSettings start with a channel that did not load", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  it("names it instead of reporting that channels started", async () => {
+    const channels = { dingtalk: { ...channelStatus().channels.dingtalk, enabled: true, loaded: false } };
+    apiMock.getChannelStatus.mockResolvedValue(channelStatus({ channels }));
+    apiMock.getChannelsConfig.mockResolvedValue({ config_path: "", writable: true, runtime_running: false, channels: {} });
+    apiMock.startChannels.mockResolvedValue({ status: "started", ...channelStatus({ channels, running: true }) });
+    render(<ChannelSettings />);
+    const start = await screen.findByRole("button", { name: "Start channels" });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Not loaded: DingTalk"));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

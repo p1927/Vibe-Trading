@@ -112,7 +112,12 @@ export function ChannelSettings({ onChanged }: { onChanged?: () => void }) {
       const updated = action === "start" ? await api.startChannels() : await api.stopChannels();
       setChannelStatus(updated);
       onChanged?.();
-      toast.success(action === "start" ? t("settings.channels.started") : t("settings.channels.stoppedToast"));
+      const notLoaded = action === "start"
+        ? Object.entries(updated.channels).filter(([, item]) => item.enabled && !item.loaded)
+          .map(([name, item]) => item.display_name || name)
+        : [];
+      if (notLoaded.length) toast.warning(`${t("settings.channels.notLoaded")}: ${notLoaded.join(", ")}`);
+      else toast.success(action === "start" ? t("settings.channels.started") : t("settings.channels.stoppedToast"));
     } catch (error) {
       toast.error(userError(error, action === "start" ? t("settings.channels.startFailed") : t("settings.channels.stopFailed")));
     } finally {

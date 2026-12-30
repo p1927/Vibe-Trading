@@ -37,9 +37,14 @@ it("shows failed quota changes and keeps the saved usage visible", async () => {
   vi.mocked(api.saveHistoryStorage).mockRejectedValue(new Error("New quota is below current usage"));
   render(<HistoryStorageSettings />);
   await screen.findByText(/1.0 \/ 256.0 MiB used/);
+  const [quota, days] = screen.getAllByRole("spinbutton");
+  fireEvent.change(quota, { target: { value: "8" } });
+  fireEvent.change(days, { target: { value: "400" } });
   fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
   expect(await screen.findByRole("alert")).toHaveTextContent("below current usage");
   expect(screen.getByText(/1.0 \/ 256.0 MiB used/)).toBeVisible();
+  expect(quota).toHaveValue(256);
+  expect(days).toHaveValue(30);
 });
 
 it("exposes auto routing and keeps one-minute data and unverified coverage explicit", async () => {
