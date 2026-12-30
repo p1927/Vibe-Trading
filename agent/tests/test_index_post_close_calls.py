@@ -49,6 +49,24 @@ def test_a_failed_step_fails_the_run(failing):
     assert summary["had_errors"] is True
 
 
+def test_a_partial_step_is_degraded_not_failed():
+    pytest.importorskip(_PACKAGE)
+    patches = [mock.patch(f"{_PACKAGE}.{module}.{name}", autospec=True,
+                          return_value={"status": "partial", "error": "flow source unavailable"}
+                          if name == "enrich_factor_history" else {"status": "ok"})
+               for module, name in _STEPS]
+    for p in patches:
+        p.start()
+    try:
+        summary = index_jobs.run_index_prediction_post_close_job({})
+    finally:
+        for p in patches:
+            p.stop()
+    assert summary["status"] == "degraded"
+    assert summary["reason"] == "factor_enrichment: flow source unavailable"
+    assert not summary.get("had_errors")
+
+
 @pytest.mark.parametrize(("captured", "failed"), [([], True), (["RELIANCE"], False)])
 def test_every_constituent_capture_failing_fails_the_oi_run(captured, failed):
     store = "trade_integrations.dataflows.index_research.oi_snapshot_store"

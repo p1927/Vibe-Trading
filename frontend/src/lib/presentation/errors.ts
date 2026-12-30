@@ -12,7 +12,8 @@ export function userError(error: unknown, fallback: string, knownMessages: reado
   ];
   if (message && common.includes(message)) return message;
   if (error instanceof Error) {
-    if ("status" in error && (error.status === 401 || error.status === 403)) return i18n.t("agent.authRequired");
+    // a key-asking 403 already carries the message above; any other 403 is a refusal of its own
+    if ("status" in error && error.status === 401) return i18n.t("agent.authRequired");
     if ("code" in error && error.code === "network_error") return i18n.t("connection.requestFailed");
   }
   return fallback;

@@ -479,6 +479,10 @@ export function ExternalPredictionsPanel({
   const summary = computeStreetSummary(snapshot, horizonDays);
   const notRead = Boolean(error) && !snapshot; // nothing was read: no count or "none cached" claim
   const displayUpdatedAt = snapshotDisplayUpdatedAt(snapshot);
+  const failed = snapshot?.sources_error ?? 0;
+  const empty = snapshot?.sources_not_found ?? 0;
+  // a refresh that ran and got nothing must not read as "never fetched" or as a good cache
+  const nothingFound = Boolean(snapshot?.fetched_at) && !snapshot?.sources_ok && failed + empty > 0;
 
   // one request for every card: the registered sources of the visible forecasts, one shared window
   const replayIds = [...new Set(visiblePredictions.filter((p) => sourceMap.has(p.source_id)).map((p) => externalSourceId(p.source_id)))].sort();
@@ -517,7 +521,9 @@ export function ExternalPredictionsPanel({
               ? `No street target at the ${horizonDays}d horizon.`
               : notRead
                 ? "Stored street views could not be read."
-                : "No cached forecasts — click Refresh to fetch street views."}
+                : nothingFound
+                  ? `The last refresh found no forecast: ${failed} source(s) failed, ${empty} had none.`
+                  : "No cached forecasts — click Refresh to fetch street views."}
           </p>
         )}
         {summary.longHorizon.length ? (
@@ -613,7 +619,7 @@ export function ExternalPredictionsPanel({
           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
             Stale — click Refresh
           </span>
-        ) : snapshot?.fetched_at ? (
+        ) : snapshot?.fetched_at && !nothingFound ? (
           <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
             Cached
           </span>

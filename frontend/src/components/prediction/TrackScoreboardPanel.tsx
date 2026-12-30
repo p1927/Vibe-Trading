@@ -72,7 +72,7 @@ export function TrackScoreboardPanel({
             </button>
           ) : null}
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className="h-64 animate-pulse rounded-xl border bg-muted/30 lg:col-span-2" />
           <div className="h-48 animate-pulse rounded-xl border bg-muted/20" />
           <div className="h-48 animate-pulse rounded-xl border bg-muted/20" />
@@ -394,7 +394,7 @@ export function TrackScoreboardPanel({
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border bg-card p-4 shadow-sm lg:col-span-2">
           <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             Track implementations ({liveTrackIds.length} live · {combiners.length} combiners)

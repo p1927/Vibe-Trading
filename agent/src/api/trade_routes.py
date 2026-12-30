@@ -1173,16 +1173,14 @@ def _attach_latest_forecast_fan(artifact: dict[str, Any] | None, ticker: str) ->
 
 def _no_index_research_message(key: str) -> str:
     """Why there is no forecast to show. A replay hides every run made after its instant: that is not "none yet"."""
-    from trade_integrations.autonomous_agents.replay_clock import current_replay_as_of, ist_label
+    from trade_integrations.autonomous_agents.replay_clock import armed_replay_as_of, current_replay_as_of, ist_label
     from trade_integrations.context.hub import load_index_research_json
     from trade_integrations.market_registry import market_for_ticker
 
     replay_at = current_replay_as_of(market_for_ticker(key))
     if replay_at is not None and load_index_research_json(key, latest=True) is not None:
-        return (
-            f"No forecast existed at {ist_label(replay_at)}, the replayed instant. Later ones are hidden until the "
-            "replay is over."
-        )
+        until = "the replay is over" if armed_replay_as_of(market_for_ticker(key)) else "the market opens"
+        return f"No forecast existed at {ist_label(replay_at)}, the replayed instant. Later ones are hidden until {until}."
     return "No index research yet: press Run analysis to create the first forecast."
 
 
