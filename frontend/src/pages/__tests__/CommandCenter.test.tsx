@@ -139,6 +139,17 @@ describe("CommandCenter page", () => {
     expect(screen.getByText(/a group has no observed P&L/)).toBeInTheDocument();
   });
 
+  it("says the total leaves out positions that were skipped", async () => {
+    await renderForAlpha();
+    act(() =>
+      sse.handlers.positions({
+        groups: [{ underlying: "NIFTY", expiry_days: 3, trajectory: [{ pnl_inr: 10 }], pnl_forecast_band: [] }],
+        skipped: [{ symbol: "A", reason: "no quote" }, { symbol: "B", reason: "no quote" }],
+      }),
+    );
+    expect(screen.getByText(/excludes 2 positions/)).toBeInTheDocument();
+  });
+
   it("switching agent drops the previous agent's positions until the new agent's frame arrives", async () => {
     mocked.listAutonomousAgents.mockResolvedValue({ agents: [{ id: "a1", name: "Alpha" }, { id: "a2", name: "Beta" }] });
     await renderForAlpha();

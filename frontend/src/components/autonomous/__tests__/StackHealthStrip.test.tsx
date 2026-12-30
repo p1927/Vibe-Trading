@@ -39,4 +39,11 @@ describe("StackHealthStrip — tradability reason", () => {
 
     expect(screen.queryByText(/cannot trade/)).not.toBeInTheDocument();
   });
+
+  it("says trading is on, not live: a paper stack has it enabled too", () => {
+    render(<StackHealthStrip health={baseHealth()} />);
+
+    expect(screen.getByText(/trading on/)).toBeInTheDocument();
+    expect(screen.queryByText(/trading live/)).not.toBeInTheDocument();
+  });
 });
