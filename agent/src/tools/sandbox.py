@@ -128,9 +128,18 @@ def landlock_available(network: bool) -> str | None:
     return _probe_landlock(network)
 
 
-def _related(path: Path, others: set[Path]) -> bool:
-    """Whether ``path`` is one of ``others``, inside one, or above one."""
-    return any(path == other or path.is_relative_to(other) or other.is_relative_to(path) for other in others)
+def _above(paths: set[Path]) -> set[Path]:
+    """Every directory above one of ``paths``."""
+    return {parent for path in paths for parent in path.parents}
+
+
+def _related(path: Path, others: set[Path], above: set[Path]) -> bool:
+    """Whether ``path`` is one of ``others``, inside one, or above one (``above`` is ``_above(others)``).
+
+    Set lookups, not a pairwise ``is_relative_to``: the walk below asks this about every entry
+    beside a hidden path, a whole shared /tmp included.
+    """
+    return path in others or path in above or any(parent in others for parent in path.parents)
 
 
 def landlock_grants(hidden: set[Path], top: Path = Path("/")) -> tuple[list[str], list[str]]:
@@ -151,6 +160,7 @@ def landlock_grants(hidden: set[Path], top: Path = Path("/")) -> tuple[list[str]
     read: list[str] = []
     listed: list[str] = [str(top)]
     pending = [top]
+    above = _above(hidden)
     while pending:
         folder = pending.pop()
         try:
@@ -165,9 +175,9 @@ def landlock_grants(hidden: set[Path], top: Path = Path("/")) -> tuple[list[str]
                     target = entry.resolve()
                 except OSError:
                     continue
-                if not _related(target, hidden):
+                if not _related(target, hidden, above):
                     read.append(str(entry))
-            elif any(other.is_relative_to(entry) for other in hidden):
+            elif entry in above:
                 listed.append(str(entry))
                 pending.append(entry)
             else:
@@ -179,6 +189,8 @@ def landlock_grants(hidden: set[Path], top: Path = Path("/")) -> tuple[list[str]
 def _declared_runtime_names(source: Path, _revision: tuple[int, int, int, int]) -> frozenset[str]:
     """Cache declarations by file revision so edits to installed source take effect."""
     text = source.read_text(encoding="utf-8")
+    if "get_runtime_root" not in text and "FILENAME" not in text:
+        return frozenset()  # nothing below can match; parsing all of src took seconds per process
     tree = ast.parse(text)
     names: set[str] = set()
     config_files: set[str] = set()
@@ -260,7 +272,7 @@ def build_landlock_spec(*, hidden: set[Path], writable: list[Path], network: boo
     tmp = SHARED_TMP.resolve()
     env: dict[str, str] = {}
     granted = [str(Path(path).resolve()) for path in writable]
-    if _related(tmp, hidden):
+    if _related(tmp, hidden, _above(hidden)):
         Path(private_tmp).mkdir(parents=True, exist_ok=True)
         env["TMPDIR"] = str(private_tmp)
         granted.append(str(Path(private_tmp).resolve()))
