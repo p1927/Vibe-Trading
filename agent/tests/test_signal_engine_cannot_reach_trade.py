@@ -19,3 +19,29 @@ def test_a_signal_engine_cannot_import_trade(tmp_path, module):
     with pytest.raises(ValueError):
         runner._validate_signal_engine_source(source)
 
+
+
+def _engine(tmp_path, body: str):
+    source = tmp_path / "signal_engine.py"
+    source.write_text(
+        "import logging\nimport numpy as np\nimport pandas as pd\n"
+        f"class SignalEngine:\n    def generate(self, data):\n        {body}\n        return {{}}\n"
+    )
+    return source
+
+
+@pytest.mark.parametrize("body", [
+    "pd.DataFrame([1]).to_csv('/tmp/x')", "pd.Series([1]).to_json(path_or_buf='x')", "np.array([1]).tofile('x')",
+    "np.savetxt('x', [1])", "np.save('x', [1])", "logging.FileHandler('x', 'w')", "pd.DataFrame([1]).to_pickle('x')",
+])
+def test_a_signal_engine_writes_no_file(tmp_path, body):
+    with pytest.raises(ValueError):
+        runner._validate_signal_engine_source(_engine(tmp_path, body))
+
+
+@pytest.mark.parametrize("body", [
+    "pd.DataFrame([1]).to_dict()", "pd.DataFrame([1]).to_json()", "pd.Series([1]).to_string(index=False)",
+    "pd.Series([1]).to_numpy()",
+])
+def test_reading_a_frame_as_text_or_values_is_still_allowed(tmp_path, body):
+    runner._validate_signal_engine_source(_engine(tmp_path, body))

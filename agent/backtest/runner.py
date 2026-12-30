@@ -712,6 +712,29 @@ def _reject_forbidden_pathlib_write(node: ast.Call) -> None:
         raise ValueError(f"Writing files via .open(mode={mode_node.value!r}) {_SCRUB_MSG}")
 
 
+# pandas / numpy / logging writers. A ``to_*`` with no argument only returns a string, so it stays allowed.
+_WRITER_METHODS = frozenset({
+    "to_csv", "to_json", "to_parquet", "to_pickle", "to_excel", "to_hdf", "to_feather", "to_html", "to_latex",
+    "to_xml", "to_stata", "to_markdown", "to_string", "to_sql", "tofile", "savetxt", "savez", "savez_compressed",
+})
+_WRITERS_ALWAYS = frozenset({"FileHandler", "basicConfig", "ExcelWriter", "HDFStore", "memmap", "open_memmap"})
+
+
+def _reject_forbidden_library_write(node: ast.Call) -> None:
+    """Reject a library call that writes a file (the same rule as ``open()``: a signal engine writes nothing).
+
+    Raises:
+        ValueError: If the call is given somewhere to write.
+    """
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+    numpy_save = name == "save" and isinstance(func, ast.Attribute) and _attribute_root_name(func) in {"np", "numpy"}
+    given = bool(node.args) or any(kw.arg in {"path", "path_or_buf", "buf", "file", "fname", "excel_writer", "name",
+                                               "con", "path_or_buffer"} for kw in node.keywords)
+    if name in _WRITERS_ALWAYS or numpy_save or (name in _WRITER_METHODS and given):
+        raise ValueError(f"Writing files via {name}() {_SCRUB_MSG}")
+
+
 def _reject_forbidden_getattr(node: ast.Call) -> None:
     """Reject getattr/setattr/delattr indirection onto ``os`` / forbidden modules.
 
@@ -776,6 +799,7 @@ def _reject_forbidden_node(node: ast.AST) -> None:
     elif isinstance(node, ast.Call):
         _reject_forbidden_open(node)
         _reject_forbidden_pathlib_write(node)
+        _reject_forbidden_library_write(node)
         _reject_forbidden_getattr(node)
 
 
