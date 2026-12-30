@@ -336,7 +336,7 @@ export function Autonomous() {
     );
 
     return (
-      <div className="flex h-[calc(100vh-0px)] flex-col">
+      <div className="flex h-full flex-col">
         <header className="flex shrink-0 items-center gap-3 border-b border-border/60 bg-background/95 px-4 py-2">
           <button
             type="button"
