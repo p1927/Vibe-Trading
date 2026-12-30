@@ -258,9 +258,11 @@ def _job_snapshot(job: dict[str, Any], *, include_logs: bool = True) -> dict[str
 
 
 def _session_pct_complete(job: dict[str, Any]) -> float | None:
-    """Fraction of the 09:15-15:30 IST session this job was recording for (the UI's progress bar)."""
+    """Fraction of the 09:15-to-derivatives-close IST session this job was recording for (the UI's progress bar)."""
     from datetime import time as dtime
     from zoneinfo import ZoneInfo
+
+    from trade_integrations.market_registry import india_fo_close
 
     started = _parse_iso_timestamp(str(job.get("run_started_at") or job.get("created_at") or ""))
     if started is None:
@@ -271,7 +273,7 @@ def _session_pct_complete(job: dict[str, Any]) -> float | None:
     ist = ZoneInfo("Asia/Kolkata")
     day = datetime.fromtimestamp(started, ist).date()
     open_ts = datetime.combine(day, dtime(9, 15), tzinfo=ist).timestamp()
-    close_ts = datetime.combine(day, dtime(15, 30), tzinfo=ist).timestamp()
+    close_ts = datetime.combine(day, india_fo_close(day), tzinfo=ist).timestamp()
     end = datetime.now(ist).timestamp()
     if job.get("status") in ("done", "error") and job.get("_finished_at"):
         end = job["_finished_at"]
@@ -409,11 +411,11 @@ def kick_recording(
     if wait_for_open:
         try:
             from nautilus_openalgo_bridge.market_hours import (
-                is_real_nse_market_open,
+                is_nse_fo_market_open,
                 next_real_nse_open_at,
             )
 
-            market_closed = not is_real_nse_market_open()
+            market_closed = not is_nse_fo_market_open()
             if market_closed:
                 next_open_at = next_real_nse_open_at()
                 from src.trade.recording_wait_scheduler import schedule_recording_wake
