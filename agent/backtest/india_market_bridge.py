@@ -88,7 +88,7 @@ def option_order_charges(underlying: str, side: str, premium: float, units: floa
         "symbol": bse_index or code,
         "exchange": exchange,
         # above this the order is sent, and billed, as several
-        "freeze_qty": seed_freeze_quantity(bse_index or root, exchange),
+        "freeze_qty": seed_freeze_quantity(bse_index or root, exchange, day),
         "side": side,
         "price": premium,
         "quantity": units,
