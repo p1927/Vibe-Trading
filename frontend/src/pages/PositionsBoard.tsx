@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { RefreshCw } from "lucide-react";
 import {
   api,
@@ -153,7 +154,10 @@ export function PositionsBoard() {
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Positions</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold">Positions</h1>
+            <ExecutionModeBadge />
+          </div>
           <p className="text-sm text-muted-foreground">
             Live POP re-run and day-by-day P&amp;L forecast band per open position. Display
             only — no auto-trigger or exit decision happens here.

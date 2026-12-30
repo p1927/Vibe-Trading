@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { api } from "@/lib/api";
 import type { TrackRecordResponse } from "@/lib/knowledgeEngine";
 import type { ExecutionAdvisorAdvisory } from "@/lib/options";
@@ -223,7 +224,10 @@ export function ExecutionAdvisor() {
       <section className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
+            <div className="flex flex-wrap items-center gap-2">
             <div className="text-sm font-semibold">Execution Advisor</div>
+            <ExecutionModeBadge />
+          </div>
             <div className="text-xs text-muted-foreground">
               Advisory only — surfaces recommended hold/tighten-stop/exit actions for every open
               position. Never places, closes, or edits an order.
