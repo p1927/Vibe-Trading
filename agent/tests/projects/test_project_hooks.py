@@ -168,6 +168,7 @@ def test_dispatch_attaches_the_job_session_pinned(home, store, monkeypatch) -> N
     assert session_state_project(session_id, home / "sessions") == {
         "id": project.project_id, "pinned": True, "summary_digest": None, "summary_turn": None}
     assert service.get_session(session_id).config["attach_policy"] == "explicit"
+    assert service.get_session(session_id).config["unattended_research"] is True
 
     gone = ScheduledResearchJob(id="job-2", prompt="p", schedule="3600000", project_id="prj_ffffffffffff")
     session_id = asyncio.run(scheduled_routes._dispatch_scheduled_research_job(gone))

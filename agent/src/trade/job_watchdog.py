@@ -92,6 +92,16 @@ def check_collectors() -> None:
     tell_stopped_collectors(default_store(), int(time.time() * 1000))
 
 
+def resend_phone_alerts() -> None:
+    """Send what the phone still owes: otherwise only a process that reports something tries again."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.observability.issues import resend_unsent_phone_alerts
+
+    resend_unsent_phone_alerts()
+
+
 def _watchdog_loop(interval_seconds: float) -> None:
     _hydrate_all()
     while not _watchdog_stop.wait(interval_seconds):
@@ -113,6 +123,10 @@ def _watchdog_loop(interval_seconds: float) -> None:
             check_collectors()
         except Exception:
             logger.exception("collector check failed")
+        try:
+            resend_phone_alerts()
+        except Exception:
+            logger.exception("phone alert resend failed")
 
 
 def start_job_watchdog(interval_seconds: float | None = None) -> None:

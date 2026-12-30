@@ -101,6 +101,7 @@ async def _dispatch_scheduled_research_job(job) -> Optional[str]:
     # Pass a copy so the session runtime's internal config writes (e.g.
     # include_shell_tools) do not mutate the persisted scheduled-run config.
     config = dict(job.config)
+    config["unattended_research"] = True  # read by filter_registry_for_session: no order, code or skill-writing tools
     if job.project_id:
         config["attach_policy"] = "explicit"
     # Reuse the question as a readable conversation title. A saved project
