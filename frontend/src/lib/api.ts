@@ -7947,6 +7947,7 @@ export interface IndexNewsImpactReport {
     rejected_count?: number;
     rejected_skipped?: number;
     pending_count?: number;
+    staging_union_error?: string | null;
     hint?: string;
     source?: string;
   };
