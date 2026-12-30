@@ -12,7 +12,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import Field, field_validator, model_validator
-from src.channels.bus.events import DeliveryReceipt, OutboundMessage
+from src.channels.bus.events import QUOTED_TEXT_NOTE, THIRD_PARTY_TEXT_META_KEY, DeliveryReceipt, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.utils.markdown_tables import render_plain_table
 from src.channels.base import BaseChannel
@@ -1500,13 +1500,20 @@ class TelegramChannel(BaseChannel):
                 self.logger.debug("Attached replied-to media: %s", reply_media[0])
             tag = reply_ctx or (f"[Reply to: {reply_media_parts[0]}]" if reply_media_parts else None)
             if tag:
-                content_parts.insert(0, tag)
+                content_parts.insert(0, f"{QUOTED_TEXT_NOTE} {tag}")
         content = "\n".join(content_parts) if content_parts else "[empty message]"
 
         self.logger.debug("message from %s: %s...", sender_id, content[:50])
 
         str_chat_id = str(chat_id)
         metadata = self._build_message_metadata(message, user)
+        if reply is not None and tag:
+            author = getattr(reply, "from_user", None)
+            bot_id, _ = await self._ensure_bot_identity()
+            metadata[THIRD_PARTY_TEXT_META_KEY] = self.quotes_others(
+                None if bot_id and author and author.id == bot_id
+                else self._sender_id(author) if author else "unknown"
+            )
         session_key = self._derive_topic_session_key(message)
 
         # Telegram media groups: buffer briefly, forward as one aggregated turn.

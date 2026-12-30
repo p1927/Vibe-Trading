@@ -17,7 +17,8 @@ from src.api.security import require_local_or_auth
 
 logger = logging.getLogger(__name__)
 
-memory_router = APIRouter(prefix="/memory", tags=["memory"])
+# Router-wide: reads expose the account too (D942).
+memory_router = APIRouter(prefix="/memory", tags=["memory"], dependencies=[Depends(require_local_or_auth)])
 
 
 class MemoryEntrySummary(BaseModel):

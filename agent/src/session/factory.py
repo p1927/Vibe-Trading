@@ -121,7 +121,7 @@ class SessionAgentFactory:
 
         llm = await self._acquire_client(session_config)
         try:
-            pm = MemoryStore()
+            pm = None if (session_config or {}).get("channel_guest") else MemoryStore()
             # Cross-market memories must not bleed into other sessions' recall.
             if pm is not None:
                 pm.note_filter = lambda note: memory_matches_session(note, session_config)

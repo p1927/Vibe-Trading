@@ -420,7 +420,9 @@ class ContextBuilder:
             tool_descriptions=tool_discovery,
             skill_descriptions=skill_descriptions,
             memory_section=memory_section,
-            user_instructions=build_instruction_block(self.instruction_launch_dir),
+            # The owner's instruction files are not a chat guest's to read.
+            user_instructions=("" if self._session_config.get("channel_guest")
+                               else build_instruction_block(self.instruction_launch_dir)),
         )
         system_note = str(self._session_config.get("system_note") or "").strip()
         if system_note:
@@ -570,7 +572,8 @@ class ContextBuilder:
             session_id: Session the turn belongs to.
             run_dir: Run directory, when the turn produced artifacts in one.
         """
-        if not self._persistent_memory:
+        # A turn holding an unnamed person's words is not the owner's history: it would be recalled as theirs.
+        if not self._persistent_memory or self._session_config.get("third_party_text"):
             return
         from src.memory import journal
         from src.memory.recall import mentioned_symbols

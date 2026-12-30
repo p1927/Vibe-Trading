@@ -18,7 +18,9 @@ import httpx
 from pydantic import Field, computed_field, field_validator
 
 from src.utils.markdown_tables import render_plain_table
-from src.channels.bus.events import GUEST_SENDER_META_KEY, InboundMessage, OutboundMessage
+from src.channels.bus.events import (
+    GUEST_SENDER_META_KEY, QUOTED_TEXT_NOTE, THIRD_PARTY_TEXT_META_KEY, InboundMessage, OutboundMessage,
+)
 from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_media_dir
@@ -784,6 +786,7 @@ class SignalChannel(BaseChannel):
                 content=content,
                 media=media_paths,
                 metadata={
+                    THIRD_PARTY_TEXT_META_KEY: is_group_message and self._group_context_quotes_others(chat_id),
                     "dedupe_id": f"{sender_id}:{timestamp}" if timestamp else None,
                     "timestamp": timestamp,
                     "sender_name": sender_name,
@@ -837,6 +840,7 @@ class SignalChannel(BaseChannel):
                 sender_number=sender_number,
                 message_text=message_text,
                 timestamp=timestamp,
+                sender_id=sender_id,
             )
 
             is_command = bool(message_text and message_text.strip().startswith("/"))
@@ -905,7 +909,9 @@ class SignalChannel(BaseChannel):
         if is_group_message:
             buffer_context = self._get_group_buffer_context(chat_id)
             if buffer_context:
-                content_parts.append(f"[Recent group messages for context:]\n{buffer_context}\n---")
+                content_parts.append(
+                    f"[Recent group messages for context {QUOTED_TEXT_NOTE}:]\n{buffer_context}\n---"
+                )
 
         if message_text:
             if is_group_message:
@@ -955,6 +961,7 @@ class SignalChannel(BaseChannel):
         sender_number: str,
         message_text: str,
         timestamp: int | None,
+        sender_id: str = "",
     ) -> None:
         """
         Add a message to the group's rolling buffer.
@@ -975,6 +982,7 @@ class SignalChannel(BaseChannel):
             {
                 "sender_name": sender_name,
                 "sender_number": sender_number,
+                "sender_id": sender_id or sender_number,
                 "content": message_text,
                 "timestamp": timestamp,
             }
@@ -986,6 +994,11 @@ class SignalChannel(BaseChannel):
             len(self._group_buffers[group_id]),
             self.config.group_message_buffer_size,
         )
+
+    def _group_context_quotes_others(self, group_id: str) -> bool:
+        """Whether the context quoted by :meth:`_get_group_buffer_context` holds an unnamed person's words."""
+        context = list(self._group_buffers.get(group_id, ()))[:-1]
+        return self.quotes_others(*(entry["sender_id"] for entry in context))
 
     def _get_group_buffer_context(self, group_id: str) -> str:
         """

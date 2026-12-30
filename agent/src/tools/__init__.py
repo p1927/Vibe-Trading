@@ -137,6 +137,12 @@ def session_bound_tool_classes() -> frozenset[type[BaseTool]]:
     })
 
 
+def unattended_writes(session_config: dict | None) -> bool:
+    """Whether what this session stores is labelled untrusted: an unattended run, or one holding others' words."""
+    config = session_config or {}
+    return bool(config.get("unattended_research") or config.get("third_party_text"))
+
+
 def build_registry(
     *,
     policy: ToolPolicy,
@@ -250,13 +256,13 @@ def build_registry(
                     logger.info("Tool %s disabled for e2e_integration_test session", cls.name)
                     continue
                 agent_id = str((session_config or {}).get("autonomous_agent_id") or "").strip() or None
-                unattended = bool((session_config or {}).get("unattended_research"))
+                unattended = unattended_writes(session_config)
                 registry.register(cls(memory=persistent_memory, agent_id=agent_id, unattended=unattended))
             elif cls in (BackgroundRunTool, CheckBackgroundTool, CancelBackgroundTool):
                 registry.register(cls(background=bg))
             elif cls in injected_classes:
                 kwargs = {"roots": policy.file_roots} if issubclass(cls, FileBoundTool) else {}
-                if cls.name == "project_write" and (session_config or {}).get("unattended_research"):
+                if cls.name == "project_write" and unattended_writes(session_config):
                     kwargs["source"] = "unattended"
                 registry.register(cls(default_session_id=session_id, event_callback=event_callback, **kwargs))
             elif cls.name == "analyze_image":

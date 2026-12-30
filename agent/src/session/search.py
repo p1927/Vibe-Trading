@@ -108,7 +108,9 @@ def _search_snippet(
 
 def reply_search_text(session: Any, content: str) -> str:
     """A reply as it is indexed: labelled when a scheduled run wrote it (later attended sessions search it)."""
-    unattended = session is not None and (session.config or {}).get("unattended_research")
+    # Also a chat that holds an unnamed person's words: recalled later, they are still data.
+    unattended = session is not None and any(
+        (session.config or {}).get(key) for key in ("unattended_research", "channel_guest", "third_party_text"))
     return mark_untrusted(content) if unattended else content
 
 

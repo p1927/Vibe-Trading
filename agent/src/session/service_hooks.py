@@ -93,8 +93,8 @@ def prefetch_research_for_message(
 ) -> str:
     from src.session.orchestrator_profile import is_orchestrator_session
 
-    if is_orchestrator_session(session_config):
-        return ""
+    if is_orchestrator_session(session_config) or (session_config or {}).get("channel_guest"):
+        return ""  # a guest gets no prefetched plan or agent context: those are the owner's
     from src.session.autonomous_agent_profile import scheduler_turn_kind
 
     blocks: list[str] = []
@@ -158,7 +158,7 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
     if not session_config:
         return registry
     kept = _filter_registry_for_kind(registry, session_config)
-    if session_config.get("unattended_research"):
+    if session_config.get("unattended_research") or session_config.get("third_party_text"):
         kept = _strip_unattended_writers(kept)
     elif session_config.get("no_order_tools"):
         # A request that may be re-sent with no id to recognise it (OpenBB Workspace): no order path.
@@ -205,22 +205,37 @@ def _strip_unattended_writers(registry: Any, *, keep_code: bool = False) -> Any:
     return filtered
 
 
-#: Marked read-only, but each files something the owner can later confirm.
-_GUEST_DENIED = frozenset({"scheduled_research", "propose_autonomous_agent", "propose_mandate_profiles"})
-_GUEST_MCP_READS = ("get_", "search_", "list_")
+#: What a chat sender the owner never named may call: public market and web data, pure calculators. An allow
+#: list, so a new tool that reads the owner's account, memory, files or work is closed to guests until listed.
+_GUEST_TOOLS = frozenset("""
+alpha_zoo etf_holdings financial_rigor get_block_trades get_br_market_data get_cn_announcements
+get_cn_macro_series get_dragon_tiger get_financial_statements get_fund_flow get_fund_nav get_fundamentals
+get_india_options_chain get_institutional_holdings get_lockup_expiry get_macro_series get_margin_trading
+get_market_data get_northbound_flow get_options_chain get_research_reports get_sec_filings get_sector_info
+get_shareholder_count get_southbound_flow get_stock_news get_stock_profile get_taiwan_stock_data options_payoff
+options_pricing orderbook_depth prediction_market read_url research_papers screen_market search_broker_reports
+search_india_symbol search_symbol sentiment technical_indicators web_search
+""".split())
+#: The same for remote tools (OpenAlgo market data and indicators, web and news lookup), by their own name.
+_GUEST_MCP_TOOLS = frozenset("""
+check_holiday get_available_intervals get_expiry_dates get_historical_data get_holidays get_index_symbols
+get_instruments get_market_depth get_momentum_snapshot get_multi_quotes get_option_chain get_option_greeks
+get_option_symbol get_quote get_support_resistance get_symbol_info get_synthetic_future get_timings
+get_trend_snapshot get_volatility_snapshot news_lookup search_instruments web_search
+""".split())
 
 
 def _read_only_registry(registry: Any) -> Any:
-    """A chat sender the owner never named reads; it places, saves and schedules nothing."""
+    """A chat sender the owner never named reads public data; nothing of the owner's."""
     from src.agent.tools import ToolRegistry
 
     filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
-        if name.startswith("mcp_"):  # every remote tool is marked as writing, so go by its verb
+        if name.startswith("mcp_"):
             spec = getattr(tool, "_spec", None)
-            keep = spec is not None and spec.remote_name.startswith(_GUEST_MCP_READS)
+            keep = spec is not None and spec.remote_name in _GUEST_MCP_TOOLS
         else:
-            keep = tool.is_readonly and name not in _GUEST_DENIED
+            keep = name in _GUEST_TOOLS
         if keep:
             filtered.register(tool)
     return filtered

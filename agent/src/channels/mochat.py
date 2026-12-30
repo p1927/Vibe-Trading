@@ -13,7 +13,7 @@ import httpx
 from pydantic import Field
 
 from src.core.atomic_write import write_json_atomic
-from src.channels.bus.events import OutboundMessage
+from src.channels.bus.events import QUOTED_TEXT_NOTE, THIRD_PARTY_TEXT_META_KEY, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_runtime_subdir
@@ -793,9 +793,14 @@ class MochatChannel(BaseChannel):
         last = entries[-1]
         is_group = bool(last.group_id)
         body = build_buffered_body(entries, is_group) or "[empty message]"
+        # A batch is attributed to its last author only: the others' words are quotes.
+        others = [entry.author for entry in entries if entry.author != last.author]
+        if others:
+            body = f"Buffered chat messages {QUOTED_TEXT_NOTE}:\n{body}"
         await self._handle_message(
             sender_id=last.author, chat_id=target_id, content=body,
             metadata={
+                THIRD_PARTY_TEXT_META_KEY: self.quotes_others(*others),
                 "message_id": last.message_id, "timestamp": last.timestamp,
                 "is_group": is_group, "group_id": last.group_id,
                 "sender_name": last.sender_name, "sender_username": last.sender_username,
