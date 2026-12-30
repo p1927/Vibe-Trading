@@ -142,3 +142,11 @@ def test_residual_gap_fix_keeps_text(text):
 
 def test_a_field_after_a_comma_stays():
     assert "user=alice" in redact_text("password=hunter2x,user=alice")
+
+
+def test_a_long_backslash_run_is_fast():
+    import time
+
+    started = time.perf_counter()
+    redact_text("\\" * 100_000 + "u00")
+    assert time.perf_counter() - started < 5
