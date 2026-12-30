@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { api, type CaptureRegistryResponse } from "@/lib/api";
 import { formatIst } from "@/lib/istTime";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 const TIER_LABEL: Record<string, string> = {
   capture: "Capturing",
@@ -31,13 +32,13 @@ function captureOutcome(res: Record<string, unknown>, done: string): { ok: boole
   const parts = Object.entries((res.entities ?? res.steps ?? {}) as Record<string, Part>);
   // `had_errors` outranks `reason`: a step with nothing left to do can still have failed a source sync
   const why = (p: Part) =>
-    p.error || (Array.isArray(p.errors) ? p.errors.join("; ") : "") || (p.had_errors ? "some sources failed" : p.reason || p.status);
+    p.error || (Array.isArray(p.errors) ? p.errors.join("; ") : "") || (p.had_errors ? "some sources failed" : statusCodeLabel(p.reason || p.status || ""));
   const skipped = res.status === "skipped" ? (res as Part) : parts.every(([, p]) => p.status === "skipped") ? parts[0]?.[1] : null;
   if (skipped) return { ok: false, text: `Nothing was captured: ${SKIP_TEXT[skipped.reason ?? ""] ?? why(skipped)}.` };
   const bad = parts.filter(([, p]) => p.status !== "ok" && p.status !== "skipped");
   if (bad.length || res.status !== "ok") {
     const detail = bad.map(([name, p]) => `${name.replace(/_/g, " ")} (${String(why(p)).slice(0, 160)})`).join(", ");
-    return { ok: false, text: `${done} did not fully succeed: ${detail || String(res.status)}` };
+    return { ok: false, text: `${done} did not fully succeed: ${detail || statusCodeLabel(String(res.status))}` };
   }
   return { ok: true, text: `${done} finished.` };
 }
