@@ -198,8 +198,8 @@ def with_security_warnings(
 
     Returns:
         The same payload object, with control tokens in the selected fields
-        neutralized and a ``security_warnings`` list added when any
-        prompt-injection finding is detected.
+        neutralized and a ``security_warnings`` list added first (a cut result
+        keeps its head) when any prompt-injection finding is detected.
     """
     warnings: list[dict[str, str]] = []
     for selector in fields:
@@ -212,11 +212,11 @@ def with_security_warnings(
                     parent[key] = neutralized
 
     if warnings:
-        existing = payload.get("security_warnings", [])
-        if isinstance(existing, list):
-            payload["security_warnings"] = [*existing, *warnings]
-        else:
-            payload["security_warnings"] = warnings
+        rest = dict(payload)
+        existing = rest.pop("security_warnings", [])
+        payload.clear()
+        payload["security_warnings"] = [*existing, *warnings] if isinstance(existing, list) else warnings
+        payload.update(rest)
     return payload
 
 

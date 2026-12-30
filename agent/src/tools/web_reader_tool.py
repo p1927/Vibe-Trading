@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 _JINA_PREFIX = "https://r.jina.ai/"
 _TIMEOUT = 30
 _MAX_LENGTH = 8000
+_MAX_TITLE = 300
+_MAX_BYTES = 10_000_000  # ponytail: one cap for any page; raise it if a real filing is refused
 _CACHED_MARKER = "Warning: This is a cached snapshot"
 
 
@@ -63,6 +65,16 @@ def _url_allowed(url: str) -> tuple[bool, str]:
     ):
         return False, "target URL is not allowed"
     return True, ""
+
+
+def _body_within_cap(resp) -> str | None:
+    """The response text, or ``None`` once the download passes ``_MAX_BYTES``."""
+    body = bytearray()
+    for chunk in resp.iter_content(65536):
+        body += chunk
+        if len(body) > _MAX_BYTES:
+            return None
+    return body.decode(resp.encoding or "utf-8", errors="replace")
 
 
 @managed_reader
@@ -125,12 +137,14 @@ def read_url(url: str, no_cache: bool = False, offset: int = 0, snapshot: str | 
             if no_cache:
                 headers["x-no-cache"] = "true"
             emit_progress("fetching", message=f"GET {target_url[:60]}{'…' if len(target_url) > 60 else ''}")
-            resp = requests.get(f"{_JINA_PREFIX}{target_url}", headers=headers, timeout=_TIMEOUT)
+            resp = requests.get(f"{_JINA_PREFIX}{target_url}", headers=headers, timeout=_TIMEOUT, stream=True)
             emit_progress("parsing", message="extracting markdown")
+            text = _body_within_cap(resp)
+            if text is None:
+                return status_error(f"Page is larger than {_MAX_BYTES} bytes; use a narrower URL")
             if resp.status_code != 200:
-                logger.warning("read_url upstream HTTP %s: %s", resp.status_code, resp.text[:500])
-                return status_error(f"remote reader returned HTTP {resp.status_code}: {resp.text[:500]}")
-            text = resp.text
+                logger.warning("read_url upstream HTTP %s: %s", resp.status_code, text[:500])
+                return status_error(f"remote reader returned HTTP {resp.status_code}: {text[:500]}")
             title = next((line[6:].strip() for line in text.split("\n") if line.startswith("Title:")), "")
             fingerprint = hashlib.sha256((target_url + "\0" + text).encode()).hexdigest()
             prior = checked(cache.get(cache_key(fingerprint)), fingerprint)
@@ -142,6 +156,7 @@ def read_url(url: str, no_cache: bool = False, offset: int = 0, snapshot: str | 
         if offset > len(text):
             return status_error("Offset exceeds the document length")
         end = min(offset + _MAX_LENGTH, len(text))
+        title = " ".join(title.split())[:_MAX_TITLE]
         result = dict(status="ok", title=title, url=target_url, content=text[offset:end], snapshot=fingerprint,
                       offset=offset, next_offset=end if end < len(text) else None, length=len(text),
                       captured_at=capture["captured_at"], retrieved_at=datetime.now(UTC).isoformat())
@@ -151,6 +166,8 @@ def read_url(url: str, no_cache: bool = False, offset: int = 0, snapshot: str | 
 
             original = {k: result[k] for k in ("status", "title", "url", "snapshot", "captured_at", "retrieved_at", "length")}
             original.update(source_tool="read_url", content=text)
+            # read_file does not scan, so the saved copy is defanged and flagged here
+            original = with_security_warnings(original, fields=("title", "content"))
             encoded = json.dumps(original, ensure_ascii=False)
             if len(encoded.encode()) > 4_000_000:
                 result["source_original_issue"] = "Source exceeds the existing verified result budget; use an authorized local document."
@@ -165,7 +182,7 @@ def read_url(url: str, no_cache: bool = False, offset: int = 0, snapshot: str | 
             result["cached"] = True
         if end < len(text) and cache.get(cache_key(fingerprint)) is None:
             result["snapshot_gap"] = "Source exceeds the existing snapshot cache budget; use an authorized local document."
-        return json.dumps(with_security_warnings(result, fields=("content",)), ensure_ascii=False)
+        return json.dumps(with_security_warnings(result, fields=("title", "content")), ensure_ascii=False)
 
     except requests.Timeout:
         return status_error(f"Request timed out ({_TIMEOUT}s)")

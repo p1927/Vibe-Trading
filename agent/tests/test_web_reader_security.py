@@ -52,10 +52,8 @@ def test_read_url_allows_public_http_targets(monkeypatch: pytest.MonkeyPatch) ->
 
     def fake_get(url: str, **kwargs: object) -> SimpleNamespace:
         calls.append({"url": url, **kwargs})
-        return SimpleNamespace(
-            status_code=200,
-            text="Title: Example\n\n# Example\n\nPublic content",
-        )
+        body = b"Title: Example\n\n# Example\n\nPublic content"
+        return SimpleNamespace(status_code=200, encoding="utf-8", iter_content=lambda _size: [body])
 
     monkeypatch.setattr(web_reader_tool.requests, "get", fake_get)
 
@@ -69,6 +67,7 @@ def test_read_url_allows_public_http_targets(monkeypatch: pytest.MonkeyPatch) ->
             "url": "https://r.jina.ai/https://example.com/docs?x=1",
             "headers": {"Accept": "text/markdown"},
             "timeout": 30,
+            "stream": True,
         }
     ]
 
@@ -77,7 +76,8 @@ def test_continue_transcript_without_mixing_versions(monkeypatch):
     from types import SimpleNamespace
 
     body = "Guidance " * 5800 + "Q&A"
-    response = SimpleNamespace(status_code=200, text=body)
+    response = SimpleNamespace(status_code=200, encoding="utf-8", text=body)
+    response.iter_content = lambda _size: [response.text.encode()]
     monkeypatch.setattr(web_reader_tool.requests, "get", lambda *a, **k: response)
     url = "https://example.com/transcript"
     reader = web_reader_tool.WebReaderTool()

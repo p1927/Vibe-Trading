@@ -337,6 +337,11 @@ def deliver_tool_result(result: str, run_dir: str | Path | None, registry, *, to
     if isinstance(payload, dict):
         metadata = ('status', 'ok', '_provenance', '_unresolved', '_diagnostics')
         receipt.update((key, payload[key]) for key in metadata if key in payload)
+        if isinstance(payload.get('security_warnings'), list):
+            # One entry per rule, without the matched text: the warning must reach the model, bounded.
+            rules = {str(w.get('rule_id')): {k: w[k] for k in ('type', 'rule_id', 'severity', 'message') if k in w}
+                     for w in payload['security_warnings'] if isinstance(w, dict)}
+            receipt['security_warnings'] = list(rules.values())
         # Keep compact calculation bases visible beside the artifact reference.
         for key in ('calculation_basis', 'comparisons', 'expiry_scenarios', 'summary', 'inputs'):
             if key in payload:
