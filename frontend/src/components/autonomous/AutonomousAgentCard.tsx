@@ -4,6 +4,7 @@ import { ResumeHaltButton } from "@/components/common/ResumeHaltButton";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Radio } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AgentWarnings, agentStatusLabel } from "@/components/autonomous/AgentWarnings";
 import { bootstrapFailureLabel } from "@/lib/bootstrapFailureLabel";
 import type { AutonomousAgentExecutionContext, AutonomousAgentInstance } from "@/lib/api";
 
@@ -169,7 +170,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
               <p className="truncate text-xs text-muted-foreground">
                 {isDraft
                   ? "Draft · tap to continue setup"
-                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${agent.status === "paused" && agent.pause_reason === "restart" ? " by a restart" : ""}${agent.trading_halted ? " · trading halted" : ""} · ${agent.constraints?.mode === "live" ? "LIVE" : "paper"}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${planRejected ? " · plan rejected" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
+                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agentStatusLabel(agent)}${agent.trading_halted ? " · trading halted" : ""} · ${agent.constraints?.mode === "live" ? "LIVE" : "paper"}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${planRejected ? " · plan rejected" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
               </p>
             </div>
           </div>
@@ -329,22 +330,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
       </button>
       )}
 
-      {!isDraft && runtime?.stops && (
-        <p
-          className={cn(
-            "mt-1.5 text-[11px] font-medium",
-            runtime.stops.state === "not_armed" ? "text-red-600" : runtime.stops.state === "armed" ? "text-emerald-700" : "text-muted-foreground",
-          )}
-        >
-          {runtime.stops.headline}
-        </p>
-      )}
-
-      {!isDraft && runtime?.problems?.map((problem) => (
-        <p key={problem} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
-          {problem}
-        </p>
-      ))}
+      {!isDraft && <AgentWarnings agent={agent} />}
 
       {expanded && !isDraft && (
         <div className="mt-2 space-y-2 border-t border-border/60 pt-2 text-[11px]">

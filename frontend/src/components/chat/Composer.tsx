@@ -77,6 +77,8 @@ interface Props {
   canQueue?: boolean;
   activityLabel?: string;
   hasCompletedTurn: boolean;
+  /** The empty box's text where the general research example would mislead (an agent's chat). */
+  idlePlaceholder?: string;
   hasBacktestResult?: boolean;
   showExport: boolean;
   canExport: boolean;
@@ -103,6 +105,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
   canQueue = false,
   activityLabel,
   hasCompletedTurn,
+  idlePlaceholder,
   hasBacktestResult = false,
   showExport,
   canExport,
@@ -619,7 +622,7 @@ export const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer
               ? t("agent.describeGoal")
               : hasCompletedTurn
               ? t(hasBacktestResult ? "turn.backtestFollowUp" : "turn.followUp")
-              : t("agent.placeholder")
+              : idlePlaceholder ?? t("agent.placeholder")
           }
           aria-label={t("agent.messageInputLabel")}
           aria-describedby={streaming && canQueue ? queueHelpId : undefined}

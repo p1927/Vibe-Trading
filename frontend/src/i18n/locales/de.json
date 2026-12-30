@@ -2629,6 +2629,7 @@
     "cancelGoal": "Ziel abbrechen",
     "describeGoal": "Beschreiben Sie das Forschungsziel, das dieser Sitzung zugeordnet werden soll",
     "placeholder": "z. B. Testen Sie eine einfache Moving-Average-Strategie auf 000001.SZ über 2024",
+    "autonomousPlaceholder": "Geben Sie dem Agenten Hinweise oder fragen Sie, was er tut",
     "send": "Nachricht senden",
     "answerPlaceholder": "Antwort eingeben",
     "toolResultImageAlt": "Werkzeugergebnis",

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api, errorText, type AutonomousAgentInstance } from "@/lib/api";
 import { AutonomousAgentHub } from "@/components/autonomous/AutonomousAgentHub";
 import { AgentMemoryPanel } from "@/components/autonomous/AgentMemoryPanel";
+import { AgentWarnings, agentStatusLabel } from "@/components/autonomous/AgentWarnings";
 import { PlanApprovalBanner } from "@/components/autonomous/PlanApprovalBanner";
 import { NextSimulationPrompt } from "@/components/autonomous/NextSimulationPrompt";
 import { WatchersLiveProvider } from "@/components/research/WatchersPanel";
@@ -67,6 +68,15 @@ function AgentRuntimeStrip({ agent }: { agent: AutonomousAgentInstance }) {
 
   return (
     <div className="ml-auto flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      {agent.status !== "running" && (
+        <span className="font-medium text-amber-700 dark:text-amber-300">{agentStatusLabel(agent)}</span>
+      )}
+      {runtime.unconfirmed_orders ? (
+        <span className="font-medium text-amber-700 dark:text-amber-300">{runtime.unconfirmed_orders} unconfirmed order(s)</span>
+      ) : null}
+      {runtime.held_not_booked ? (
+        <span className="font-medium text-amber-700 dark:text-amber-300">{runtime.held_not_booked} leg(s) held, not booked yet</span>
+      ) : null}
       {agent.trading_halted && (
         <span className="font-medium text-red-600" title={agent.trading_halt_reason || "no reason recorded"}>
           trading halted · {agent.trading_halt_reason || "no reason recorded"}
@@ -377,6 +387,11 @@ export function Autonomous() {
           )}
           {agent && !isDraftView && view === "chat" && <AgentRuntimeStrip agent={agent} />}
         </header>
+        {agent && !isDraftView && (
+          <div className="shrink-0 px-4 pb-1">
+            <AgentWarnings agent={agent} />
+          </div>
+        )}
         {view === "memory" && agentId ? (
           <div className="min-h-0 flex-1">
             <AgentMemoryPanel agentId={agentId} />
