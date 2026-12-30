@@ -8419,6 +8419,14 @@ export interface AutonomousAgentConstraints {
   confidence_threshold?: number;
   market_hours_only?: boolean;
   max_open_positions?: number;
+  max_lots?: number;
+  trailing_stop_inr?: number;
+  max_hold_minutes?: number;
+  max_losses?: number;
+  max_losses_consecutive?: boolean;
+  max_losses_per_day?: boolean;
+  entry_from?: string;
+  entry_until?: string;
 }
 
 export interface AutonomousAgentMandateSummary {
