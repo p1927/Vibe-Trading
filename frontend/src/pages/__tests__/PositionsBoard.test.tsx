@@ -29,11 +29,11 @@ describe("PositionsBoard loud states", () => {
   it("labels a stale forecast band instead of presenting it as live", async () => {
     vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [agent("a")] } as never);
     vi.spyOn(api, "getAgentLivePositions").mockResolvedValue({
-      groups: [group({ forecast_stale_days: 3 })],
+      groups: [group({ forecast_stale_days: 3, forecast_as_of: "2026-10-10T04:00:00+00:00" })],
       skipped: [],
     } as never);
     render(<PositionsBoard />);
-    expect(await screen.findByText(/Forecast band is 3d stale \(as of 2026-10-10\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Forecast band is 3d stale \(as of 10 Oct 2026, 09:30 IST\)/)).toBeInTheDocument();
   });
 
   it("never keeps the previous agent's positions on screen when the next agent's load fails", async () => {

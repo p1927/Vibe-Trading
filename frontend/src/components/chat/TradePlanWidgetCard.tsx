@@ -21,6 +21,7 @@ import {
 } from "@/lib/api";
 import { AgentAvatar } from "./AgentAvatar";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { OrderLines } from "@/components/common/OrderLines";
 import { MiniPnlOverTimeChart } from "@/components/charts/MiniPnlOverTimeChart";
 import { IndexFactorChart } from "@/components/charts/IndexFactorChart";
 import {
@@ -56,7 +57,7 @@ const PayoffChart = lazy(() =>
 interface Props {
   widget: TradePlanWidget;
   autonomousMode?: boolean;
-  approvalState?: "pending" | "approved" | "informational";
+  approvalState?: "pending" | "approved" | "informational" | "watcher" | "superseded";
   agentId?: string;
   onPlanApprovalChange?: () => void;
 }
@@ -503,11 +504,39 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const executeLabel = isPaper ? "Execute (Paper)" : "Execute (Live)";
   const isNewsScenario = widget.widget_kind === "news_event_scenario";
 
+  const dialogWarnings = useMemo(() => {
+    const lines = [
+      ...(isStale ? [`Plan may be outdated${spotDriftPct != null && Number.isFinite(spotDriftPct) ? ` · spot moved ${spotDriftPct.toFixed(1)}%` : ""}.`] : []),
+      ...(livePlan.error ? [`Live plan check unavailable (${livePlan.error}).`] : []),
+      ...(widget.data_warnings ?? []),
+    ];
+    if (lines.length === 0) return null;
+    return (
+      <div role="alert" className="text-xs text-amber-700 dark:text-amber-400">
+        {lines.map((line, i) => (
+          <p key={i}>{line}</p>
+        ))}
+      </div>
+    );
+  }, [isStale, spotDriftPct, livePlan.error, widget.data_warnings]);
+
   const handleApprovePlan = useCallback(async () => {
     if (!agentId || approvingRef.current) return;
     approvingRef.current = true;
     try {
+      const planned = (widget.implementation_steps || []).find((step) => step.action === "execute_basket")?.payload
+        ?.orders as Record<string, unknown>[] | undefined;
       const ok = await confirm({
+        details: (
+          <div className="space-y-2 text-xs text-muted-foreground">
+            {planned?.length ? <OrderLines orders={planned} showProduct={false} /> : <p>This plan has no basket orders.</p>}
+            <p>
+              The agent&apos;s mandate sets the product and can refuse these orders. OpenAlgo order mode now:{" "}
+              {execMode ? execMode.mode.toUpperCase() : "unknown"}.
+            </p>
+            {dialogWarnings}
+          </div>
+        ),
         title: agentPick
           ? `Approve "${formatStrategyName(agentPick)}" and start watching?`
           : "Approve this plan and start watching?",
@@ -534,7 +563,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       approvingRef.current = false;
       setApprovalLoading(false);
     }
-  }, [agentId, agentPick, confirm, onPlanApprovalChange, widget.underlying, widget.widget_id]);
+  }, [agentId, agentPick, confirm, dialogWarnings, execMode, onPlanApprovalChange, widget.implementation_steps, widget.underlying, widget.widget_id]);
 
   const handleRejectPlan = useCallback(async () => {
     if (!agentId) return;
@@ -627,10 +656,9 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     normalizeStrategyKey(displayRec.name || "") === "hold_cash" ||
     normalizeStrategyKey(agentPick) === "hold_cash";
   const isPendingApproval = autonomousMode && approvalState === "pending";
+  const isSuperseded = autonomousMode && approvalState === "superseded";
   const isWatcherRevision =
-    autonomousMode &&
-    (approvalState === "informational" ||
-      widget.meta?.revision_source === "watcher");
+    autonomousMode && (approvalState === "watcher" || widget.meta?.revision_source === "watcher");
   const hideExecute =
     autonomousMode ||
     (caps && caps.execution === false) ||
@@ -728,7 +756,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                 Autonomous · Nautilus
               </span>
             )}
-            {!isPaper && (
+            {execMode && !isPaper && (
               <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-rose-700 dark:text-rose-400">
                 Live
               </span>
@@ -1168,6 +1196,10 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             <p className="text-[11px] text-muted-foreground italic">
               Updated by watcher — no approval needed
             </p>
+          ) : isSuperseded ? (
+            <p className="text-[11px] text-muted-foreground italic">
+              Not the plan awaiting approval
+            </p>
           ) : null}
           {builderUrl && (
             <a
@@ -1184,13 +1216,19 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
 
         <ConfirmDialog
           open={confirmOpen}
-          title={isPaper ? "Execute trade plan (paper)?" : "Execute trade plan (LIVE)?"}
+          title={!execMode ? "Execute trade plan?" : isPaper ? "Execute trade plan (paper)?" : "Execute trade plan (LIVE)?"}
           description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo. ${orderModeNotice(execMode)} ${legsModified ? "Edited strikes: premium not known, orders go at market." : `Net debit/credit ${formatInr(charges.net_debit_credit)}.`}`}
-          confirmLabel={isPaper ? "Place paper basket" : "Place LIVE order"}
+          confirmLabel={!execMode ? "Order mode unknown" : isPaper ? "Place paper basket" : "Place LIVE order"}
+          confirmDisabled={!execMode}
           cancelLabel="Cancel"
           onConfirm={handleExecute}
           onCancel={() => setConfirmOpen(false)}
-        />
+        >
+          <div className="space-y-2">
+            <OrderLines orders={executeOrders} />
+            {dialogWarnings}
+          </div>
+        </ConfirmDialog>
         {confirmDialog}
       </div>
     </div>

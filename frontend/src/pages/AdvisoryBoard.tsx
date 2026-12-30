@@ -3,6 +3,7 @@ import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, orderOutcomeUnknown, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { OrderLines } from "@/components/common/OrderLines";
 import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { MiniPayoffChart } from "@/components/charts/MiniPayoffChart";
 import { PnlForecastBandChart } from "@/components/board/PnlForecastBandChart";
@@ -330,19 +331,16 @@ export function AdvisoryBoard() {
         }
         confirmLabel={executing ? "Submitting…" : "Approve & execute"}
         cancelLabel="Cancel"
+        confirmDisabled={!execMode || !pending?.orders.length}
         onConfirm={handleConfirm}
         onCancel={() => setPending(null)}
       >
         {pending ? (
           <div className="text-xs text-muted-foreground">
             {/* the orders that will be sent, which may be newer than the card the figures come from */}
-            <ul className="mb-1 font-mono">
-              {pending.orders.map((o, i) => (
-                <li key={i}>
-                  {String(o.action ?? "")} {String(o.quantity ?? "")} {String(o.symbol ?? "")}
-                </li>
-              ))}
-            </ul>
+            <div className="mb-2">
+              <OrderLines orders={pending.orders} />
+            </div>
             {pending.candidate.stale && (
               <p className="mb-1 font-medium text-amber-600 dark:text-amber-400">{researchStamp(pending.candidate)}</p>
             )}

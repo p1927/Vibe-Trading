@@ -168,6 +168,7 @@ export function AdvisoryCandidateDetailModal({ ticker, candidate, approving, onC
                   <th className="py-1 pr-2 font-medium">Side</th>
                   <th className="py-1 pr-2 font-medium">Type</th>
                   <th className="py-1 pr-2 font-medium">Strike</th>
+                  <th className="py-1 pr-2 font-medium">Qty (units)</th>
                   <th className="py-1 font-medium">Price</th>
                 </tr>
               </thead>
@@ -177,6 +178,7 @@ export function AdvisoryCandidateDetailModal({ ticker, candidate, approving, onC
                     <td className="py-1 pr-2">{String(leg.side ?? "—")}</td>
                     <td className="py-1 pr-2">{String(leg.option_type ?? "—")}</td>
                     <td className="py-1 pr-2">{leg.strike ?? "—"}</td>
+                    <td className="py-1 pr-2">{leg.quantity ?? "—"}</td>
                     <td className="py-1">{leg.price ?? "—"}</td>
                   </tr>
                 ))}

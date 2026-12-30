@@ -9,6 +9,7 @@ import { formatCurrency } from "@/lib/marketConfig";
 import { formatIst } from "@/lib/istTime";
 import { LegsTable } from "./LegsTable";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { OrderLines } from "@/components/common/OrderLines";
 import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { formatNumber, formatFractionPercent } from "@/lib/formatters";
@@ -387,9 +388,12 @@ export function IndiaSelectorPanel({ underlying }: Props) {
             : t("options.india.selector.approveAndExecute", { defaultValue: "Approve & execute" })
         }
         cancelLabel={t("common.cancel", { defaultValue: "Cancel" })}
+        confirmDisabled={!execMode || !pending?.orders.length}
         onConfirm={handleConfirm}
         onCancel={() => setPending(null)}
-      />
+      >
+        {pending ? <OrderLines orders={pending.orders} /> : null}
+      </ConfirmDialog>
     </section>
   );
 }

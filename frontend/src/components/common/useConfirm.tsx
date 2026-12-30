@@ -7,6 +7,8 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "primary" | "destructive";
+  /** What the action covers, shown under the description. */
+  details?: ReactNode;
 }
 
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -50,7 +52,9 @@ export function useConfirm(): readonly [(options: ConfirmOptions) => Promise<boo
       tone={pending?.tone}
       onConfirm={() => settle(true)}
       onCancel={() => settle(false)}
-    />
+    >
+      {pending?.details}
+    </ConfirmDialog>
   );
   return [confirm, dialog] as const;
 }

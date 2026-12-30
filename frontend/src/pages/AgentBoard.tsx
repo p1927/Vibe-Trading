@@ -353,6 +353,16 @@ export function AgentBoard() {
     revert: { title: "Revert this applied change?", description: "It restores the previous weight on the live agent; you will be asked for a reason next.", label: "Confirm revert" },
     retrain: { title: "Apply this retrain proposal?", description: "It swaps the index calibrator the live agent reads.", label: "Confirm apply" },
   };
+  // The dialog names what it changes: the row under it can leave the queue on the next poll.
+  const confirmChange = () => {
+    if (!confirming) return "";
+    if (confirming.kind === "retrain") {
+      const d = retrainProposals.find((p) => p.id === confirming.id)?.diff;
+      return d ? ` ${d.horizon_name}: MAE ${d.previous_mae?.toFixed(4) ?? "—"} → ${d.candidate_mae.toFixed(4)}.` : "";
+    }
+    const p = (confirming.kind === "apply" ? proposals : appliedProposals).find((row) => row.id === confirming.id);
+    return p ? ` ${p.weight_id}: ${proposalChange(p)}.` : "";
+  };
   const runConfirmed = () => {
     if (!confirming) return;
     const { kind, id } = confirming;
@@ -367,7 +377,7 @@ export function AgentBoard() {
       <ConfirmDialog
         open={confirming !== null}
         title={confirming ? confirmCopy[confirming.kind].title : ""}
-        description={confirming ? confirmCopy[confirming.kind].description : undefined}
+        description={confirming ? confirmCopy[confirming.kind].description + confirmChange() : undefined}
         confirmLabel={confirming ? confirmCopy[confirming.kind].label : ""}
         cancelLabel="Cancel"
         onConfirm={runConfirmed}

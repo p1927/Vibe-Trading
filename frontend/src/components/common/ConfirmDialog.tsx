@@ -130,7 +130,7 @@ export function ConfirmDialog({
           {title}
         </h2>
         {description && <p id={`${id}-description`} className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>}
-        {children && <div className="mt-3">{children}</div>}
+        {children && <div className="mt-3 max-h-[55vh] overflow-y-auto break-words">{children}</div>}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             type="button"
