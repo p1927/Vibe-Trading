@@ -23,6 +23,7 @@ Order matters for the prefix cache: the filtered registry keeps the full registr
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 from typing import Any
@@ -193,6 +194,11 @@ def filter_registry_for_autonomous_agent(
         elif not is_tool_allowed_for_capabilities(name, caps) or (simulated and is_hidden_from_simulation(name)):
             continue
         filtered.register(tool)
+    spawn = filtered.get("spawn_agent")
+    if spawn is not None:  # its children are projected from the registry it holds: this narrowed one (D785)
+        spawn = copy.copy(spawn)
+        spawn._registry = filtered
+        filtered.register(spawn)
     return filtered
 
 
