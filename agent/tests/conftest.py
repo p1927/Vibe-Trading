@@ -85,6 +85,7 @@ os.environ["USERPROFILE"] = str(_SANDBOX_HOME)
 # dir; some Trade modules resolve it at import. Declare a scratch hub before collection (overriding
 # a `.env`-loaded real one), so no vibetrading test can reach a real hub.
 os.environ["TRADE_STACK_HUB_DIR"] = tempfile.mkdtemp(prefix="trade-pytest-hub-")
+os.environ["OPENALGO_WS_ENABLED"] = "0"  # no test handshakes a running OpenAlgo's price feed
 # Trade's executor-gateway call log (`executor_gateway.config.EXECUTOR_GATEWAY_DB_PATH`, read at
 # import) defaults to the Trade root's real `log/executor_gateway.db`: an adapter call a test
 # reaches must not add rows to the live spend rollup (nor, as before that path was root-anchored,

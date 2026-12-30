@@ -320,8 +320,14 @@ async def _maybe_rearm_auto_record() -> None:
         logger.exception("auto-record poller: kick_recording failed")
 
 
+_BEAT = "recording wake-up"
+
+
 async def _recording_wake_poll_loop(store: "ScheduledResearchJobStore") -> None:
+    from src.trade.job_watchdog import beat
+
     while True:
+        beat(_BEAT)
         # One bad tick must not end the loop: it is the only thing that wakes a wait_for_open
         # recording and re-arms Auto Record, and a dead task fails silently.
         try:
@@ -354,6 +360,9 @@ async def stop_recording_wake_poller() -> None:
     global _poller_task
     task = _poller_task
     _poller_task = None
+    from src.trade.job_watchdog import forget
+
+    forget(_BEAT)
     if task is None:
         return
     task.cancel()
