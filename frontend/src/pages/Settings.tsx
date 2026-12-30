@@ -511,7 +511,7 @@ export function Settings() {
                   }}
                   className={`${fieldClass} ps-9`}
                   placeholder={keyStatus}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   disabled={apiKeyDisabled}
                 />
               </div>
@@ -678,7 +678,7 @@ export function Settings() {
                   onChange={(event) => setTushareToken(event.target.value)}
                   className={`${fieldClass} ps-9`}
                   placeholder={tushareStatus}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   disabled={clearTushareToken}
                 />
               </div>
@@ -713,7 +713,7 @@ export function Settings() {
                   onChange={(event) => setGildataToken(event.target.value)}
                   className={`${fieldClass} ps-9`}
                   placeholder={gildataStatus}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   disabled={clearGildataToken}
                 />
               </div>

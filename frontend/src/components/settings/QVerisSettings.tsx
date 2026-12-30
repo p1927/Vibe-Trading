@@ -48,50 +48,29 @@ export function QVerisSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Config and status are read apart: a failed status must not hide the saved config, and a failed
+  // config read must leave no form, or Save writes the built-in defaults over the saved settings.
   const load = async () => {
     setLoading(true);
     setError(null);
-    try {
-      const [nextConfig, nextStatus] = await Promise.all([
-        api.getQverisConfig(),
-        api.getQverisStatus(),
-      ]);
-      setConfig(nextConfig);
-      setForm(formFromConfig(nextConfig));
-      setStatus(nextStatus);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : t("qveris.testFailed"));
-    } finally {
-      setLoading(false);
+    const [nextConfig, nextStatus] = await Promise.allSettled([
+      api.getQverisConfig(),
+      api.getQverisStatus(),
+    ]);
+    if (nextConfig.status === "fulfilled") {
+      setConfig(nextConfig.value);
+      setForm(formFromConfig(nextConfig.value));
     }
+    setStatus(nextStatus.status === "fulfilled" ? nextStatus.value : null);
+    const failed = [nextConfig, nextStatus].find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") {
+      setError(failed.reason instanceof Error ? failed.reason.message : t("qveris.testFailed"));
+    }
+    setLoading(false);
   };
 
   useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError(null);
-
-    Promise.all([
-      api.getQverisConfig(),
-      api.getQverisStatus(),
-    ])
-      .then(([nextConfig, nextStatus]) => {
-        if (!alive) return;
-        setConfig(nextConfig);
-        setForm(formFromConfig(nextConfig));
-        setStatus(nextStatus);
-      })
-      .catch((loadError) => {
-        if (!alive) return;
-        setError(loadError instanceof Error ? loadError.message : t("qveris.testFailed"));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-
-    return () => {
-      alive = false;
-    };
+    void load();
   }, [t]);
 
   const submit = async (event: FormEvent) => {
@@ -179,6 +158,9 @@ export function QVerisSettings() {
         </div>
       ) : null}
 
+      {!loading && !config ? (
+        <button type="button" className="text-sm text-primary" onClick={() => void load()}>{t("reports.refresh")}</button>
+      ) : (
       <form noValidate onSubmit={submit} className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
         <div className="grid gap-4">
           <label className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2">
@@ -218,7 +200,7 @@ export function QVerisSettings() {
                 onChange={(event) => setForm({ ...form, api_key: event.target.value })}
                 className={`${fieldClass} pl-9`}
                 placeholder={apiKeyPlaceholder}
-                autoComplete="current-password"
+                autoComplete="new-password"
                 disabled={loading}
               />
             </div>
@@ -261,7 +243,7 @@ export function QVerisSettings() {
 
           <button
             type="submit"
-            disabled={loading || saving}
+            disabled={loading || saving || !config}
             className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -310,6 +292,7 @@ export function QVerisSettings() {
           </div>
         </div>
       </form>
+      )}
     </section>
   );
 }

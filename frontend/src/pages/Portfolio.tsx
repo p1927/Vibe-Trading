@@ -591,7 +591,7 @@ export function Portfolio() {
       </div>
       {missingSettings ? (
         <ConnectionCenter open={editorOpen} onClose={() => setEditorOpen(false)} onChanged={reloadConnections} />
-      ) : <PortfolioSourceEditor hasRate={(currency) => !!snapshot && displayValue(1, null, currency, snapshot.fx) != null} displayCurrencies={displayCurrencies} open={editorOpen} settings={portfolioSettings} catalog={sourceCatalog} saving={savingSettings} onClose={() => setEditorOpen(false)} onSave={savePortfolioSettings} onConnectionsChanged={reloadConnections} />}
+      ) : <PortfolioSourceEditor hasRate={(currency) => !!snapshot && displayValue(1, null, currency, snapshot.fx) != null} displayCurrencies={displayCurrencies} open={editorOpen} settings={portfolioSettings} catalog={sourceCatalog} saving={savingSettings} error={error} onClose={() => setEditorOpen(false)} onSave={savePortfolioSettings} onConnectionsChanged={reloadConnections} />}
     </div>
   );
 }

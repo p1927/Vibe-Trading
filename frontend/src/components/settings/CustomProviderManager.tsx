@@ -4,7 +4,7 @@ import { CheckCircle2, KeyRound, Loader2, Plus, Save, Server, ShieldCheck, TestT
 import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type CustomProviderProfile } from "@/lib/api";
+import { api, writeOutcomeUnknown, type CustomProviderProfile } from "@/lib/api";
 
 interface Draft {
   id: string;
@@ -113,6 +113,11 @@ export function CustomProviderManager({ activeProvider, onActivated }: { activeP
       toast.success(t("customProviders.activated", {label: profile.label}));
     } catch (error: unknown) {
       toast.error(userError(error, t("customProviders.activationFailed")));
+      // The server may have switched provider before the reply was lost: show what it holds.
+      if (writeOutcomeUnknown(error)) {
+        onActivated?.();
+        await refresh().catch(() => setProfiles([]));
+      }
     } finally {
       setActivating(null);
     }
