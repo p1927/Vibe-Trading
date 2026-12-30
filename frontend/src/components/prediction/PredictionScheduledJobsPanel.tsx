@@ -11,6 +11,7 @@ import {
   type IndexPredictionJobsResponse,
   type IndexPredictionNewsPipelineHealth,
 } from "@/lib/api";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 /** A cron line is a wall-clock time: say whose. A job with no timezone is read in UTC (scheduled_research.models). */
 function cronZone(tz: string | null | undefined): string {
@@ -62,7 +63,7 @@ function NewsPipelineHealthBanner({ pipeline }: { pipeline: IndexPredictionNewsP
             "LLM-Wiki is not running — start LLM Wiki.app and set LLM_WIKI_PROJECT_ID in .env."}
         </p>
       ) : paused && pipeline.pause_reason ? (
-        <p className="mt-1 text-amber-700 dark:text-amber-400">{pipeline.pause_reason}</p>
+        <p className="mt-1 text-amber-700 dark:text-amber-400">{statusCodeLabel(pipeline.pause_reason)}</p>
       ) : null}
       {!paused && queued > 0 ? (
         <p className="mt-1">

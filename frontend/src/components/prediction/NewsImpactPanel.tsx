@@ -10,7 +10,7 @@ import {
   type NewsFactorScenarioTimelineResponse,
 } from "@/lib/api";
 import { formatIst } from "@/lib/istTime";
-import { noForecastReasonLabel } from "@/lib/noForecastReason";
+import { noForecastReasonLabel } from "@/lib/statusCodeLabels";
 import { safeHttpUrl } from "@/lib/safeUrl";
 
 interface Props {
@@ -336,6 +336,12 @@ export function NewsImpactPanel({
             {w}
           </p>
         ))}
+
+      {summary?.staging_union_error ? (
+        <p className="text-[11px] text-amber-700 dark:text-amber-400">
+          Queued headlines could not be read — this list may be missing the newest ones.
+        </p>
+      ) : null}
 
       {report?.top_factors_error ? (
         // a failed ranking read is not "no factor is moving Nifty"

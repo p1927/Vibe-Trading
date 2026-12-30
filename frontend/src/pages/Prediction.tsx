@@ -69,6 +69,7 @@ const EmbeddedAgent = lazy(() =>
 );
 
 import { MACRO_DRIFT_FACTORS } from "@/lib/factorHistoryUtils";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 const POLL_STORAGE_KEY = "vibe-prediction-poll-ms";
 const DEFAULT_POLL_MS = 300_000;
@@ -446,7 +447,7 @@ export function Prediction() {
         else if (res.status === "ok") {
           setBacktestError("Backtest refresh returned no report — try again or check API logs.");
         } else {
-          setBacktestError(res.message || "Backtest unavailable");
+          setBacktestError(statusCodeLabel(res.message || "Backtest unavailable"));
         }
       } catch (e) {
         if (isCurrent()) setBacktestError(e instanceof Error ? e.message : "Backtest request failed");
@@ -472,7 +473,7 @@ export function Prediction() {
       const cachedRes = await api.getIndexTrackScoreboard("NIFTY", 730, horizonDays);
       if (!isCurrent()) return;
       if (cachedRes.report) setTrackScoreboard(cachedRes.report);
-      else if (cachedRes.status !== "ok") setTrackScoreboardError(cachedRes.message || "Track scoreboard unavailable");
+      else if (cachedRes.status !== "ok") setTrackScoreboardError(statusCodeLabel(cachedRes.message || "Track scoreboard unavailable"));
     } catch (e) {
       if (isCurrent()) setTrackScoreboardError(e instanceof Error ? e.message : "Track scoreboard request failed");
     }
@@ -550,13 +551,13 @@ export function Prediction() {
         else if (res.status === "ok") {
           setMissAnalysisError("Miss analysis refresh returned no report — try again or check API logs.");
         } else {
-          setMissAnalysisError(res.message || "Miss analysis unavailable");
+          setMissAnalysisError(statusCodeLabel(res.message || "Miss analysis unavailable"));
         }
         const cfRows = cfRes.report?.misses ?? cfRes.report?.rows ?? null;
         setCounterfactual(cfRows);
         // the miss report alone must not read as a complete answer when its counterfactual leg failed
         if (res.report && cfRows === null && cfRes.status !== "ok") {
-          setMissAnalysisError(`Counterfactual unavailable: ${cfRes.message || cfRes.status}`);
+          setMissAnalysisError(`Counterfactual unavailable: ${statusCodeLabel(cfRes.message || cfRes.status)}`);
         }
       } catch (e) {
         if (isCurrent()) setMissAnalysisError(e instanceof Error ? e.message : "Miss analysis request failed");
