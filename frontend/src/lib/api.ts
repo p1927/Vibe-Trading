@@ -9530,8 +9530,10 @@ export interface AgentBoardAlignment {
 }
 
 export interface AgentBoardTrackPerformance {
-  /** The agent track only: what the journal, the day cap and the phone state. */
-  net_after_charges?: number | null;
+  /** The agent track only: before charges, the shadow mark's basis. Its other figures are after charges. */
+  gross_pnl?: number | null;
+  /** Largest fall of the running P&L from its peak over closed trades; null with no trades. */
+  max_drawdown?: number | null;
   trade_count: number;
   win_rate: number | null;
   expectancy: number | null;
