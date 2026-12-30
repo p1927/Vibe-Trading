@@ -378,23 +378,6 @@ def _auth_credential_from_header_or_query(
     return ""
 
 
-def _is_loopback_origin(origin: str) -> bool:
-    """Return whether a browser Origin header names a loopback web UI."""
-    try:
-        parsed = urllib.parse.urlsplit(origin)
-    except ValueError:
-        return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    host = parsed.hostname.rstrip(".").lower()
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 def _origin_matches_request_host(origin: str, request: Request) -> bool:
     """Return whether *origin* is the same site serving this request."""
     try:
@@ -424,8 +407,10 @@ def _reject_cross_site_browser_request(request: Request) -> None:
     if sec_fetch_site == "cross-site":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request denied")
 
+    # Not "any loopback origin": every local web server's page is one. The UI is same-origin, or one of the
+    # configured CORS origins (the Vite and gateway ports, whose proxy rewrites Host).
     origin = request.headers.get("origin")
-    if origin and not (_is_loopback_origin(origin) or _origin_matches_request_host(origin, request)):
+    if origin and not (origin in _get_cors_origins() or _origin_matches_request_host(origin, request)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request denied")
 
 

@@ -39,7 +39,7 @@ export function IndexFactorLedgerPanel({ daily, intraday = [], horizonDays = 14,
           Index prediction ledger
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          {allRows.length} entries · {matured} matured with realised {horizonDays}d return · nightly
+          Latest {allRows.length} entries · {matured} matured with realised {horizonDays}d return · nightly
           reconciliation fills Actual column.
         </p>
       </div>

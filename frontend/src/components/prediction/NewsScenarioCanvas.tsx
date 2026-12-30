@@ -140,6 +140,12 @@ export function NewsScenarioCanvas({
         </p>
       ) : null}
 
+      {[...(widget?.meta?.scenario_errors ?? []), ...(widget?.meta?.scenario_warnings ?? [])].map((w) => (
+        <p key={w} className="text-[10px] text-amber-700 dark:text-amber-400">
+          {w}
+        </p>
+      ))}
+
       {!widget ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 bg-muted/10 px-4 text-center">
           <p className="text-sm font-medium text-foreground">No scenario chart yet</p>
@@ -230,33 +236,34 @@ export function NewsScenarioCanvas({
               ) : null}
             </p>
           ) : null}
-
-          {recentScenarios.length > 0 && onLoadScenario ? (
-            <div>
-              <p className="mb-2 text-[11px] font-medium text-muted-foreground">Recent scenarios</p>
-              <div className="flex flex-wrap gap-1.5">
-                {recentScenarios.slice(0, 6).map((row) => {
-                  const id = String(row.scenario_id ?? "");
-                  const title =
-                    String((row.event as { title?: string } | undefined)?.title ?? id).slice(0, 48);
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      disabled={disabled || !id}
-                      onClick={() => onLoadScenario(id)}
-                      className="rounded-md border border-border/50 bg-muted/10 px-2 py-1 text-[10px] hover:bg-muted/20"
-                    >
-                      {title || id}
-                      {row.created_at ? ` · ${formatIstDate(String(row.created_at))}` : ""}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
         </>
       )}
+
+      {/* outside the widget branch: with no chart yet is exactly when a past scenario is loaded */}
+      {recentScenarios.length > 0 && onLoadScenario ? (
+        <div>
+          <p className="mb-2 text-[11px] font-medium text-muted-foreground">Recent scenarios</p>
+          <div className="flex flex-wrap gap-1.5">
+            {recentScenarios.slice(0, 6).map((row) => {
+              const id = String(row.scenario_id ?? "");
+              const title =
+                String((row.event as { title?: string } | undefined)?.title ?? id).slice(0, 48);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={disabled || !id}
+                  onClick={() => onLoadScenario(id)}
+                  className="rounded-md border border-border/50 bg-muted/10 px-2 py-1 text-[10px] hover:bg-muted/20"
+                >
+                  {title || id}
+                  {row.created_at ? ` · ${formatIstDate(String(row.created_at))}` : ""}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       <footer className="mt-auto border-t border-border/40 pt-3 text-[10px] leading-relaxed text-muted-foreground">
         Scenario paths use the same Ridge + bottom-up model as Analysis, applied to your selected date

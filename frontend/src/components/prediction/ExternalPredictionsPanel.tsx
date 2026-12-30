@@ -498,6 +498,9 @@ export function ExternalPredictionsPanel({
           </div>
           <p className="text-[11px] text-muted-foreground">
             Last updated: {notRead ? "unknown" : fmtTimestamp(summary.fetchedAt ?? undefined)}
+            {snapshot?.is_stale && summary.fetchedAt ? (
+              <span className="ml-1 font-semibold text-amber-700 dark:text-amber-400">(stale: these targets are old)</span>
+            ) : null}
           </p>
         </div>
         {summary.targetMedian != null ? (

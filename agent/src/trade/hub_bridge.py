@@ -478,6 +478,7 @@ def _index_doc_to_panel(doc) -> dict[str, Any]:
         "sector_breadth": doc.sector_breadth or {},
         "constituent_signals": doc.constituent_signals or [],
         "top_factors": contributors[:8],
+        "news_impact": getattr(doc, "news_impact", None) or {},  # the page counts the run's embedded headlines
         "accuracy": doc.accuracy or {},
         "plan_status": status,
         "data_warnings": warnings,

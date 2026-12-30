@@ -38,7 +38,7 @@ export function PredictionLearningPanel({ artifact, history, historyError, horiz
           <span className="text-muted-foreground">Settled headline forecasts (all horizons)</span>
           <p className="text-lg font-semibold tabular-nums">{sampleCount ?? "—"}</p>
           <p className="text-[10px] text-muted-foreground">
-            {historyError && !totalForecasts ? `Ledger history failed to load: ${historyError}` : `${matured} of ${totalForecasts} ${horizonDays}d forecasts in ledger matured`}
+            {historyError && !totalForecasts ? `Ledger history failed to load: ${historyError}` : `${matured} of the latest ${totalForecasts} ${horizonDays}d forecasts in ledger matured`}
           </p>
         </div>
         <div className="text-[11px]">

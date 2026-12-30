@@ -5161,6 +5161,9 @@ export interface TradePlanWidget {
   constituent_signals?: Array<Record<string, unknown>>;
   accuracy?: Record<string, unknown>;
   meta?: {
+    /** A news scenario run's own warnings and failed outcomes. */
+    scenario_warnings?: string[];
+    scenario_errors?: string[];
     strategy_builder_url?: string;
     strategy_builder_pnl_url?: string;
     strategy_builder_execute_url?: string;
@@ -5442,6 +5445,14 @@ export interface SectorBreadth {
 }
 
 export interface IndexAccuracy {
+  /** The headline's own walk-forward score (track `headline_legacy`, D764); absent or null without a current board. */
+  headline_walk_forward?: {
+    direction_hit_rate?: number | null;
+    direction_calls?: number;
+    eval_count: number;
+    hybrid_eval_count?: number | null;
+    horizon_days?: number | null;
+  } | null;
   // every number but the walk-forward one: live headline forecasts settled, one per IST issue day and horizon
   sample_count?: number;
   mae_pct?: number | null;
@@ -6664,6 +6675,8 @@ export interface ForecastEngineEvaluationResponse {
   mean_naive_pinball_loss?: number;
   passes_gate?: boolean;
   gate_upper_bound?: number;
+  /** The latest evaluation was computed more than a trading session ago. */
+  stale?: boolean;
   observations?: ForecastEngineEvaluationObservation[];
   message?: string;
 }
@@ -7897,6 +7910,8 @@ export interface NewsFactorRollupEntry {
 }
 
 export interface IndexNewsImpactReport {
+  /** Set when the factor rollup read failed: `top_factors` is then unknown, not empty. */
+  top_factors_error?: string;
   status?: string;
   as_of?: string;
   ticker?: string;
@@ -8115,6 +8130,7 @@ export interface ExecutionBacktestReport {
   selection_rows?: number;
   best_threshold?: number;
   threshold_sweep?: unknown[];
+  stale_reason?: string | null;
   holdout_result?: { gross_return_pct: number; net_return_pct: number; trades: number } | null;
 }
 

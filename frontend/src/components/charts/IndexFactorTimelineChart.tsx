@@ -117,7 +117,7 @@ export function IndexFactorTimelineChart({
         right: 0,
         textStyle: { fontSize: 9, color: t.textColor },
       },
-      grid: { left: 48, right: 12, top: 56, bottom: 32 },
+      grid: { left: 48, right: 12, top: 68, bottom: 32 }, // the y-axis name sits above the grid, under the legend
       tooltip: {
         trigger: "axis",
         formatter: (params: unknown) => {

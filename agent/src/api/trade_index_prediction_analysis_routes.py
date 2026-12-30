@@ -30,6 +30,7 @@ def get_index_execution_backtest(
     with bad_gateway_on_error(logger, "index-prediction execution-backtest failed for %s", key):
         from trade_integrations.dataflows.index_research.execution_sim.runner import (
             execution_backtest_path,
+            execution_backtest_stale_reason,
             run_execution_backtest,
         )
         from src.trade.hub_bridge import ensure_trade_stack_path
@@ -48,6 +49,8 @@ def get_index_execution_backtest(
 
             report = json.loads(path.read_text(encoding="utf-8"))
         status = str(report.get("status") or "ok")
+        if status == "ok":
+            report["stale_reason"] = execution_backtest_stale_reason(report, ticker=key)
         return IndexExecutionBacktestResponse(status=status, ticker=key, report=report)
 
 

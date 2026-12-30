@@ -453,7 +453,8 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!liveStatus?.global_halted && (
+          {/* A halted snapshot that can no longer be read may be stale: keep the button. */}
+          {(!liveStatus?.global_halted || liveStatusError) && (
             <button
               type="button"
               onClick={() => void handleHaltAll()}
