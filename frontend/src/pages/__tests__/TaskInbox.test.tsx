@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { request } from "@/lib/api";
+import i18n from "@/i18n";
 import { TaskInbox } from "../TaskInbox";
 vi.mock("@/lib/api", () => ({ request: vi.fn() }));
 const api = vi.mocked(request);
@@ -377,4 +378,19 @@ it("shows the saved close check, keeps a fall negative and resets automatic exec
   fireEvent.click(screen.getByRole("button", { name: /Event rules/ }));
   expect(screen.getByLabelText("When triggered")).toHaveValue("review");
   expect(screen.getByPlaceholderText("AAPL")).toHaveValue("");
+});
+
+it("reads the worker as unknown, not online, once the inbox cannot be re-read", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mount();
+    const online = `● ${i18n.t("automation.worker")} · ${i18n.t("inbox.online")}`;
+    expect(await screen.findByText(online)).toBeInTheDocument();
+    api.mockRejectedValue(new Error("502"));
+    await vi.advanceTimersByTimeAsync(31_000);
+    await waitFor(() => expect(screen.queryByText(online)).not.toBeInTheDocument());
+    expect(screen.getByText(`● ${i18n.t("automation.worker")} · ${i18n.t("runtime.unknown")}`)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -300,14 +300,16 @@ export const MandateProposalCard = memo(function MandateProposalCard({ proposal,
     const maxOrder = committed.max_order_usd ?? profile?.max_order_usd;
     const dailyCap = committed.daily_trade_cap ?? profile?.daily_trade_cap;
     const expires = committed.expires_at ? new Date(committed.expires_at) : null;
+    // An old thread's card: past its expiry the mandate authorizes nothing.
+    const expired = expires != null && expires.getTime() <= Date.now();
     return (
       <div className="flex gap-3">
         <AgentAvatar />
         <div className="flex-1 min-w-0">
-          <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+          <span className={`inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ${expired ? "bg-muted text-muted-foreground" : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"}`}>
             <ShieldCheck className="h-3 w-3 shrink-0" />
             <span className="shrink-0">
-              {i18n.t("mandate.mandateActive", {
+              {i18n.t(expired ? "mandate.mandateExpired" : "mandate.mandateActive", {
                 id: committed.selected_ordinal != null ? `#${committed.selected_ordinal}` : "",
               })}
             </span>

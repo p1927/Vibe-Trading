@@ -3563,6 +3563,7 @@
     "cancel": "取消",
     "sendAdjustment": "发送调整",
     "mandateActive": "交易授权（mandate） {{id}} 已生效",
+    "mandateExpired": "交易授权（mandate） {{id}} 已过期",
     "fundedBy": "资金来源",
     "noBroker": "无法提交交易授权（mandate）：连接器券商信息缺失。请让智能体重新生成提案。",
     "failedToCommit": "提交交易授权（mandate）失败。",
@@ -4063,6 +4064,7 @@
       "unavailable": "请检查价格、汇率和账户范围，或选择其他快照。"
     },
     "page": {
+      "oldFigures": "这些数字是 {{time}} 读取的。",
       "badge": "本机只读 · 多账户",
       "title": "持仓总览",
       "subtitle": "把已启用的只读连接汇总成一份估值。读取失败的账户会标记为错误，并且不计入合计。",

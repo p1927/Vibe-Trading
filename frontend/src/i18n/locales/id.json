@@ -3569,6 +3569,7 @@
     "cancel": "Batal",
     "sendAdjustment": "Kirim penyesuaian",
     "mandateActive": "Mandat {{id}} aktif",
+    "mandateExpired": "Mandat {{id}} kedaluwarsa",
     "fundedBy": "didanai oleh",
     "noBroker": "Tidak dapat commit mandat: broker connector tidak tersedia. Minta Agent membuat ulang proposal.",
     "failedToCommit": "Gagal commit mandat.",
@@ -4063,6 +4064,7 @@
       "unavailable": "Periksa harga, kurs, dan akun lalu pilih catatan lain."
     },
     "page": {
+      "oldFigures": "Angka ini adalah yang dibaca pada {{time}}.",
       "badge": "Read-only lokal · Multi-akun",
       "title": "Portofolio",
       "subtitle": "Satu valuasi untuk semua koneksi read-only yang aktif. Akun yang tidak dapat dibaca akan dilaporkan sebagai error dan tidak disertakan dalam total.",

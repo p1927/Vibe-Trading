@@ -185,3 +185,11 @@ it("keeps IME confirmation inside the adjustment field", () => {
   fireEvent.keyDown(field, { key: "Enter" });
   expect(onAdjust).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["2000-01-01T00:00:00Z", "mandate.mandateExpired"],
+  ["2999-01-01T00:00:00Z", "mandate.mandateActive"],
+])("reads a mandate expiring %s as %s", (expires_at, key) => {
+  render(<MandateProposalCard proposal={proposal("robinhood")} committed={{ selected_ordinal: 1, expires_at }} />);
+  expect(screen.getByText(i18n.t(key, { id: "#1" }))).toBeInTheDocument();
+});

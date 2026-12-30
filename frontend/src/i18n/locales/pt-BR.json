@@ -3569,6 +3569,7 @@
     "cancel": "Cancelar",
     "sendAdjustment": "Enviar ajuste",
     "mandateActive": "Mandato {{id}} ativo",
+    "mandateExpired": "Mandato {{id}} expirado",
     "fundedBy": "financiado por",
     "noBroker": "Não é possível efetivar o mandato: a corretora do conector não foi informada. Peça ao agente para gerar novamente a proposta.",
     "failedToCommit": "Falha ao confirmar o mandato.",
@@ -4063,6 +4064,7 @@
       "unavailable": "Verifique preços, câmbio e contas e escolha outro registro."
     },
     "page": {
+      "oldFigures": "Estes valores são os lidos em {{time}}.",
       "badge": "Somente leitura local · Várias contas",
       "title": "Portfólio",
       "subtitle": "Uma avaliação nas conexões somente leitura habilitadas. Uma conta que não pode ser lida é relatada como um erro e deixada de fora dos totais.",

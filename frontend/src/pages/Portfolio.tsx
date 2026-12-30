@@ -475,7 +475,7 @@ export function Portfolio() {
           </div>
         </header>
 
-        {error ? <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 p-4 text-sm text-danger"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div> : null}
+        {error ? <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 p-4 text-sm text-danger"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><div><p>{error}</p>{snapshot ? <p>{t("portfolio.page.oldFigures", { time: formatIst(snapshot.created_at) })}</p> : null}</div></div> : null}
         {refreshing && refreshState ? <RefreshProgress state={refreshState} settings={portfolioSettings} /> : null}
         {loading ? <div role="status" className="flex h-56 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-6 w-6 animate-spin" />{t("desk.loading")}</div> : null}
 
