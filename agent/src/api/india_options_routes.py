@@ -349,6 +349,7 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
                 "expiry_days": expiry_days,
                 "calls": data.get("calls") or [],
                 "puts": data.get("puts") or [],
+                "lot_size": data.get("lot_size"),
                 "n_paths": n_paths,
                 "apply_liquidity_discount": apply_liquidity_discount,
                 "iv_decay_half_life_days": iv_decay_half_life_days,
