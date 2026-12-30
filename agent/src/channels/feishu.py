@@ -22,7 +22,7 @@ from rich.panel import Panel
 from rich.text import Text
 
 from src.utils.markdown_tables import split_pipe_row
-from src.channels.bus.events import DeliveryReceipt, OutboundMessage
+from src.channels.bus.events import QUOTED_TEXT_NOTE, THIRD_PARTY_TEXT_META_KEY, DeliveryReceipt, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels import feishu_probe
 from src.channels.base import BaseChannel
@@ -1570,7 +1570,7 @@ class FeishuChannel(BaseChannel):
 
     _REPLY_CONTEXT_MAX_LEN = 200
 
-    def _get_message_content_sync(self, message_id: str) -> str | None:
+    def _get_message_content_sync(self, message_id: str, flags: dict[str, Any] | None = None) -> str | None:
         """Fetch the text content of a Feishu message by ID (synchronous).
 
         Returns a "[Reply to: ...]" context string, or None on failure.
@@ -1612,7 +1612,12 @@ class FeishuChannel(BaseChannel):
                 return None
             if len(text) > self._REPLY_CONTEXT_MAX_LEN:
                 text = text[: self._REPLY_CONTEXT_MAX_LEN] + "..."
-            return f"[Reply to: {text}]"
+            if flags is not None:
+                author = getattr(msg_obj, "sender", None)
+                author_id = str(getattr(author, "id", "") or "unknown")
+                own = getattr(author, "sender_type", "") == "app" and author_id == self.config.app_id
+                flags[THIRD_PARTY_TEXT_META_KEY] = self.quotes_others(None if own else author_id)
+            return f"{QUOTED_TEXT_NOTE} [Reply to: {text}]"
         except Exception as e:
             self.logger.debug("error fetching parent message %s: %s", message_id, e)
             return None
@@ -2360,10 +2365,11 @@ class FeishuChannel(BaseChannel):
             thread_id = getattr(message, "thread_id", None) or None
 
             # Prepend quoted message text when the user replied to another message
+            quoted: dict[str, Any] = {}
             if parent_id and self._client:
                 loop = asyncio.get_running_loop()
                 reply_ctx = await loop.run_in_executor(
-                    None, self._get_message_content_sync, parent_id
+                    None, self._get_message_content_sync, parent_id, quoted
                 )
                 if reply_ctx:
                     content_parts.insert(0, reply_ctx)
@@ -2393,6 +2399,7 @@ class FeishuChannel(BaseChannel):
                 content=content,
                 media=media_paths,
                 metadata={
+                    **quoted,
                     "message_id": message_id,
                     "chat_type": chat_type,
                     "msg_type": msg_type,

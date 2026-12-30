@@ -29,7 +29,7 @@ from src.core.atomic_write import SECRET_WRITE, write_json_atomic
 import logging; logger = logging.getLogger(__name__)
 from pydantic import Field
 
-from src.channels.bus.events import OutboundMessage
+from src.channels.bus.events import QUOTED_TEXT_NOTE, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_media_dir, get_runtime_subdir
@@ -697,7 +697,7 @@ class WeixinChannel(BaseChannel):
                                 if ref_text:
                                     parts.append(ref_text)
                             if parts:
-                                content_parts.append(f"[引用: {' | '.join(parts)}]\n{text}")
+                                content_parts.append(f"{QUOTED_TEXT_NOTE} [引用: {' | '.join(parts)}]\n{text}")
                             else:
                                 content_parts.append(text)
                     else:

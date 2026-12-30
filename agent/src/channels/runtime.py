@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from src.core.atomic_write import write_json_atomic
-from src.channels.bus.events import GUEST_SENDER_META_KEY, InboundMessage, OutboundMessage
+from src.channels.bus.events import (
+    GUEST_SENDER_META_KEY, THIRD_PARTY_TEXT_META_KEY, InboundMessage, OutboundMessage,
+)
 from src.channels.bus.queue import MessageBus
 from src.channels.manager import ChannelManager
 from src.channels.pairing import PAIRING_COMMAND_META_KEY, handle_pairing_command
@@ -176,7 +178,11 @@ class ChannelRuntime:
                 return
 
             if self._is_new_session_command(msg.content):
-                old_id = self.reset_session(self._session_key(msg))
+                if msg.metadata.get(GUEST_SENDER_META_KEY):  # a guest resets only their own conversation
+                    old_id = self.reset_session(self._session_key(msg))
+                else:
+                    removed = [self.reset_session(k) for k in (msg.session_key, f"quoted|{msg.session_key}")]
+                    old_id = next(filter(None, removed), None)
                 if old_id:
                     reply = "✅ Session reset. Your next message will start a new conversation."
                 else:
@@ -195,6 +201,8 @@ class ChannelRuntime:
                 )
                 return
 
+            newly_quoted = (self._session_key(msg).startswith("quoted|")
+                            and self._session_key(msg) not in self._session_map)
             session_id = self._session_for(msg)
             # A guest confirms nothing: a confirm commits a schedule.
             if not msg.metadata.get(GUEST_SENDER_META_KEY) and await self._handle_scheduled_confirmation(msg, session_id):
@@ -223,6 +231,9 @@ class ChannelRuntime:
                 if progress is not None:
                     await progress.close(resuming=False)
             reply_content = reply.content
+            if newly_quoted:
+                reply_content += ("\n\n[This conversation now quotes people you have not named, so it cannot place "
+                                  "or change orders. Send /new for a fresh one.]")
             try:
                 from src.scheduled_research.proposals import latest_pending_for_session
 
@@ -364,10 +375,16 @@ class ChannelRuntime:
         )
         return True
 
-    @staticmethod
-    def _session_key(msg: InboundMessage) -> str:
-        """A guest never shares a session with a named sender of the same chat."""
-        return f"guest|{msg.session_key}" if msg.metadata.get(GUEST_SENDER_META_KEY) else msg.session_key
+    def _session_key(self, msg: InboundMessage) -> str:
+        """A guest never shares a session with a named sender of the same chat. A chat that quoted an unnamed
+        person into a named sender's turn keeps a session with no order path (their words stay in its history)
+        until ``/new``."""
+        if msg.metadata.get(GUEST_SENDER_META_KEY):
+            return f"guest|{msg.session_key}"
+        quoted = f"quoted|{msg.session_key}"
+        if msg.metadata.get(THIRD_PARTY_TEXT_META_KEY) or quoted in self._session_map:
+            return quoted
+        return msg.session_key
 
     def _session_for(self, msg: InboundMessage) -> str:
         key = self._session_key(msg)
@@ -377,7 +394,8 @@ class ChannelRuntime:
         session = self.session_service.create_session(
             title=f"{msg.channel}:{msg.chat_id}",
             config={"channel": msg.channel, "channel_chat_id": msg.chat_id,
-                    **({"channel_guest": True} if msg.metadata.get(GUEST_SENDER_META_KEY) else {})},
+                    **({"channel_guest": True} if key.startswith("guest|") else {}),
+                    **({"third_party_text": True} if key.startswith("quoted|") else {})},
         )
         session_id = _session_id(session)
         self._session_map[key] = session_id

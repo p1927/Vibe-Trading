@@ -15,7 +15,7 @@ from slackify_markdown import slackify_markdown
 
 from src.utils.markdown_tables import split_pipe_row
 from src.channels import slack_probe
-from src.channels.bus.events import OutboundMessage
+from src.channels.bus.events import QUOTED_TEXT_NOTE, THIRD_PARTY_TEXT_META_KEY, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_media_dir
@@ -453,8 +453,10 @@ class SlackChannel(BaseChannel):
                 file_markers.append(marker)
 
         is_slash = text.strip().startswith("/")
+        quoted: dict[str, Any] = {}
         content = text if is_slash else await self._with_thread_context(
             text,
+            flags=quoted,
             chat_id=chat_id,
             channel_type=channel_type,
             thread_ts=thread_ts,
@@ -473,6 +475,7 @@ class SlackChannel(BaseChannel):
                 content=content,
                 media=media_paths,
                 metadata={
+                    **quoted,
                     "dedupe_id": event_ts,
                     "slack": {
                         "event": event,
@@ -577,6 +580,7 @@ class SlackChannel(BaseChannel):
         thread_ts: str | None,
         raw_thread_ts: str | None,
         current_ts: str | None,
+        flags: dict[str, Any] | None = None,
     ) -> str:
         """Include thread history the first time the bot is pulled into a Slack thread."""
         del channel_type  # DM and channel threads are both fetched via conversations.replies
@@ -612,7 +616,15 @@ class SlackChannel(BaseChannel):
         )
         if not lines:
             return text
-        return "Slack thread context before this mention:\n" + "\n".join(lines) + f"\n\nCurrent message:\n{text}"
+        if flags is not None:
+            flags[THIRD_PARTY_TEXT_META_KEY] = self.quotes_others(*(
+                None if self._bot_user_id is not None and item.get("user") == self._bot_user_id
+                else str(item.get("user") or item.get("bot_id") or "unknown")
+                for item in response.get("messages", [])
+                if item.get("ts") != current_ts and not item.get("subtype") and str(item.get("text") or "").strip()
+            ))
+        return (f"Slack thread context before this mention {QUOTED_TEXT_NOTE}:\n" + "\n".join(lines)
+                + f"\n\nCurrent message:\n{text}")
 
     def _format_thread_context(self, messages: list[dict[str, Any]], *, current_ts: str | None) -> list[str]:
         lines: list[str] = []

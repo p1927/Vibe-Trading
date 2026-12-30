@@ -262,6 +262,10 @@ class BaseChannel(ABC):
             allow_list = getattr(self.config, "allow_from", None) or []
         return (str(sender_id) != "*" and str(sender_id) in allow_list) or is_approved(self.name, str(sender_id))
 
+    def quotes_others(self, *authors: str | None) -> bool:
+        """Whether quoted chat text comes from anyone the owner never named. ``None`` is this bot."""
+        return any(author is not None and not self.is_named_sender(author) for author in authors)
+
     async def _handle_message(
         self,
         sender_id: str,
