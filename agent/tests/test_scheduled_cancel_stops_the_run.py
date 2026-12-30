@@ -59,7 +59,7 @@ def test_a_cancel_reaches_the_scoreboard_thread_and_nothing_is_saved(tmp_path, m
 
     with pc.pipeline_job_scope("nifty-track-scoreboard-refresh"):
         pc.request_pipeline_cancel("user_cancel:x", job_id="nifty-track-scoreboard-refresh")
-        with pytest.raises(RuntimeError, match="user_cancel"):
+        with pytest.raises(pc.PipelineCancelledError, match="user_cancel"):
             scoreboard_refresh.refresh_and_wait("NIFTY")
 
     assert saved == []

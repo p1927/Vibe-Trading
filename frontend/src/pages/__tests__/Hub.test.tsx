@@ -19,6 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getObservabilitySummary: vi.fn(),
       updateHubNewsPipelineConfig: vi.fn(),
       drainHubStaging: vi.fn(),
+      runHubNewsIngest: vi.fn(),
     },
   };
 });
@@ -130,6 +131,13 @@ describe("Hub page", () => {
     mocked.getHubStatus.mockResolvedValue(status({ factor_coverage: { passes_gate: false, min_pct: 0 } }));
     render(<Hub />);
     expect(await screen.findByText("0%")).toBeInTheDocument();
+  });
+
+  it("an ingest that lost some sources says which", async () => {
+    mocked.runHubNewsIngest.mockResolvedValue({ status: "partial", message: "sources failed: rss" });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run full ingest now" }));
+    expect(await screen.findByText("sources failed: rss")).toBeInTheDocument();
   });
 
   it("lets min relevance confidence be set to 0 instead of snapping back to the default", async () => {
