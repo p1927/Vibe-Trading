@@ -147,8 +147,6 @@ class EmailChannel(BaseChannel):
         self._self_addresses = self._collect_self_addresses()
         self._last_subject_by_chat: dict[str, str] = {}
         self._last_message_id_by_chat: dict[str, str] = {}
-        self._processed_uids: set[str] = set()  # Capped to prevent unbounded growth
-        self._MAX_PROCESSED_UIDS = 100000
         self._stop_polling = asyncio.Event()
         self._poll_finished: asyncio.Event | None = None
 
@@ -589,7 +587,7 @@ class EmailChannel(BaseChannel):
                 uid = self._extract_uid(fetched)
                 if uid and uid in cycle_uids:
                     continue
-                if dedupe and uid and uid in self._processed_uids:
+                if dedupe and uid and self.bus.delivered_before(self.name, "", uid, record=False):
                     continue
 
                 parsed = BytesParser(policy=policy.default).parsebytes(raw_bytes)
@@ -772,12 +770,8 @@ class EmailChannel(BaseChannel):
         if not uid:
             return
         cycle_uids.add(uid)
-        if dedupe:
-            self._processed_uids.add(uid)
-            # mark_seen is the primary dedup; this set is a safety net
-            if len(self._processed_uids) > self._MAX_PROCESSED_UIDS:
-                # Evict a random half to cap memory; mark_seen is the primary dedup
-                self._processed_uids = set(list(self._processed_uids)[len(self._processed_uids) // 2:])
+        if dedupe:  # mark_seen is the primary dedup; the bus's seen ids are the safety net
+            self.bus.delivered_before(self.name, "", uid)
 
     def _should_apply_post_action(self) -> bool:
         return self.config.post_action in {"delete", "move"}

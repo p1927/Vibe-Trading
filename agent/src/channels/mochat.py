@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -33,7 +32,6 @@ try:
 except ImportError:
     MSGPACK_AVAILABLE = False
 
-MAX_SEEN_MESSAGE_IDS = 2000
 CURSOR_SAVE_DEBOUNCE_S = 0.5
 
 
@@ -289,8 +287,6 @@ class MochatChannel(BaseChannel):
         self._cold_sessions: set[str] = set()
         self._session_by_converse: dict[str, str] = {}
 
-        self._seen_set: dict[str, set[str]] = {}
-        self._seen_queue: dict[str, deque[str]] = {}
         self._delay_states: dict[str, DelayState] = {}
 
         self._fallback_mode = False
@@ -730,7 +726,7 @@ class MochatChannel(BaseChannel):
 
         message_id = _str_field(payload, "messageId")
         seen_key = f"{target_kind}:{target_id}"
-        if message_id and self._remember_message_id(seen_key, message_id):
+        if message_id and self.bus.delivered_before(self.name, seen_key, message_id):
             return
 
         raw_body = normalize_mochat_content(payload.get("content")) or "[empty message]"
@@ -763,18 +759,7 @@ class MochatChannel(BaseChannel):
 
         await self._dispatch_entries(target_id, target_kind, [entry], was_mentioned)
 
-    # ---- dedup / buffering -------------------------------------------------
-
-    def _remember_message_id(self, key: str, message_id: str) -> bool:
-        seen_set = self._seen_set.setdefault(key, set())
-        seen_queue = self._seen_queue.setdefault(key, deque())
-        if message_id in seen_set:
-            return True
-        seen_set.add(message_id)
-        seen_queue.append(message_id)
-        while len(seen_queue) > MAX_SEEN_MESSAGE_IDS:
-            seen_set.discard(seen_queue.popleft())
-        return False
+    # ---- buffering -------------------------------------------------
 
     async def _enqueue_delayed_entry(self, key: str, target_id: str, target_kind: str, entry: MochatBufferedEntry) -> None:
         state = self._delay_states.setdefault(key, DelayState())

@@ -24,7 +24,6 @@ import logging
 import mimetypes
 import os
 import time
-from collections import deque
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -154,7 +153,6 @@ class QQChannel(BaseChannel):
         self._client: botpy.Client | None = None
         self._http: aiohttp.ClientSession | None = None
 
-        self._processed_ids: deque[str] = deque(maxlen=1000)
         self._msg_seq: int = 1  # used to avoid QQ API dedup
         self._chat_type_cache: dict[str, str] = {}
 
@@ -536,9 +534,8 @@ class QQChannel(BaseChannel):
 
             content = (data.content or "").strip()
 
-            if data.id in self._processed_ids:
+            if self.bus.delivered_before(self.name, "", data.id):
                 return
-            self._processed_ids.append(data.id)
             self._chat_type_cache[chat_id] = chat_type
 
             # Early permission check — avoid attachment downloads and ack side effects

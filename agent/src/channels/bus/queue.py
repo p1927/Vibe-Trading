@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 # The platform's id for one message or button press, most specific first. An adapter whose id
 # has none of these names sets ``dedupe_id``.
 _INBOUND_ID_KEYS = ("dedupe_id", "callback_query_id", "interaction_id", "event_id", "message_id")
-_MAX_SEEN_INBOUND = 5000
+_MAX_SEEN_INBOUND = 10000  # a message can take two: its adapter's claim and the publish
 
 
 class MessageBus:
@@ -49,6 +49,17 @@ class MessageBus:
     def was_delivered(self, channel: str, chat_id: str, message_id: str) -> bool:
         """Whether this platform id already reached the agent (for adapters that batch messages)."""
         return json.dumps([channel, chat_id, str(message_id)]) in self._seen
+
+    def delivered_before(self, channel: str, scope: str, message_id: str, *, record: bool = True) -> bool:
+        """Whether this platform id was already taken; an adapter asks before its own side effects
+        (downloads, reactions, acks, pairing codes). ``record=False`` only looks."""
+        # "seen:" keeps an adapter's claim apart from publish_inbound's (channel, chat_id, id) of the same message.
+        key = json.dumps([channel, f"seen:{scope}", str(message_id)])
+        if key in self._seen:
+            return True
+        if record:
+            self._seen.add(key)
+        return False
 
     def _is_redelivery(self, msg: InboundMessage) -> bool:
         ids = msg.metadata.get("dedupe_ids")  # a batch: dropped only when every part was delivered

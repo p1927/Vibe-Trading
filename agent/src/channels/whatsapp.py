@@ -7,7 +7,6 @@ import mimetypes
 import re
 import secrets
 import time
-from collections import OrderedDict
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -293,7 +292,6 @@ class WhatsAppChannel(BaseChannel):
             )
         self._client: Any | None = None
         self._connected = False
-        self._processed_message_ids: OrderedDict[str, None] = OrderedDict()
         self._lid_to_phone = self._load_lid_mappings()
         self._self_jids: set[str] = set()
         self._started_at = 0.0
@@ -529,12 +527,8 @@ class WhatsAppChannel(BaseChannel):
                 return
 
         message_id = str(_safe_attr(info, "ID", "") or "")
-        if message_id:
-            if message_id in self._processed_message_ids:
-                return
-            self._processed_message_ids[message_id] = None
-            while len(self._processed_message_ids) > 1000:
-                self._processed_message_ids.popitem(last=False)
+        if message_id and self.bus.delivered_before(self.name, "", message_id):
+            return
 
         participant_jid = _normalize_jid(_safe_attr(source, "Sender"))
         sender_alt_jid = _normalize_jid(_safe_attr(source, "SenderAlt"))

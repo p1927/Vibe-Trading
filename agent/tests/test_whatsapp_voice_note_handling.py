@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+from src.channels.bus.queue import MessageBus
 from src.channels.whatsapp import WhatsAppChannel
 
 
@@ -26,7 +27,7 @@ def _make_voice_note_event() -> SimpleNamespace:
 
 class TestVoiceNoteHandling:
     def test_voice_note_reaches_the_agent_as_an_audio_attachment(self) -> None:
-        channel = WhatsAppChannel({}, bus=None)
+        channel = WhatsAppChannel({}, bus=MessageBus())
         channel.is_allowed = lambda sender_id: True
 
         async def fake_download_media(client, event, media):
