@@ -160,6 +160,9 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
     kept = _filter_registry_for_kind(registry, session_config)
     if session_config.get("unattended_research"):
         kept = _strip_unattended_writers(kept)
+    elif session_config.get("no_order_tools"):
+        # A request that may be re-sent with no id to recognise it (OpenBB Workspace): no order path.
+        kept = _strip_unattended_writers(kept, keep_code=True)
     if kept is not registry:
         # The narrowed registry keeps the lifecycle hooks and background scope of the full one.
         for name in ("hooks", "background"):
@@ -176,8 +179,8 @@ _UNATTENDED_DENIED = (
 )
 
 
-def _strip_unattended_writers(registry: Any) -> Any:
-    """Drop order, agent-write and watch-write tools, code-running tools and the skill writers (the shell is already off for these runs)."""
+def _strip_unattended_writers(registry: Any, *, keep_code: bool = False) -> Any:
+    """Drop order, agent-write and watch-write tools, code-running tools (unless ``keep_code``) and the skill writers (the shell is already off for these runs)."""
     from src.agent.tools import ToolRegistry
     from src.session.autonomous_agent_profile import (_AGENT_WRITE_TOOLS, _CODE_RUNNING_TOOLS, _EVERY_AGENT_TOOLS,
                                                       _RAW_ORDER_FALLBACK)
@@ -186,7 +189,7 @@ def _strip_unattended_writers(registry: Any) -> Any:
     unattended = _AGENT_WRITE_TOOLS | _EVERY_AGENT_TOOLS | set(_UNATTENDED_DENIED)
     filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
-        denied = name in _SHELL_TOOL_NAMES or name in _CODE_RUNNING_TOOLS or _RAW_ORDER_FALLBACK.search(name.lower())
+        denied = name in _SHELL_TOOL_NAMES or (not keep_code and name in _CODE_RUNNING_TOOLS) or _RAW_ORDER_FALLBACK.search(name.lower())
         if denied or name in unattended or (
             name.startswith("mcp_") and any(name.endswith(f"_{bare}") for bare in unattended)
         ):

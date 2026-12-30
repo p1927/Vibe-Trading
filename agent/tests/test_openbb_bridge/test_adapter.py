@@ -43,10 +43,10 @@ class _FakeSessionService:
         self.sent = []
         self._counter = 0
 
-    def create_session(self, title=""):
+    def create_session(self, title="", config=None):
         self._counter += 1
         session_id = f"sess-{self._counter}"
-        session = SimpleNamespace(session_id=session_id, title=title)
+        session = SimpleNamespace(session_id=session_id, title=title, config=config or {})
         self._sessions[session_id] = session
         return session
 
@@ -208,3 +208,30 @@ def test_events_from_other_attempts_are_ignored():
     # Only the fresh chunk should have been emitted (stale one filtered out).
     assert len(out) == 1
     assert out[0].data.delta == "fresh"
+
+
+def test_a_resent_request_cannot_trade_twice():
+    """The Workspace sends no message id, so a re-send starts a second turn: no turn here gets an order tool."""
+    from src.agent.tools import ToolRegistry
+    from src.product.tool_policy import ToolPolicy
+    from src.config.accessor import get_env_config
+    from src.session.service_hooks import filter_registry_for_session
+
+    service = _FakeSessionService([_FakeEvent("run.completed", {"turn_id": "att1", "summary": ""})])
+    adapter = OpenBBQueryAdapter(session_service=service)
+    asyncio.run(_collect(adapter.handle_query(_request([_human("buy one lot of NIFTY")]))))
+    session = service.get_session(service.sent[0][0])
+
+    orders = [
+        "trading_place_order", "trading_cancel_order", "etoro_close_position", "paper_trade",
+        "trading_select_connection", "mcp_openalgo_place_order", "mcp_trade_execute_autonomous_basket",
+        "mcp_trade_submit_hedge", "create_session_watch",
+    ]
+    research = ["backtest", "trading_positions", "trading_quote", "web_search"]
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    for name in orders + research:
+        registry.register(SimpleNamespace(name=name))
+
+    kept = filter_registry_for_session(registry, session.config)
+
+    assert sorted(kept._tools) == sorted(research)
