@@ -258,26 +258,25 @@ def _job_snapshot(job: dict[str, Any], *, include_logs: bool = True) -> dict[str
 
 
 def _session_pct_complete(job: dict[str, Any]) -> float | None:
-    """Elapsed fraction of the 09:15-15:30 IST trading session (for the UI progress bar)."""
+    """Fraction of the 09:15-15:30 IST session this job was recording for (the UI's progress bar)."""
     from datetime import time as dtime
     from zoneinfo import ZoneInfo
 
-    created_at = _parse_iso_timestamp(str(job.get("created_at") or ""))
-    if created_at is None:
+    started = _parse_iso_timestamp(str(job.get("run_started_at") or job.get("created_at") or ""))
+    if started is None:
         return None
+    result = job.get("result")
+    if isinstance(result, dict) and result.get("cycles") == 0:
+        return 0.0  # stopped before writing anything, however late in the day
     ist = ZoneInfo("Asia/Kolkata")
-    now_ist = datetime.now(ist)
-    open_dt = datetime.combine(now_ist.date(), dtime(9, 15), tzinfo=ist)
-    close_dt = datetime.combine(now_ist.date(), dtime(15, 30), tzinfo=ist)
-    total = (close_dt - open_dt).total_seconds()
-    if total <= 0:
-        return None
-    elapsed = (now_ist - open_dt).total_seconds()
-    if job.get("status") in ("done", "error"):
-        finished = job.get("_finished_at")
-        if finished:
-            elapsed = min(elapsed, finished - open_dt.timestamp())
-    return round(max(0.0, min(1.0, elapsed / total)), 4)
+    day = datetime.fromtimestamp(started, ist).date()
+    open_ts = datetime.combine(day, dtime(9, 15), tzinfo=ist).timestamp()
+    close_ts = datetime.combine(day, dtime(15, 30), tzinfo=ist).timestamp()
+    end = datetime.now(ist).timestamp()
+    if job.get("status") in ("done", "error") and job.get("_finished_at"):
+        end = job["_finished_at"]
+    recorded = min(end, close_ts) - max(started, open_ts)  # a late start did not record the morning
+    return round(max(0.0, min(1.0, recorded / (close_ts - open_ts))), 4)
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:
