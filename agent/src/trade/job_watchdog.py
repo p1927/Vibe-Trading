@@ -11,7 +11,7 @@ background threads (one per module), this module runs one shared loop that
 hydrates and reconciles all three job stores together.
 
 ``/health`` answers whatever the background work does, so this loop also tells the owner about work that
-stopped inside a healthy process (D896): each check runs on its own thread and one that hangs holds up no
+stopped inside a healthy process (D897): each check runs on its own thread and one that hangs holds up no
 other, the boot loops leave a :func:`beat`, and OpenAlgo's price feed is asked for a WebSocket handshake.
 """
 
