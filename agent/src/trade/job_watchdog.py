@@ -73,6 +73,16 @@ def check_stop_watch() -> None:
     tell_unwatched_positions(after_boot=False)
 
 
+def send_day_reports() -> None:
+    """Each agent's end-of-day phone message, once its market closed. Here for the same reason as the stop watch."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.autonomous_agents.day_report import send_day_reports as send
+
+    send()
+
+
 def _watchdog_loop(interval_seconds: float) -> None:
     _hydrate_all()
     while not _watchdog_stop.wait(interval_seconds):
@@ -86,6 +96,10 @@ def _watchdog_loop(interval_seconds: float) -> None:
             check_stop_watch()
         except Exception:
             logger.exception("stop watcher check failed")
+        try:
+            send_day_reports()
+        except Exception:
+            logger.exception("end-of-day report failed")
 
 
 def start_job_watchdog(interval_seconds: float | None = None) -> None:

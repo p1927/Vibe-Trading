@@ -160,7 +160,9 @@ export function ForecastEnginePredictedVsActualChart({ ticker = "NIFTY", recipe,
         <p className="mt-3 text-[11px] text-red-600 dark:text-red-400">{error}</p>
       ) : !evaluation?.available ? (
         <p className="mt-3 text-[11px] text-muted-foreground">
-          {runId
+          {evaluation?.message && !["no evaluation yet", "run not found"].includes(evaluation.message)
+            ? evaluation.message
+            : runId
             ? "That run could not be found."
             : "No backtest history yet for this recipe — run the offline refresh job to generate one."}
         </p>

@@ -30,11 +30,19 @@ _STRATEGY_KEYWORDS = re.compile(
     re.IGNORECASE,
 )
 
-_TICKER_RE = re.compile(
-    r"\b(NIFTY(?:50)?|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|"
-    r"RELIANCE|TCS|INFY|HDFCBANK|ICICIBANK|SBIN|ITC|"
-    r"[A-Z]{2,12})\b"
-)
+_INDEX_RE = re.compile(r"NIFTY(?:50)?|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX")
+
+
+def _ticker_in(text: str) -> str | None:
+    """The first word that names an index, a NIFTY 50 member (any case) or, written in capitals, any NSE company."""
+    from trade_integrations.factors.universes import NIFTY50_DECLARED_SYMBOLS, NSE_EQUITY
+
+    listed = set(NSE_EQUITY.declared_symbols)
+    for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9&-]*", text):
+        upper = token.upper()
+        if _INDEX_RE.fullmatch(upper) or upper in NIFTY50_DECLARED_SYMBOLS or (token == upper and upper in listed):
+            return upper
+    return None
 
 
 def _guard_enabled() -> bool:
@@ -102,9 +110,8 @@ def _extract_ticker(
     except Exception:
         logger.warning("prefetch ticker resolution failed; falling back to regex", exc_info=True)
     for text in (user_message, assistant_text):
-        match = _TICKER_RE.search(text.upper())
-        if match:
-            return match.group(1)
+        if ticker := _ticker_in(text):
+            return ticker
     return None
 
 

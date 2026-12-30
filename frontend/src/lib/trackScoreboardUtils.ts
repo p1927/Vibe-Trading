@@ -67,7 +67,8 @@ export function promotionCell(
     }
     return { label: "raw pass only", tone: "raw", title: "Passed this run's thresholds; not yet stable over consecutive runs" };
   }
-  return { label: verdict?.mae_passes === false ? "mae" : "no", tone: "no" };
+  if (verdict?.mae_passes === false) return { label: "mae", tone: "no", title: "Its error (MAE) did not beat the quant baseline by enough" };
+  return { label: "no", tone: "no" };
 }
 
 export interface TrackEvalStats {

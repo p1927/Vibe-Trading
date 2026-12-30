@@ -274,9 +274,11 @@ export function ForecastEngineChart({ ticker = "NIFTY", recipe }: Props) {
               ? `No forecast shown: ${artifact.message}.`
               : `No forecast_engine artifact yet for ${ticker}.`}
           </p>
-          <p>
-            Run <code>python scripts/run_forecast_engine_latest.py</code> to generate one.
-          </p>
+          {artifact?.message && artifact.message !== "no artifact yet" ? null : (
+            <p>
+              Run <code>python scripts/run_forecast_engine_latest.py</code> to generate one.
+            </p>
+          )}
         </div>
       ) : (
         <>

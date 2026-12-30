@@ -32,6 +32,7 @@ export function ForecastEngineRunPanel({ ticker = "NIFTY", recipe, horizon = 5, 
   const [error, setError] = useState<string | null>(null);
   const [runs, setRuns] = useState<ForecastEngineRunSummary[]>([]);
   const [loadingRuns, setLoadingRuns] = useState(true);
+  const [withheld, setWithheld] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -47,6 +48,7 @@ export function ForecastEngineRunPanel({ ticker = "NIFTY", recipe, horizon = 5, 
       const res = await api.getForecastEngineRuns(ticker, recipe);
       if (gen !== runsGen.current) return;
       setRuns(res.runs ?? []);
+      setWithheld(res.message ?? "");
     } catch (e) {
       if (gen !== runsGen.current) return;
       setRuns([]);
@@ -176,7 +178,7 @@ export function ForecastEngineRunPanel({ ticker = "NIFTY", recipe, horizon = 5, 
       {loadingRuns ? (
         <p className="mt-2 text-[11px] text-muted-foreground">Loading past runs…</p>
       ) : runs.length === 0 ? (
-        <p className="mt-2 text-[11px] text-muted-foreground">No runs yet for this recipe.</p>
+        <p className="mt-2 text-[11px] text-muted-foreground">{withheld || "No runs yet for this recipe."}</p>
       ) : (
         <div className="mt-2 divide-y divide-border/60 rounded-md border">
           {runs.map((run) => (
