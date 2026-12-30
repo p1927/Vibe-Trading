@@ -50,6 +50,9 @@ class HubMarketDataOptionChainResponse(BaseModel):
     strikes: list[HubMarketDataOptionChainStrike] = []
     source: str = "openalgo"
     error: str | None = None
+    # True: a model (Black-Scholes) chain, not recorded or quoted prices.
+    synthetic: bool = False
+    quality_flags: list[str] = []
 
 
 class HubMarketDataOptionExpiriesResponse(BaseModel):
@@ -329,12 +332,12 @@ def hub_market_data_option_chain(
                 ce={
                     "last_price": leg.get("ce_ltp"), "oi": leg.get("ce_oi"), "volume": leg.get("ce_volume"),
                     "iv": leg.get("ce_iv"), "delta": leg.get("ce_delta"), "gamma": leg.get("ce_gamma"),
-                    "theta": leg.get("ce_theta"), "vega": leg.get("ce_vega"),
+                    "theta": leg.get("ce_theta"), "vega": leg.get("ce_vega"), "stale": bool(leg.get("ce_stale")),
                 },
                 pe={
                     "last_price": leg.get("pe_ltp"), "oi": leg.get("pe_oi"), "volume": leg.get("pe_volume"),
                     "iv": leg.get("pe_iv"), "delta": leg.get("pe_delta"), "gamma": leg.get("pe_gamma"),
-                    "theta": leg.get("pe_theta"), "vega": leg.get("pe_vega"),
+                    "theta": leg.get("pe_theta"), "vega": leg.get("pe_vega"), "stale": bool(leg.get("pe_stale")),
                 },
             ))
         return HubMarketDataOptionChainResponse(
@@ -343,6 +346,7 @@ def hub_market_data_option_chain(
             underlying_ltp=_safe_float(data.get("underlying_ltp") or data.get("spot")),
             underlying_prev_close=None,
             strikes=strikes, source=str(data.get("source") or "simulator"),
+            synthetic=bool(data.get("synthetic")), quality_flags=list(data.get("quality_flags") or []),
         )
 
     from trade_integrations.dataflows.stock_history_bridge import get_live_option_chain
@@ -373,6 +377,7 @@ def hub_market_data_option_chain(
         underlying_prev_close=_safe_float(data.get("underlying_prev_close") or data.get("prev_close")),
         strikes=strikes,
         source=str(data.get("source") or "openalgo"),
+        synthetic=bool(data.get("synthetic")), quality_flags=list(data.get("quality_flags") or []),
     )
 
 

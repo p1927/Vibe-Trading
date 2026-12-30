@@ -177,3 +177,31 @@ describe("SimulatorOptionChainPanel", () => {
     });
   });
 });
+
+describe("SimulatorOptionChainPanel data quality", () => {
+  const spot = { status: "ok", symbol: "NIFTY", exchange: "NSE_INDEX", spot: null };
+  const chain = (extra: object, ce: object = {}) => ({
+    status: "ok", underlying: "NIFTY", exchange: "NSE_INDEX", underlying_ltp: 24000,
+    strikes: [{ strike: 24000, ce: { last_price: 100, oi: 10, ...ce }, pe: { last_price: 90, oi: 9 } }],
+    ...extra,
+  });
+
+  beforeEach(() => {
+    apiMock.getHubMarketDataSpot.mockResolvedValue(spot);
+    apiMock.getHubMarketDataOptionExpiries.mockResolvedValue({ status: "ok", expiries: [] });
+  });
+
+  it("says a model chain is not recorded data and shows no PCR for it", async () => {
+    apiMock.getHubMarketDataOptionChain.mockResolvedValue(chain({ synthetic: true }));
+    render(<SimulatorOptionChainPanel symbol="NIFTY" open={true} onClose={() => {}} />);
+    expect(await screen.findByText(/Model prices, not market data/)).toBeInTheDocument();
+    expect(screen.queryByText("0.90")).toBeNull();
+  });
+
+  it("marks an old price", async () => {
+    apiMock.getHubMarketDataOptionChain.mockResolvedValue(chain({}, { stale: true }));
+    render(<SimulatorOptionChainPanel symbol="NIFTY" open={true} onClose={() => {}} />);
+    expect(await screen.findByText(/marked \* are old/)).toBeInTheDocument();
+    expect(screen.getByText("100*")).toBeInTheDocument();
+  });
+});
