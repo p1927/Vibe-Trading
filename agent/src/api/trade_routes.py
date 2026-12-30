@@ -551,7 +551,7 @@ class ForecastEngineRunStartRequest(BaseModel):
     recipe: str
     start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
-    horizon: int = 5
+    horizon: int = Field(default=5, ge=1)  # 0 or less scores a cutoff against its own or an earlier close
 
     @field_validator("ticker", "recipe")
     @classmethod

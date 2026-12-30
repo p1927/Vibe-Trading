@@ -81,6 +81,16 @@ def test_forecast_engine_run_start_rejects_path_shaped_fields(client: TestClient
         assert response.status_code == 422, (override, response.text)
 
 
+@pytest.mark.parametrize("horizon", [0, -3])
+def test_forecast_engine_run_start_rejects_a_horizon_that_is_not_ahead(client: TestClient, hub: Path, horizon: int) -> None:
+    """A negative horizon scored each cutoff against an earlier close; 0 was silently run as 5."""
+    body = {"recipe": "nifty_fii_dii", "start": "2026-08-01", "end": "2026-09-01", "horizon": horizon}
+    with patch("src.trade.forecast_engine_run_jobs.kick_forecast_engine_run") as kick:
+        response = client.post("/trade/index-prediction/forecast-engine-run/start", json=body)
+    assert response.status_code == 422
+    kick.assert_not_called()
+
+
 def test_dot_segment_path_params_never_reach_the_simulator_url(client: TestClient) -> None:
     # %2e%2e decodes to ".." before routing; the client would have put it, unquoted, in /history/{country}/...
     with patch("src.api.trade_recording_routes._run_control") as run_control:
