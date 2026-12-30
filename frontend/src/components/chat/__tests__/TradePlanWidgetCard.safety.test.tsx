@@ -54,6 +54,13 @@ describe("TradePlanWidgetCard order safety", () => {
     expect(screen.getByText("Max P / Max L are before charges.")).toBeTruthy();
   });
 
+  it("says when the margin is the paper simulator's estimate", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "getTradeMargin").mockResolvedValue({ margin_inr: 12345, estimate: true });
+    render(<TradePlanWidgetCard widget={planWidget} />);
+    await waitFor(() => expect(screen.getByText(/12,345 \(paper simulator estimate/)).toBeTruthy());
+  });
+
   it("switching the same card to a news scenario widget does not break the hook order", async () => {
     vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});

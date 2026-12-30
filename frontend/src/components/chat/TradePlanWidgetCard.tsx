@@ -432,14 +432,14 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   }, [legsModified, legs, steps, rec.legs]);
 
   // null = not answered or unreadable: shown as unavailable, never as 0.
-  const [margin, setMargin] = useState<number | null>(null);
+  const [margin, setMargin] = useState<{ margin_inr: number; estimate?: boolean } | null>(null);
   useEffect(() => {
     let current = true;
     setMargin(null);
     if (executeOrders.length === 0) return;
     Promise.resolve()
       .then(() => api.getTradeMargin(executeOrders))
-      .then((res) => current && setMargin(res.margin_inr))
+      .then((res) => current && setMargin(res))
       .catch(() => undefined);
     return () => {
       current = false;
@@ -1061,7 +1061,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                 </div>
               )}
               {executeOrders.length > 0 && (
-                <div className="col-span-2">Margin required: {margin == null ? "unavailable" : formatInr(margin)}</div>
+                <div className="col-span-2">Margin required: {margin == null ? "unavailable" : formatInr(margin.margin_inr)}
+                {margin?.estimate ? " (paper simulator estimate, not the broker's margin)" : null}</div>
               )}
             </div>
             {!legsModified && (

@@ -261,7 +261,7 @@ def test_one_refused_leg_is_partial_and_named():
     assert "NIFTYPE: margin short" in response.message and "Do not re-submit" in response.message
 
 
-@pytest.mark.parametrize("answer, status", [(5000.0, None), (None, 503)])
+@pytest.mark.parametrize("answer, status", [(5000.0, None), (None, 503), (0.0, 503)])
 def test_the_margin_quote_is_openalgos_figure_or_an_error_never_zero(answer, status):
     from src.api.trade_execution_routes import TradeMarginRequest, trade_margin
 

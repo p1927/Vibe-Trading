@@ -48,6 +48,7 @@ class TradeMarginRequest(BaseModel):
 
 class TradeMarginResponse(BaseModel):
     margin_inr: float
+    estimate: bool = False  # the paper simulator's rule of thumb, not a broker margin
 
 
 class ExecutionModeResponse(BaseModel):
@@ -166,13 +167,14 @@ def trade_margin(
         from nautilus_openalgo_bridge.openalgo_client import BridgeOpenAlgoClient
         from nautilus_openalgo_bridge.preflight import _margin_positions_from_orders
 
-        margin = BridgeOpenAlgoClient(host=host, api_key=api_key).calculate_margin(_margin_positions_from_orders(body.orders))
+        client = BridgeOpenAlgoClient(host=host, api_key=api_key)
+        margin = client.calculate_margin(_margin_positions_from_orders(body.orders))
     except Exception as exc:
         logger.warning("margin quote failed: %s", exc)
         raise HTTPException(status_code=503, detail=f"Margin check failed: {redacted_error_detail(exc)}") from exc
-    if margin is None:
+    if not margin:  # a basket to be executed never needs none: 0 is a figure the broker did not give
         raise HTTPException(status_code=503, detail="Margin unavailable")
-    return TradeMarginResponse(margin_inr=float(margin))
+    return TradeMarginResponse(margin_inr=float(margin), estimate=getattr(client, "margin_is_estimate", False))
 
 
 @trade_router.post("/charges", response_model=TradeChargesResponse)

@@ -44,6 +44,11 @@ function StrategyCard({ strategy }: { strategy: RankedOptionStrategy }) {
               {t("options.india.ivAssumed", { defaultValue: "(IV assumed 18%: no IV in the data)" })}
             </span>
           ) : null}
+          {strategy.carry_source === "assumed_rate_no_dividend" ? (
+            <span className="ml-1 text-amber-600 dark:text-amber-400">
+              {t("options.india.carryAssumed", { defaultValue: "(carry assumed 7%, no dividend)" })}
+            </span>
+          ) : null}
         </div>
         <div>
           {t("options.metrics.maxProfit")}{" "}
