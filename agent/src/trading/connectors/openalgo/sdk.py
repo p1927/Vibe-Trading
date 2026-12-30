@@ -892,9 +892,10 @@ def _broker_meta(cfg: OpenAlgoConfig) -> dict[str, Any]:
     display = broker and broker.replace("_", " ").title()
     if broker:
         try:
-            from trade_integrations.dataflows.broker_charges.calculate import load_presets, normalize_broker_id
+            from trade_integrations.dataflows.broker_charges.calculate import load_presets
 
-            preset = load_presets().get("brokers", {}).get(normalize_broker_id(broker), {})
+            # Exact id only: normalize_broker_id falls back to the default charge preset (INDmoney).
+            preset = load_presets().get("brokers", {}).get(broker, {})
             display = str(preset.get("display_name") or display)
         except Exception:  # noqa: BLE001 - presets are cosmetic
             pass
