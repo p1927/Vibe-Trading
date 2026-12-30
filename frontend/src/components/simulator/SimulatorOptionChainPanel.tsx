@@ -31,6 +31,7 @@ interface Props {
 }
 
 interface Leg {
+  stale?: boolean;
   last_price?: number;
   oi?: number;
   iv?: number;
@@ -110,6 +111,8 @@ export function SimulatorOptionChainPanel({
   const [expiries, setExpiries] = useState<string[]>([]);
   const [selectedExpiry, setSelectedExpiry] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [synthetic, setSynthetic] = useState(false);
+  const [qualityFlags, setQualityFlags] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
@@ -157,6 +160,8 @@ export function SimulatorOptionChainPanel({
         setStrikes((chainRes.strikes ?? []) as StrikeRow[]);
         setExpiry(chainRes.expiry_date ?? null);
         setSpot(chainRes.underlying_ltp ?? null);
+        setSynthetic(Boolean(chainRes.synthetic));
+        setQualityFlags(chainRes.quality_flags ?? []);
       } else {
         setError(chainRes.error || "chain unavailable");
         setStrikes([]);
@@ -357,7 +362,7 @@ export function SimulatorOptionChainPanel({
                       : "text-red-600 dark:text-red-400",
                   )}
                 >
-                  {pcr == null ? "—" : pcr.toFixed(2)}
+                  {pcr == null || synthetic ? "—" : pcr.toFixed(2)}
                 </span>
               </span>
               {lastUpdated && (
@@ -383,6 +388,17 @@ export function SimulatorOptionChainPanel({
                 Retry
               </button>
             </div>
+          )}
+          {synthetic && strikes.length > 0 && (
+            <p className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
+              Model prices, not market data: nothing was recorded for this time, so prices, IV and open interest are
+              calculated.
+            </p>
+          )}
+          {!synthetic && (qualityFlags.length > 0 || strikes.some((r) => r.ce?.stale || r.pe?.stale)) && (
+            <p className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
+              Some prices are missing or old for this time; those marked * are old.
+            </p>
           )}
           {strikes.length === 0 && !loading && !error && (
             <p className="px-4 py-6 text-center text-xs text-muted-foreground">
@@ -449,7 +465,7 @@ export function SimulatorOptionChainPanel({
                       </td>
                       <td className={cn("px-2 py-1 text-right text-muted-foreground", !isAtm && ceItm && "bg-emerald-500/5")}>{fmt(row.ce?.iv)}</td>
                       <td className={cn("px-2 py-1 text-right text-muted-foreground", !isAtm && ceItm && "bg-emerald-500/5")}>{fmt(row.ce?.delta, 3)}</td>
-                      <td className={cn("px-2 py-1 text-right font-medium", !isAtm && ceItm && "bg-emerald-500/5")}>{fmt(row.ce?.last_price)}</td>
+                      <td className={cn("px-2 py-1 text-right font-medium", !isAtm && ceItm && "bg-emerald-500/5")}>{fmt(row.ce?.last_price)}{row.ce?.stale ? "*" : ""}</td>
                       <td
                         className={cn(
                           "border-x px-2 py-1 text-center font-semibold",
@@ -458,7 +474,7 @@ export function SimulatorOptionChainPanel({
                       >
                         {fmt(row.strike, 0)}
                       </td>
-                      <td className={cn("px-2 py-1 text-left font-medium", !isAtm && peItm && "bg-red-500/5")}>{fmt(row.pe?.last_price)}</td>
+                      <td className={cn("px-2 py-1 text-left font-medium", !isAtm && peItm && "bg-red-500/5")}>{fmt(row.pe?.last_price)}{row.pe?.stale ? "*" : ""}</td>
                       <td className={cn("px-2 py-1 text-left text-muted-foreground", !isAtm && peItm && "bg-red-500/5")}>{fmt(row.pe?.delta, 3)}</td>
                       <td className={cn("px-2 py-1 text-left text-muted-foreground", !isAtm && peItm && "bg-red-500/5")}>{fmt(row.pe?.iv)}</td>
                       <td className={cn("relative overflow-hidden px-2 py-1 text-left text-muted-foreground", !isAtm && peItm && "bg-red-500/5")}>

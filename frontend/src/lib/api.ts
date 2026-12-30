@@ -6019,6 +6019,8 @@ export interface HubMarketDataOptionChainLeg {
   gamma?: number;
   theta?: number;
   vega?: number;
+  /** An old price: the last one recorded, not one from now. */
+  stale?: boolean;
 }
 
 export interface HubMarketDataOptionChainStrike {
@@ -6037,6 +6039,8 @@ export interface HubMarketDataOptionChainResponse {
   strikes?: HubMarketDataOptionChainStrike[];
   source?: string;
   error?: string | null;
+  synthetic?: boolean;
+  quality_flags?: string[];
 }
 
 export interface HubMarketDataOptionExpiriesResponse {
