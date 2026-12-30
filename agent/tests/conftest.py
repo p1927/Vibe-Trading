@@ -218,6 +218,13 @@ def _checkout_leak_state() -> set[str]:
 _CHECKOUT_LEAK_BASELINE = _checkout_leak_state()
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    """Trade's network backstop (D209): off-host connects and lookups are refused and the proxy variables held
+    back, so no test reaches a live host. Only an ``integration`` test gets the network."""
+    _tier_state_guard.set_network_guard(item.get_closest_marker("integration") is None)
+
+
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001 - pytest hook
     """Fail the run if anything escaped the sandbox into the user's own state or the checkout."""
     _assert_real_root_untouched()
