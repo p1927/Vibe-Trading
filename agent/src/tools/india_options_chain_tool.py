@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from typing import Any, Dict, List, Optional
 
 from src.agent.tools import BaseTool
@@ -348,6 +348,26 @@ def _lot_size_for(underlying: str, expiry: str | None = None, as_of: datetime | 
         return None
 
 
+def _snapshot_stamp(source: str, chain: Dict[str, Any], read_at: datetime) -> Dict[str, Any]:
+    """When the prices are from. A vendor chain carries no clock, so it is the read time; a recorded-archive chain is
+    its session's (the close, or now while that session runs), ``stale`` once a later session has completed."""
+    day = str(chain.get("as_of") or "")[:10] if source == "stock_simulator" else ""
+    if not day:
+        return {"as_of": read_at.isoformat()}
+    from trade_integrations.dataflows.index_research.history_panel import last_completed_session
+
+    now = _listing_now(source)
+    recorded = date.fromisoformat(day)
+    stamp = {"as_of": min(datetime.combine(recorded, time(15, 30), tzinfo=now.tzinfo), now).isoformat()}
+    latest = last_completed_session(now)
+    if recorded < latest:
+        stamp["stale"] = True
+        stamp["stale_reason"] = (
+            f"the latest recorded option chain is from {day}; the last completed NSE session was {latest.isoformat()}"
+        )
+    return stamp
+
+
 def _success(
     ticker: str,
     source: str,
@@ -383,9 +403,14 @@ def _success(
     if not expirations and expiration is not None:
         expirations = [expiration]
 
+    from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable
     from trade_integrations.stock_simulator.lot_sizes import LotSizeUnavailable
 
     read_at = datetime.now(timezone.utc)
+    try:
+        snapshot = _snapshot_stamp(source, chain, read_at)
+    except SimulatorModeUnavailable as exc:
+        return _error(f"cannot tell how old the {source} chain is: {exc}")
     try:
         lot = _lot_size_for(underlying, chain.get("expiry_date"), read_at)
     except LotSizeUnavailable as exc:
@@ -403,8 +428,8 @@ def _success(
         "puts_count": len(puts),
         "calls": calls,
         "puts": puts,
-        # Point-in-time: when this chain was read, so a consumer can show its age (vendor chains carry no clock).
-        "as_of": read_at.isoformat(),
+        # Point-in-time, so a consumer can show the prices' age: `as_of`, and `stale` with its reason.
+        **snapshot,
     }
     return json.dumps(
         {"ok": True, "market": "india_equity", "source": source, "data": data},

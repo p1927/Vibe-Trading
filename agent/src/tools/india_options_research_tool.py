@@ -87,9 +87,14 @@ class IndiaOptionsResearchTool(BaseTool):
 
 def _to_payload(doc: Any) -> Dict[str, Any]:
     """Project ``OptionsResearchDoc`` onto the fields Options Lab's ranked-
-    strategies panel needs — skips ``stages``/``events``/``prediction``
-    (pipeline-diagnostic fields with no UI consumer yet)."""
+    strategies panel needs — skips ``events``/``prediction`` (no UI consumer yet)
+    and keeps of ``stages`` only what did not finish cleanly."""
+    from trade_integrations.dataflows.options_research.widget_payload import stage_warnings
+
     chain = doc.chain_snapshot or {}
+    warnings = stage_warnings(doc)
+    if chain.get("price_note"):
+        warnings.append(chain["price_note"])
     return {
         "underlying": doc.underlying,
         "as_of": doc.as_of,
@@ -101,6 +106,7 @@ def _to_payload(doc: Any) -> Dict[str, Any]:
         "ranked_strategies": doc.ranked_strategies,
         "recommended": doc.recommended,
         "charges": doc.charges,
+        "warnings": warnings,
     }
 
 

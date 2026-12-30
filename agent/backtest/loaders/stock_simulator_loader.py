@@ -334,13 +334,20 @@ def fetch_latest_option_chain(
     sh = _ensure_stock_history()
     if sh is None:
         return None
+    from trade_integrations.autonomous_agents.replay_clock import current_replay_as_of
+
+    replay_at = current_replay_as_of("IN")  # a replay's "latest" is what had been recorded by its instant
     days = sh.recorded_index_days(symbol=underlying, exchange=exchange)
+    if replay_at is not None:
+        days = [d for d in days if d <= replay_at.astimezone(_IST).date().isoformat()]
     if not days:
         return None
     latest_day = max(days)
     day_end = datetime.combine(
         datetime.strptime(latest_day, "%Y-%m-%d").date(), _time(15, 30), tzinfo=_IST
     )
+    if replay_at is not None:
+        day_end = min(day_end, replay_at.astimezone(_IST))
     bar = sh.bar_at(symbol=underlying, exchange=exchange, sim_now=day_end)
     if bar is None:
         return None
@@ -349,7 +356,7 @@ def fetch_latest_option_chain(
         from trade_integrations.dataflows.company_research.market import india_now
         from trade_integrations.stock_simulator.options.synthesizer import effective_listing_day
 
-        expiry_anchor = effective_listing_day(india_now())  # today's contract is gone from the 15:30 close
+        expiry_anchor = effective_listing_day(replay_at or india_now())  # today's contract is gone from the 15:30 close
     result = fetch_option_chain(
         underlying=underlying, exchange=exchange, spot=bar.close, sim_now=day_end,
         expiry_date=expiry_date, strike_count=strike_count, expiry_anchor=expiry_anchor,
