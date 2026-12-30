@@ -16,7 +16,8 @@ any order reaches the broker:
    PAUSE_FOR_REAUTH (quantitative).
 
 Alpaca accounts through durable pending-action recovery. Other live submissions
-reserve daily capacity before dispatch and retain it on uncertain outcomes. Every decision writes one audit event and the
+reserve daily capacity before dispatch and retain it on uncertain outcomes; they also
+write the same marker, and an unknown outcome keeps it until a person removes it. Every decision writes one audit event and the
 returned payload carries the redacted record under ``live_action``.
 """
 
@@ -33,7 +34,7 @@ from typing import Any
 from src.trading.order_terms import order_terms_error
 from src.data_gateway.service import GatewayError
 from src.live import pending_action
-from src.live.gate_common import error_message, mandate_expired, with_enforced_notional
+from src.live.gate_common import error_message, is_ambiguous_failure, mandate_expired, with_enforced_notional
 from src.live.audit import LiveActionEvent, audit_unwritable_reason, write_live_action
 from src.live.daily_count import (
     DailyCountError,
@@ -539,10 +540,17 @@ def execute_live_action(
                     broker, session_id, unwritable, ["mandate", "audit_ledger"], mandate,
                     intent=intent, reason_code="audit_ledger_unavailable",
                 )
-            refusal = _reserve_and_recheck(broker, session_id, mandate, intent, connector_module, config, quote_times)
+            marker, refusal = _reserve_marker(
+                broker, session_id, mandate, intent,
+                {"quantity": intent.quantity, "notional": intent.notional_usd},
+            )
             if refusal is not None:
                 return refusal
-            return _execute_and_audit_live_action(
+            refusal = _reserve_and_recheck(broker, session_id, mandate, intent, connector_module, config, quote_times)
+            if refusal is not None:
+                _clear_unsent_marker(broker, marker)
+                return refusal
+            result = _execute_and_audit_live_action(
                 broker=broker,
                 session_id=session_id,
                 remote_tool=remote_tool,
@@ -553,6 +561,11 @@ def execute_live_action(
                 checked=checked,
                 audit_kind=audit_kind,
             )
+            unsure = str(result.get("status", "")).lower() != "ok" and is_ambiguous_failure(result)
+            if unsure or result.get(LIVE_ACTION_RESULT_KEY) is None:
+                return {**result, "recovery_pending": True, "reason_code": "pending_action_unresolved"}
+            _clear_unsent_marker(broker, marker)
+            return result
     except DailyOrderLockUnavailable as exc:
         return _deny(
             broker,
@@ -1167,7 +1180,12 @@ def _allow(broker, session_id, connector_module, config, intent, place_kwargs, m
             intent=intent, reason_code="audit_ledger_unavailable",
         )
     pending = None
-    if broker == "alpaca":
+    marker = None  # every other broker: blocks the next order while this one's outcome is unknown
+    if broker != "alpaca":
+        marker, refusal = _reserve_marker(broker, session_id, mandate, intent, place_kwargs)
+        if refusal is not None:
+            return refusal
+    else:
         pre_position_qty = _pre_position_qty(positions, intent.symbol)
         if place_kwargs.get("quantity") is not None and pre_position_qty is None:
             return _deny(
@@ -1194,9 +1212,11 @@ def _allow(broker, session_id, connector_module, config, intent, place_kwargs, m
     if broker == "binance" and not connector_module._matches_live_scope(
         config, mandate.consent.account_ref, positions["balance_digest"]
     ):
+        _clear_unsent_marker(broker, marker)
         return _deny(broker, session_id, "Binance account or balance changed. Refresh before retrying.",
                      ["mandate", "account", "dispatch_recheck"], mandate, intent=intent)
     if broker == "okx" and not connector_module._matches_live_scope(config, mandate.consent.account_ref):
+        _clear_unsent_marker(broker, marker)
         return _deny(broker, session_id, "OKX account changed. Review the approved spot account.",
                      ["mandate", "account", "dispatch_recheck"], mandate, intent=intent, reauth=True)
     check = _recheck_authority if pending is not None else _reserve_and_recheck
@@ -1207,12 +1227,8 @@ def _allow(broker, session_id, connector_module, config, intent, place_kwargs, m
             ["mandate", "account", "dispatch_recheck"], mandate, intent=intent, reauth=True,
         )
     if refusal is not None:
-        if pending is not None:
-            # No submit occurred. Never remove another action's recovery marker.
-            try:
-                pending_action.clear_pending_action(broker, pending.action_id)
-            except Exception as exc:  # keep the recovery block on storage failure
-                logger.error("unsent order marker cleanup failed for %s: %s", broker, exc)
+        # No submit occurred. Never remove another action's recovery marker.
+        _clear_unsent_marker(broker, pending or marker)
         return refusal
 
     try:
@@ -1220,6 +1236,12 @@ def _allow(broker, session_id, connector_module, config, intent, place_kwargs, m
     except Exception:  # A timeout may follow a successful submission.
         logger.warning("Live submission unconfirmed for %s", broker)
         result = None
+    # Read before the reply is rewritten below. A success the gate cannot confirm may be live too.
+    unresolved = marker is not None and (
+        not isinstance(result, dict)
+        or (not _confirmed_submission(broker, intent, mandate, result)
+            and (str(result.get("status", "")).lower() == "ok" or is_ambiguous_failure(result)))
+    )
 
     receipt = _submission_receipt(pending, result) if pending else None
     tap_denied = (
@@ -1313,7 +1335,53 @@ def _allow(broker, session_id, connector_module, config, intent, place_kwargs, m
                 "recovery_pending": True,
                 "reason_code": "pending_action_unresolved",
             }
+    if marker is not None:
+        if unresolved or record is None:
+            result = {**result, "recovery_pending": True, "reason_code": "pending_action_unresolved"}
+        else:
+            _clear_unsent_marker(broker, marker)
     return result
+
+
+def _reserve_marker(broker, session_id, mandate, intent, place_kwargs):
+    """Write the pending marker before a send, or refuse: an earlier unknown outcome, or no evidence, no write."""
+    try:
+        return pending_action.reserve_pending_order(
+            broker, _marker_request(intent, place_kwargs), pre_position_qty=None,
+        ), None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("pending action write refused for %s: %s", broker, exc)
+        return None, _deny(
+            broker, session_id,
+            f"An earlier {broker} order has an unresolved outcome, or its marker cannot be written. A person "
+            "must check the broker's orders and fills, then remove that broker's pending_action.json.",
+            ["mandate", "pending_action"], mandate, intent=intent, reason_code="pending_action_unresolved",
+        )
+
+
+def _marker_request(intent, place_kwargs):
+    """The marker's order evidence: exactly one size, a price only on a limit order."""
+    quantity = place_kwargs.get("quantity")
+    order_type = str(place_kwargs.get("order_type") or "market").lower()
+    return {
+        "symbol": intent.symbol,
+        "side": intent.side,
+        "quantity": quantity,
+        "notional": None if quantity is not None else place_kwargs.get("notional"),
+        "order_type": order_type,
+        "limit_price": place_kwargs.get("limit_price") if order_type == "limit" else None,
+        "time_in_force": place_kwargs.get("time_in_force") or "day",
+    }
+
+
+def _clear_unsent_marker(broker, marker):
+    """Drop a marker whose order was never sent or whose outcome is known. A failed clear keeps the block."""
+    if marker is None:
+        return
+    try:
+        pending_action.clear_pending_action(broker, marker.action_id)
+    except Exception as exc:  # noqa: BLE001 - retain the recovery block
+        logger.error("order marker cleanup failed for %s: %s", broker, exc)
 
 
 def _recover_pending_order(broker, session_id, connector, config, mandate, action):
