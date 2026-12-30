@@ -734,6 +734,7 @@ class PortfolioStore:
         bindings: dict[str, str] | None = None,
         profiles: dict[str, str] | None = None,
         allow_recovered: Callable | None = None,
+        on_withheld: Callable[[], None] | None = None,
     ) -> list[dict[str, Any]]:
         """Return snapshot totals over time, oldest first.
 
@@ -750,6 +751,8 @@ class PortfolioStore:
             valuation_version: Restrict the series to snapshots produced by
                 one valuation methodology. Legacy rows are retained but cannot
                 create false changes beside a newer methodology.
+            on_withheld: Called when stored points are hidden because the
+                latest broker login cannot be confirmed.
 
         Returns:
             One row per snapshot with id, timestamp, completeness and totals.
@@ -818,6 +821,8 @@ class PortfolioStore:
                 }
                 if latest_accounts is None:
                     if not self.matches_observed_accounts(payload):
+                        if on_withheld:
+                            on_withheld()
                         break
                     latest_accounts = current
                     logins = {key: login for key, (_, login) in current.items() if login}

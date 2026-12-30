@@ -1446,7 +1446,9 @@ def test_alpaca_book_must_match_summary_even_when_tap_returns_to_first_login(tmp
     assert calls[:5] == ["account", "positions", "account", "account", "positions"]
     assert not broken["complete"] and not broken["positions"]
     assert broken["accounts"][0]["error_code"] == "AccountIdentityConflict"
-    assert "fixture-B" not in str(broken) and not service.history()
+    hidden: list[bool] = []
+    assert "fixture-B" not in str(broken) and not service.history(on_withheld=lambda: hidden.append(True))
+    assert hidden == [True]
     assert broken["accounts"][0]["last_success_at"] is None
     assert capability_evidence(profile)[0]["portfolio_reads"][0]["result"] == "refresh_failed"
     rows[:] = [position]
@@ -1458,7 +1460,9 @@ def test_alpaca_book_must_match_summary_even_when_tap_returns_to_first_login(tmp
     assert service.store.preceding(recovered) is None
     assert service.snapshot_by_id(first["snapshot_id"]) is None
     assert [row["snapshot_id"] for row in service.store.report_candidates()] == [recovered["snapshot_id"]]
-    assert [point["id"] for point in service.history()] == [recovered["snapshot_id"]]
+    hidden.clear()
+    assert [point["id"] for point in service.history(on_withheld=lambda: hidden.append(True))] == [recovered["snapshot_id"]]
+    assert not hidden
     with inbox._db() as db:
         assert db.execute("SELECT count(*) FROM signals").fetchone()[0] == 0
     position.update(qty="3", market_value="300")

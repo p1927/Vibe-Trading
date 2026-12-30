@@ -363,8 +363,10 @@ class PortfolioSummaryTool(FileBoundTool, BaseTool):
             if any(kwargs.get(key) is not None for key in self.parameters["properties"]
                    if key not in {"history_limit", "page_cursor"}):
                 return json.dumps({"status": "error", "message": "Request portfolio history separately."})
-            history = PortfolioService().history(limit)
+            withheld: list[bool] = []
+            history = PortfolioService().history(limit, on_withheld=lambda: withheld.append(True))
             return _portfolio_page({"status": "ok", "history": history, "observations": len(history),
+                                    "withheld": bool(withheld),
                                     "includes_cash_flows": True}, cursor, kwargs)
         if any(kwargs.get(key) is not None for key in ("journal_versions", "reporting_currency", "anchor", "detail_date")):
             from src.portfolio.combined import combined_attribution

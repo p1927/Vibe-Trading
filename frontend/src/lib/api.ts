@@ -1876,7 +1876,7 @@ export const api = {
   proposePortfolioRebalance: (snapshotId: string, targetWeights: Record<string, number>) =>
     request<{ status: string; proposal: RebalanceProposal }>("/api/portfolio/rebalance", { method: "POST", body: JSON.stringify({ snapshot_id: snapshotId, target_weights: targetWeights }) }),
   getPortfolioHistory: (limit = 180) =>
-    request<{ status: string; history: PortfolioHistoryPoint[] }>(`/api/portfolio/history?limit=${encodeURIComponent(String(limit))}`),
+    request<{ status: string; history: PortfolioHistoryPoint[]; withheld?: boolean }>(`/api/portfolio/history?limit=${encodeURIComponent(String(limit))}`),
   downloadPortfolioCsv: async (snapshotId: string) => {
     return performRequest(`/api/portfolio/export.csv?snapshot_id=${encodeURIComponent(snapshotId)}`, { headers: authHeaders() }, (response) => response.blob());
   },

@@ -4153,6 +4153,8 @@
       "title": "Histórico de activos",
       "hint": "Solo instantáneas completas; los cambios pueden incluir entradas y salidas de efectivo.",
       "fxGap": "Si el tipo de cambio está en caché o sin confirmar, se deja un hueco en el gráfico y se excluye ese saldo de la comparación.",
+      "withheld": "El historial está oculto porque la última actualización no pudo confirmar la sesión del bróker. Volverá tras una actualización completa.",
+      "withheldShort": "Historial oculto",
       "count": "{{count}} instantáneas completas",
       "empty": "El histórico empieza tras la primera actualización completa"
     },
@@ -4412,6 +4414,7 @@
     "manualDraft": "Desactiva la liquidación automática.",
     "accountDraft": "Pregúntame por el mercado, nombre, efectivo, símbolos, cantidades y costes. Espera mi confirmación antes de crear la cuenta simulada.",
     "checkHoldings": "No se pudo crear la cuenta. Revisa mercado, símbolos, cantidades y costes. Evita duplicados.",
+    "marketUnavailable": "No se pudo crear la cuenta porque la fuente de precios no está disponible. Tus datos se conservan; inténtalo más tarde.",
     "remainingCash": "Efectivo sin posiciones",
     "replaySpeed": "Velocidad de reproducción: {{speed}}×",
     "replay": "Reproducir",
