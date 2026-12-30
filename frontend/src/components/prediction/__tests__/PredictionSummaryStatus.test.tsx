@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import type { IndexPredictionArtifact } from "@/lib/api";
-import { bandSourceLabel, PredictionSummary } from "../PredictionSummary";
+import { bandSourceLabel, PredictionSummary, rangeHeldLabel } from "../PredictionSummary";
 
 // Shapes recorded from the real hub artifact (2026-10-12 run) and the predictor's D401/D410 additions.
 const base = {
@@ -30,6 +30,12 @@ describe("PredictionSummary band", () => {
     const t = text(withPred({ range: { low: 21000, high: 23000, half_width_pct: 4.26, band_source: "walk_forward_oos" } }));
     expect(t).toContain("±4.26%");
     expect(t).toContain("80% conformal");
+  });
+
+  it("says how often the band held once there are enough matured forecasts", () => {
+    expect(rangeHeldLabel({ range_held_rate: 0.63, range_sample_count: 30 })).toBe(" · held 63% of 30 past forecasts");
+    expect(rangeHeldLabel({ range_held_rate: 1, range_sample_count: 9 })).toBe("");
+    expect(rangeHeldLabel(undefined)).toBe("");
   });
 
   it("a prior width is called a prior, not a measurement", () => {

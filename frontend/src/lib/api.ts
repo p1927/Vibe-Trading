@@ -5470,6 +5470,8 @@ export interface IndexAccuracy {
   direction_hit_rate_walk_forward?: number | null;
   direction_sample_count?: number | null;
   direction_hit_rate_14d?: number | null;
+  range_held_rate?: number | null;
+  range_sample_count?: number;
   direction_sample_count_14d?: number | null;
   outcome_up_rate?: number | null;
   outcome_up_rate_14d?: number | null;
