@@ -89,6 +89,10 @@ export interface TrackRecordResponse {
   direction_hit_rate_14d?: number | null;
   outcome_up_rate_14d?: number | null;
   mae_zero_14d_pct?: number | null;
+  direction_independent_count_14d?: number | null;
+  direction_ci_low_14d?: number | null;
+  direction_ci_high_14d?: number | null;
+  overdue_ungraded_count?: number | null;
   strategy_performance: Record<string, unknown> | null;
   error?: string;
 }
