@@ -169,9 +169,9 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
 
 
 #: A scheduled run reads web pages with nobody watching: beyond the agent writes it gets no other
-#: order path, nothing that writes a watch and nothing that writes a skill.
+#: order path, nothing that switches the saved trading connection, writes a watch or writes a skill.
 _UNATTENDED_DENIED = (
-    "create_session_watch", "delete_watch", "paper_trade",
+    "create_session_watch", "delete_watch", "paper_trade", "trading_select_connection",
     "save_skill", "patch_skill", "delete_skill", "skill_file",
 )
 
