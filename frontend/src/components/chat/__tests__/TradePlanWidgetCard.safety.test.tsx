@@ -194,6 +194,19 @@ describe("TradePlanWidgetCard order safety", () => {
     expect(screen.getByText("Partly placed").closest("button")).toBeDisabled();
   });
 
+  it("a basket only queued for approval never reads as submitted", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "executeTradeBasket").mockResolvedValue({ status: "queued", message: "queued for approval: not placed" } as never);
+    vi.mocked(toast.success).mockClear();
+    render(<TradePlanWidgetCard widget={planWidget} />);
+    fireEvent.click(await screen.findByText("Execute (Paper)"));
+    fireEvent.click(await screen.findByRole("button", { name: "Place paper basket" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not placed");
+    expect(screen.getByText("Awaiting approval").closest("button")).toBeDisabled();
+    expect(screen.queryByText("Submitted")).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("after an unknown outcome the card keeps Execute off and says to check the order book", async () => {
     vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
     vi.spyOn(api, "executeTradeBasket").mockRejectedValue(new ApiError("Order outcome unknown: check the book", 502));
