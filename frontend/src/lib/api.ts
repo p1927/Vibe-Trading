@@ -2534,10 +2534,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ session_id, broker, reason }),
     }),
-  resumeLive: (session_id?: string, broker?: string) =>
+  // seen_tripped_at: the trip the operator was shown. The server clears no newer one.
+  resumeLive: (session_id?: string, broker?: string, seen_tripped_at?: string) =>
     request<HaltLiveResponse>("/live/resume", {
       method: "POST",
-      body: JSON.stringify({ session_id, broker }),
+      body: JSON.stringify({ session_id, broker, seen_tripped_at }),
     }),
   // Read the persistent runtime status across all authorized brokers (SPEC §7.5).
   // Polled by the RunnerStatus panel; a plain authenticated GET, never a chat message.

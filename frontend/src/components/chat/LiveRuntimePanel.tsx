@@ -193,16 +193,17 @@ export const LiveRuntimePanel = memo(forwardRef<LiveRuntimePanelHandle, Props>(
       if (resuming) return;
       setResuming(true);
       try {
-        await api.resumeLive(sessionId ?? undefined);
+        await api.resumeLive(sessionId ?? undefined, undefined, liveStatus?.halt?.tripped_at ?? undefined);
         setLiveHalted(null);
         void refreshLiveStatus();
         toast.success(t("agent.connectorResumed"));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : t("agent.failedToResumeConnector"));
+        void refreshLiveStatus(); // a newer trip is shown before it can be cleared
       } finally {
         setResuming(false);
       }
-    }, [resuming, sessionId, t, refreshLiveStatus]);
+    }, [resuming, sessionId, t, refreshLiveStatus, liveStatus]);
 
     const oauthRuntimeEngaged = liveStatus != null && liveStatus.brokers.some((broker) => (
       broker.auth.oauth_token_present || broker.runner?.alive || broker.mandate != null

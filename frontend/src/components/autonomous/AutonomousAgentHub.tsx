@@ -40,11 +40,12 @@ function GlobalHaltBanner({ halt, onResumed }: { halt: LiveStatus["halt"]; onRes
     if (resuming) return;
     setResuming(true);
     try {
-      await api.resumeLive();
+      await api.resumeLive(undefined, undefined, halt?.tripped_at ?? undefined);
       toast.success("Kill switch cleared");
       onResumed();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to clear the kill switch");
+      onResumed(); // a newer trip is shown before it can be cleared
     } finally {
       setResuming(false);
     }
