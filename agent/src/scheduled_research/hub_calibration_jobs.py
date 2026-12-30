@@ -26,7 +26,7 @@ DEFAULT_EVENING_CRON = "35 18 * * *"
 JOB_TYPE_HUB_MORNING_CALIBRATION = "hub_morning_calibration"
 JOB_TYPE_HUB_EVENING_MAINTENANCE = "hub_evening_maintenance"
 #: The evening run takes both nightly backups (Trade D818). Any other failing step fails the run, so it
-#: must never auto-pause: that would stop the backups (Trade D881). The job's own ``failure_threshold``.
+#: must never auto-pause: that would stop the backups (Trade D882). The job's own ``failure_threshold``.
 EVENING_NEVER_AUTO_PAUSE = 1_000_000_000
 
 HUB_CALIBRATION_JOB_TYPES = frozenset({
