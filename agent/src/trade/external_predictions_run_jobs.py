@@ -30,11 +30,9 @@ def _scope_key(ticker: str, horizon_days: int) -> str:
 
 def _jobs_root() -> Path:
     from src.trade.hub_bridge import trade_repo_root
+    from trade_integrations.observability.paths import trade_log_dir
 
-    root = trade_repo_root()
-    if root is None:
-        root = Path.cwd()
-    return root / "log" / "external_predictions_jobs"
+    return trade_log_dir(trade_repo_root() or Path.cwd()) / "external_predictions_jobs"
 
 
 def _serialize_job(job: dict[str, Any]) -> dict[str, Any]:

@@ -46,3 +46,36 @@ def test_a_failed_autonomous_turn_raises_an_agent_issue() -> None:
                                             ({"autonomous_agent_id": "aa_q"}, AttemptStatus.COMPLETED)])
 def test_a_chat_session_or_a_completed_turn_raises_none(config, status) -> None:
     assert _run(config, status) == []
+
+
+@pytest.mark.parametrize(
+    ("guard_retry", "tools", "decided_at", "told"),
+    [
+        (True, set(), "2026-12-30T01:00:00+00:00", True),  # the retry decided nothing either
+        (False, {"record_autonomous_decision"}, "2026-12-30T01:00:00+00:00", True),  # the call failed
+        (True, {"record_autonomous_decision"}, "2026-12-30T03:00:00+00:00", False),
+        (False, set(), "2026-12-30T01:00:00+00:00", False),  # a retry is about to run
+    ],
+)
+def test_a_completed_turn_that_recorded_no_decision_is_said(guard_retry, tools, decided_at, told) -> None:
+    """A malformed reply left the card showing the previous HOLD as if it were this turn's."""
+    raised: list = []
+
+    async def nothing(*_args, **_kwargs) -> None:
+        return None
+
+    config = {"autonomous_agent_id": "aa_q", "session_kind": "autonomous_agent"}
+    attempt = SimpleNamespace(status=AttemptStatus.COMPLETED, error=None, turn_kind="research", attempt_id="a1",
+                              prompt="", summary="Looks fine, holding.", guard_retry=guard_retry,
+                              created_at="2026-12-30T02:00:00+00:00")
+    items = [SimpleNamespace(type="tool_result", get=lambda _k, n=name: n) for name in tools]
+    service = SimpleNamespace(store=SimpleNamespace(thread_log=lambda _s: SimpleNamespace(turn_items=lambda _a: items)),
+                              event_bus=None)
+    record = {"id": "aa_q", "status": "running", "last_decision": {"at_wall_clock": decided_at}}
+    with patch(_ISSUE, side_effect=lambda agent, event, detail=None, level="warn": raised.append((event, level))), patch(
+        "trade_integrations.autonomous_agents.store.get_agent", return_value=record
+    ), patch.object(service_hooks, "clear_agent_streaming"), patch.object(
+        service_hooks, "drain_pending_post_execution", nothing
+    ), patch.object(service_hooks, "maybe_widget_guard"), patch.object(service_hooks, "run_resend_guards", nothing):
+        asyncio.run(service_hooks.after_attempt(service, SimpleNamespace(session_id="s1", config=config), attempt))
+    assert raised == ([("agent_turn_no_decision", "error")] if told else [])

@@ -281,8 +281,8 @@ function StrategyLab() {
           <p className="mt-1 text-sm text-muted-foreground">{t("options.subtitle")}</p>
         </div>
 
-        {/* Market/source selector — drives the live chain browser and the
-            India ranked-strategies panel further down the page. */}
+        {/* Market/source selector — drives the live chain browser and the PoP overlay. The ranked-strategies
+            and selector panels read the simulator's chain whatever is picked here. */}
         <div className="flex items-center gap-2">
           <select
             value={market}

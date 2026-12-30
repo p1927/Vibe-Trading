@@ -39,11 +39,9 @@ def _scope_for(job: dict[str, Any]) -> str:
 
 def _jobs_root() -> Path:
     from src.trade.hub_bridge import trade_repo_root
+    from trade_integrations.observability.paths import trade_log_dir
 
-    root = trade_repo_root()
-    if root is None:
-        root = Path.cwd()
-    return root / "log" / "forecast_engine_run_jobs"
+    return trade_log_dir(trade_repo_root() or Path.cwd()) / "forecast_engine_run_jobs"
 
 
 def _serialize_job(job: dict[str, Any]) -> dict[str, Any]:

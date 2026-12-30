@@ -340,6 +340,15 @@ export function IndiaSelectorPanel({ underlying }: Props) {
               </span>
             </span>
           </div>
+          {data.chain_source ? (
+            <p className="mb-2 text-[11px] text-muted-foreground" data-testid="india-selector-chain-source">
+              {t("options.india.selector.chainSource", {
+                defaultValue: "Option chain from: {{source}}. The data source picked above does not apply here.",
+                source: data.chain_source,
+              })}
+              {data.simulated ? ` ${t("options.india.selector.simulatedChain", { defaultValue: "Simulated (replay) prices." })}` : ""}
+            </p>
+          ) : null}
           {data.events_checked === false && (
             <div className="mt-2 mb-2 text-[11px] text-amber-600 dark:text-amber-400">
               {t("options.india.selector.eventsUnchecked", { defaultValue: "Events before expiry were not checked: no index data yet." })}

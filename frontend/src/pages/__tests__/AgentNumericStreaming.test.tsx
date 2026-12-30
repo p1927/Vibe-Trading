@@ -65,6 +65,7 @@ describe("Agent live stream", () => {
   beforeEach(() => {
     useAgentStore.getState().reset();
     sseMock.connect.mockClear();
+    apiMock.getDeskRun.mockClear(); // restoreMocks leaves a vi.fn()'s call history
     apiMock.getGoal.mockResolvedValue(null);
     apiMock.getRunPreview.mockResolvedValue({ metrics: null, equity_curve: [], report_worthy: false });
     apiMock.getSessionThread.mockResolvedValue([]);

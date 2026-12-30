@@ -81,6 +81,9 @@ analyze_trade_journal(file_path="uploads/xxx.csv", filter_expr="market=china_a")
 }
 ```
 
+With no closed round trip, `win_rate`, `avg_holding_days` and
+`profit_loss_ratio` are `null`: report them as not available, never as 0.
+
 Note: PnL uses FIFO lot matching; unmatched open positions are excluded from
 win rate / PnL ratio (only closed round-trips count). Drawdown starts from
 zero realized PnL, so the first losing close counts.

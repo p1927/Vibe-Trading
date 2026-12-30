@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Radio, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -40,7 +40,6 @@ function proposalIntent(proposal: AutonomousAgentProposal): AgentIntentSnapshot 
 function formatInstrumentsFromIntent(
   intent: AgentIntentSnapshot | undefined,
   proposal: AutonomousAgentProposal,
-  market?: "IN" | "US",
 ): string {
   if (intent?.instruments?.length) {
     const labels: Record<string, string> = {
@@ -51,11 +50,13 @@ function formatInstrumentsFromIntent(
     };
     return intent.instruments.map((x) => labels[x] ?? x).join(" · ");
   }
-  const raw = proposal.mandate_config?.allowed_instruments as string[] | undefined;
+  // While the instrument is still being asked for, the config carries the backend's default, not a choice.
+  const asked = proposal.missing_fields?.some((f) => f === "allowed_instruments" || f === "instruments");
+  const raw = asked ? undefined : (proposal.mandate_config?.allowed_instruments as string[] | undefined);
   if (raw?.length) {
     return raw.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(" · ");
   }
-  return market === "US" ? "Equity" : "Equity";
+  return "not set";
 }
 
 function formatWatchCondition(cond: NonNullable<AgentIntentSnapshot["watch_conditions"]>[number]): string {
@@ -157,7 +158,14 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const intent = useMemo(() => proposalIntent(proposal), [proposal]);
-  const expired = useMemo(() => isProposalExpired(proposal), [proposal]);
+  const expired = isProposalExpired(proposal);
+  const [, redraw] = useState(0);
+  const expiresAt = proposal.expires_at_ms;
+  useEffect(() => {
+    if (!expiresAt || expiresAt < Date.now()) return;
+    const timer = window.setTimeout(() => redraw((n) => n + 1), expiresAt - Date.now() + 1);
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
   const superseded = Boolean(proposal.superseded);
   const market = proposal.execution_market;
   const routingErrors = proposal.routing_errors ?? [];
@@ -299,7 +307,7 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
           </div>
           <div className="col-span-2">
             <dt className="text-muted-foreground">Instruments</dt>
-            <dd className="font-medium">{formatInstrumentsFromIntent(intent, proposal, market)}</dd>
+            <dd className="font-medium">{formatInstrumentsFromIntent(intent, proposal)}</dd>
           </div>
           {!observeMode ? (
             <>
@@ -444,7 +452,7 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
       </div>
 
       <ConfirmDialog
-        open={confirmOpen}
+        open={confirmOpen && !blocked}
         title={observeMode ? "Start observe agent?" : "Start autonomous agent?"}
         description={
           observeMode
