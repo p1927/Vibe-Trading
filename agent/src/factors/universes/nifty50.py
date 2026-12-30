@@ -44,7 +44,9 @@ def _load_nifty50_stock_simulator(code: str, start: str, end: str) -> "pd.DataFr
 def _load_nifty50_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
     """Nifty 50 panel: recorded stock_simulator data first (per constituent,
     full-range-or-omit), OpenAlgo/yfinance history for whatever it can't
-    fully cover yet."""
+    fully cover yet. Each day's cross-section is that day's members, from the
+    dated weight snapshots (``alpha_bridge.panel.window_roster``); where those
+    do not reach, ``_meta`` says survivorship-biased."""
     from trade_integrations.autonomous_agents.agent_issues import PROGRAMMING_ERRORS
 
     symbols: list[str] = []
@@ -72,6 +74,16 @@ def _load_nifty50_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
         load_symbol_ohlcv,
     )
 
+    from trade_integrations.dataflows.index_research.alpha_bridge.panel import window_roster
+
+    member_cells = roster_label = None
+    try:
+        symbols, member_cells, roster_label = window_roster(start, end, set(symbols))
+    except PROGRAMMING_ERRORS:
+        raise
+    except Exception as exc:  # noqa: BLE001 — no dated membership: today's list, disclosed in _meta
+        logger.warning("nifty50: dated membership unavailable (%s); benching today's list", exc)
+
     stock_simulator_hits = 0
 
     def load_frame(code: str) -> "pd.DataFrame | None":
@@ -87,6 +99,22 @@ def _load_nifty50_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
         meta={"constituent_source": constituent_source},
     )
     panel["_meta"]["stock_simulator_hits"] = stock_simulator_hits
+    close = panel.get("close")
+    if member_cells is not None and close is not None:
+        mask = member_cells(close.index, close.columns)
+        # A member with no price series at all is still missing from the days it was in the index.
+        ever = member_cells(close.index, pd.Index(symbols)).any()
+        unpriced = sorted(set(ever[ever].index) - set(close.columns))
+        label = roster_label(close.index)
+        for key, frame in panel.items():
+            if isinstance(frame, pd.DataFrame):
+                panel[key] = frame.where(mask)
+        panel["_meta"].update(
+            roster=label,
+            pit_membership=label == "point_in_time",
+            survivorship_bias=label != "point_in_time" or bool(unpriced),
+            members_without_prices=unpriced,
+        )
     return panel
 
 
@@ -97,7 +125,8 @@ UNIVERSE = BenchUniverse(
     readiness=lambda: {
         "ready": True,
         "reason": "public_data",
-        "description": "NIFTY 50 (NSE), current constituents; survivorship-biased. Recorded stock_simulator data first.",
+        "description": "NIFTY 50 (NSE), each day's members from stored index weights; the run says when it is "
+        "survivorship-biased. Recorded stock_simulator data first.",
     },
     load=_load_nifty50_panel,
 )
