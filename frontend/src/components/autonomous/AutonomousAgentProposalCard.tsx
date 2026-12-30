@@ -88,13 +88,13 @@ function formatWatchCondition(cond: NonNullable<AgentIntentSnapshot["watch_condi
 }
 
 /** The limits the person stated beyond budget and loss: shown before confirming, each is enforced on the agent. */
-function statedLimits(constraints: AutonomousAgentConstraints): [string, string][] {
+function statedLimits(constraints: AutonomousAgentConstraints, termsShown: boolean): [string, string][] {
   const rows: [string, string][] = [];
   const { max_lots: lots, max_open_positions: positions, trailing_stop_inr: trail } = constraints;
   const { max_hold_minutes: hold, max_losses: losses } = constraints;
   if (lots) rows.push(["Max lots", String(lots)]);
   if (positions && positions > 1) rows.push(["Max open positions", String(positions)]);
-  if (trail) rows.push(["Trailing stop", `₹${trail.toLocaleString("en-IN")} below the best P&L`]);
+  if (trail && !termsShown) rows.push(["Trailing stop", `₹${trail.toLocaleString("en-IN")} below the best P&L`]);
   if (hold) rows.push(["Max holding time", hold % 1440 === 0 ? `${hold / 1440} day(s)` : `${hold} min`]);
   if (losses) {
     const kind = constraints.max_losses_consecutive ? "losses in a row" : "losses";
@@ -341,7 +341,7 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
                 <dt className="text-muted-foreground">Confidence</dt>
                 <dd>{constraints.confidence_threshold ?? 75}% to act</dd>
               </div>
-              {statedLimits(constraints).map(([label, value]) => (
+              {statedLimits(constraints, Boolean(proposal.enforced_terms?.length)).map(([label, value]) => (
                 <div key={label}>
                   <dt className="text-muted-foreground">{label}</dt>
                   <dd>{value}</dd>
@@ -391,6 +391,20 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
             </div>
           ) : null}
         </dl>
+
+        {proposal.enforced_terms?.length ? (
+          <div className="rounded-lg border px-3 py-2 text-[11px]">
+            <p className="font-medium">What the system will do</p>
+            <dl className="mt-1 space-y-1">
+              {proposal.enforced_terms.map(([label, text]) => (
+                <div key={label + text}>
+                  <dt className="inline text-muted-foreground">{label}: </dt>
+                  <dd className="inline font-medium">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
 
         {expired || superseded ? (
           <div className="flex gap-2">
