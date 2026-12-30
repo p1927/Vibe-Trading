@@ -599,6 +599,20 @@ _TEXT_COOKIE_HEADER_PATTERN = re.compile(
 )
 
 
+def _sub_cookie(match: re.Match[str]) -> str:
+    """Mask a cookie header line, unless it is a status message ("Cookie: header missing")."""
+    rest = match[0][match.end("sp") - match.start() :].rstrip("\"'")
+    words = rest.split()
+    if (
+        words
+        and words[0].rstrip(".,:!?").lower() in _STATUS_WORDS
+        and all(re.fullmatch(r"[A-Za-z]+[.,!?]?", w) for w in words)
+    ):
+        return match[0]
+    quote = match.groupdict().get("quote") or ""
+    return quote + match["head"] + match["sp"] + _REDACTED + quote
+
+
 def _sub_query_value(match: re.Match[str]) -> str:
     if _is_prose_at(match, "head", match[0][len(match["head"]) :]):
         return match[0]
@@ -693,12 +707,28 @@ _BARE_VALUE = (
     r"|\b(?:mpin|totp|checksum))\s*=\s*)(?P<value>(?!\*\*\*|\[redacted\]|<redacted>)[^\s'\",;&{}\[\]()<>]{4,})"
 )
 _TUPLE_VALUE = (  # ('x-api-key', 'value'), a header list
-    r"(?P<prefix>[\"'][\w\-]*(?:api[_-]?key|secret|token|password|authorization|cookie)[\"']\s*,\s*b?"
+    r"(?P<prefix>[\"'][\w\-]*(?:api[_-]?key|secret|token|password|authorization|cookie|x-auth(?:-key)?)[\"']\s*,\s*b?"
     r"(?P<quote>[\"']))(?P<value>(?=[^\"'\r\n]*\d)[^\"'\r\n]{12,})(?=(?P=quote))"
 )
 _ENCODED_QUERY = (  # ...%3Fapi_key%3Dvalue%26...
     r"(?P<prefix>(?:%3F|%26|%23|[?&])(?:api[_-]?(?:key|secret)|access_token|auth_token|refresh_token|request_token"
     r"|client_secret|token|secret|password|auth_code|enctoken)%3D)(?P<value>(?:(?!%26|%23)[^\s&#'\"<>]){4,})"
+)
+#: A letter, digit, `_` or `-` written as a unicode escape, as a key name in raw JSON may be (D742).
+_NAME_ESCAPE = re.compile(r"\\+u00(2d|5f|3\d|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])", re.IGNORECASE)
+_COMMA_CHAR = r"(?:(?!&[\w.\-%]*=)[^\s'\",;{}\[\]()<>])"
+_COMMA_VALUE = (  # password=ab,cd: a comma not followed by `name=` or a space belongs to the password
+    r"(?P<prefix>(?:password|passwd|passphrase)\s*[=:]\s*)(?P<value>(?!\*\*\*|\[redacted\]|<redacted>)"
+    + _COMMA_CHAR + r"+(?:,(?![\w.\-]*[=:])" + _COMMA_CHAR + r"+)+)"
+)
+_CURL_USER = (  # curl -u user:password, as typed or as an argv list
+    r"(?P<prefix>(?<=[\s'\"])(?:-[a-z]{0,6}u|--(?:proxy-)?user)(?:['\"]\s*,\s*|\s*=\s*|\s*)\\*(?P<quote>['\"])?"
+    r"[^\s:'\"\\]{1,128}:)(?!\*\*\*|\[redacted\]|<redacted>)(?P<value>(?(quote)(?:(?!(?P=quote))[^\r\n\\])+|[^\s'\"\\]+))"
+)
+_X_AUTH = (  # X-Auth: value, X-Auth-Key: value
+    r"(?P<prefix>(?<![a-z0-9])x[_-]auth(?:[_-]key)?(?:\\*[\"'])?\s*[:=]\s*(?:b(?=[\"']))?(?:\\*[\"'])?"
+    r"(?:(?:bearer|basic|token)\s+)?)(?P<value>(?!\*\*\*|\[redacted\]|<redacted>|(?:bearer|basic|token)\s)"
+    r"[^\s'\",;{}\[\]()<>\\]{4,})"
 )
 _ECHOED_KEY = (  # a provider quoting the key back: "detected your API key as X", "Invalid api key 'X'"
     r"(?P<prefix>\b(?:api[ _-]?(?:key|secret)|access[ _-]?token)(?:\s+(?:as|is|provided))?\s*:?\s+[\"']?)"
@@ -757,10 +787,21 @@ def _mask_value(match: re.Match) -> str:
     return match[0] if _is_prose(match, match["value"]) else match["prefix"] + _REDACTED
 
 
+def _mask_comma(match: re.Match) -> str:
+    first = match["value"].split(",")[0].rstrip(".:!?").lower()
+    return match[0] if first in _STATUS_WORDS else match["prefix"] + _REDACTED
+
+
+def _mask_curl(match: re.Match) -> str:
+    # Only on a curl command: `git log -u HEAD:path` and `docker run -u uid:gid` use the same flag.
+    near = match.string[max(0, match.start() - 500) : match.start()]
+    return match["prefix"] + _REDACTED if "curl" in near.lower() else match[0]
+
+
 _TEXT_EXTRA_RULES = tuple(
     (re.compile(pattern, re.IGNORECASE), mask)
     for pattern, mask in (
-        (_QUOTED_VALUE, _mask_quoted), (_BARE_VALUE, _mask_value), (_TUPLE_VALUE, _mask_value),
+        (_CURL_USER, _mask_curl), (_COMMA_VALUE, _mask_comma), (_X_AUTH, _mask_value), (_QUOTED_VALUE, _mask_quoted), (_BARE_VALUE, _mask_value), (_TUPLE_VALUE, _mask_value),
         (_ENCODED_QUERY, _mask_value), (_ECHOED_KEY, _mask_value),
     )
 )
@@ -791,11 +832,10 @@ def redact_text(text: object) -> str:
     s = text if isinstance(text, str) else str(text)
     if not s:
         return s
+    s = _NAME_ESCAPE.sub(lambda m: chr(int(m[1], 16)), s)
     s = _TEXT_PRIVATE_KEY_PATTERN.sub(_REDACTED, s)
-    s = _TEXT_QUOTED_COOKIE_HEADER_PATTERN.sub(
-        r"\g<quote>\g<head>\g<sp>" + _REDACTED + r"\g<quote>", s,
-    )
-    s = _TEXT_COOKIE_HEADER_PATTERN.sub(r"\g<head>\g<sp>" + _REDACTED, s)
+    s = _TEXT_QUOTED_COOKIE_HEADER_PATTERN.sub(_sub_cookie, s)
+    s = _TEXT_COOKIE_HEADER_PATTERN.sub(_sub_cookie, s)
     s = _TEXT_BEARER_PATTERN.sub(_sub_bearer, s)
     s = _TEXT_AUTH_SCHEME_PATTERN.sub(r"\g<head>\g<scheme> " + _REDACTED, s)
     s = _TEXT_URL_USERINFO_PATTERN.sub(_REDACTED + "@", s)
