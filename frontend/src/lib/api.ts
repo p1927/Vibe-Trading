@@ -2485,6 +2485,12 @@ export const api = {
       `/autonomous-agents/${encodeURIComponent(agentId)}/pause`,
       { method: "POST" },
     ),
+  /** Retire for good: no resume. Positions are not closed; the reply says whether their stops stay watched. */
+  stopAutonomousAgent: (agentId: string) =>
+    request<{ status: string; agent: AutonomousAgentInstance; notice?: string }>(
+      `/autonomous-agents/${encodeURIComponent(agentId)}/stop`,
+      { method: "POST" },
+    ),
   // seenHalt: the halt the operator was shown. The server lifts no other one.
   resumeAutonomousAgent: (agentId: string, seenHalt?: string) =>
     request<{ status: string; agent: AutonomousAgentInstance; halt_cleared?: string | null; warning?: string }>(
