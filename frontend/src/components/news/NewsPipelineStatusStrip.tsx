@@ -12,6 +12,14 @@ import type { HubNewsPipelineStatus } from "@/lib/api";
  */
 export function NewsPipelineStatusStrip({ status }: { status?: HubNewsPipelineStatus | null }) {
   if (!status) return null;
+  if (status.error) {
+    // The read failed: the fields below would render as "not probed" / "unknown", which reads as a skipped check.
+    return (
+      <p role="alert" data-testid="news-pipeline-status-strip" className="break-words text-[11px] text-destructive">
+        News pipeline status could not be read: {status.error}
+      </p>
+    );
+  }
   const wiki = status.llm_wiki;
   const health = wiki?.health;
   const aligned = wiki?.path_alignment?.aligned;

@@ -6255,6 +6255,7 @@
     "off": "off",
     "lastWorker": "Last worker: {{processed}} processed",
     "workerErrors": " · {{n}} errors",
+    "pipelineStatusFailed": "News pipeline status could not be read, so a stuck drain would not show here: {{error}}",
     "drainStalled": "News drain is stuck for {{tickers}}: {{deferred}} items deferred, nothing saved. Last run {{at}}.",
     "cardVerified": "Verified news (counts)",
     "recordsN": "{{n}} records",

@@ -169,6 +169,7 @@ function useCommandCenterStream(agentId: string) {
       return message === null ? rest : { ...rest, [leg]: message };
     });
   }, []);
+  const [lastFrameAt, setLastFrameAt] = useState<Date | null>(null);
   const baselineRef = useRef<LastSeenPrediction | null | undefined>(undefined);
 
   // Positions belong to one agent: dropping the previous agent's groups (and its stream error) when the agent
@@ -183,6 +184,7 @@ function useCommandCenterStream(agentId: string) {
     onStatusChange(setStatus);
     connect(api.commandCenterStreamUrl(agentId, "NIFTY"), {
       positions: (data) => {
+        setLastFrameAt(new Date());
         setLeg("positions", null);
         setPositions({
           groups: (data.groups as LivePositionGroup[]) ?? [],
@@ -191,6 +193,7 @@ function useCommandCenterStream(agentId: string) {
       },
       positions_error: (data) => setLeg("positions", String(data.message ?? "positions stream error")),
       prediction: (data) => {
+        setLastFrameAt(new Date());
         setLeg("prediction", null);
         const artifact = (data.artifact as IndexPredictionArtifact | null) ?? null;
         if (baselineRef.current === undefined) baselineRef.current = readLastSeenPrediction();
@@ -207,6 +210,7 @@ function useCommandCenterStream(agentId: string) {
       },
       prediction_error: (data) => setLeg("prediction", String(data.message ?? "prediction stream error")),
       news: (data) => {
+        setLastFrameAt(new Date());
         setLeg("news", null);
         setNews((data.report as IndexNewsImpactReport | null) ?? null);
       },
@@ -246,13 +250,14 @@ function useCommandCenterStream(agentId: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prediction]);
 
-  return { status, positions, prediction, news, legErrors, revision, newEventKeys };
+  return { status, positions, prediction, news, legErrors, revision, newEventKeys, lastFrameAt };
 }
 
 /** Placeholder text for a panel with no data yet. "reconnecting" follows a failed connection and lasts as long as the
  * server stays away, so it says disconnected too. */
-function waitingText(status: SSEStatus, whenConnected: string): string {
-  if (status === "connected") return whenConnected;
+function waitingText(status: SSEStatus, whenConnected: string, failed = false): string {
+  // A leg that errored was never read: "none" would be a claim about it.
+  if (status === "connected") return failed ? "Could not be read — see the error above." : whenConnected;
   return status === "reconnecting" ? "Live feed disconnected — reconnecting…" : "Live feed disconnected — no data.";
 }
 
@@ -286,7 +291,7 @@ function ExitTimelineRow({ group, maxDays }: { group: LivePositionGroup; maxDays
         <div className="h-2 rounded-full bg-primary" style={{ width: `${pct}%` }} />
       </div>
       <span className="w-16 shrink-0 text-right font-mono text-muted-foreground">
-        {group.expiry_days}d to exit
+        {group.expiry_days}d to expiry
       </span>
     </div>
   );
@@ -301,9 +306,10 @@ interface PnlPositionsPanelProps {
   status: SSEStatus;
   /** What to say when there is no agent to show: "none exist" only once the list actually loaded. */
   noAgentsText: string;
+  failed: boolean;
 }
 
-function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, status, noAgentsText }: PnlPositionsPanelProps) {
+function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, status, noAgentsText, failed }: PnlPositionsPanelProps) {
   // trajectory[0] is today's real observed P&L per LivePositionGroup's documented shape.
   const totalPnl = useMemo(
     () =>
@@ -369,7 +375,7 @@ function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, st
         </div>
       ) : !hasData ? (
         <div className="rounded-lg border border-dashed border-border/60 bg-muted/10 p-3 text-center text-xs text-muted-foreground">
-          {waitingText(status, "No open positions for this agent.")}
+          {waitingText(status, "No open positions for this agent.", failed)}
         </div>
       ) : (
         <div className="space-y-2">
@@ -417,9 +423,10 @@ interface EventsRangePanelProps {
     prevRangeHigh: number | null;
   } | null;
   newEventKeys: Set<string> | null;
+  failed: boolean;
 }
 
-function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys }: EventsRangePanelProps) {
+function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys, failed }: EventsRangePanelProps) {
   const [priorDay, setPriorDay] = useState<{ day: string; bars: HubIndexHistoryBar[] } | null>(null);
   const [priorDayError, setPriorDayError] = useState<string | null>(null);
 
@@ -531,7 +538,7 @@ function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys
 
       {!artifact ? (
         <div className="rounded-lg border border-dashed border-border/60 bg-muted/10 p-3 text-center text-xs text-muted-foreground">
-          {waitingText(status, "No prediction artifact available yet.")}
+          {waitingText(status, "No prediction artifact available yet.", failed)}
         </div>
       ) : (
         <div className="space-y-2">
@@ -649,7 +656,7 @@ export function CommandCenter() {
     };
   }, []);
 
-  const { status, positions, prediction, news, legErrors, revision, newEventKeys } = useCommandCenterStream(agentId);
+  const { status, positions, prediction, news, legErrors, revision, newEventKeys, lastFrameAt } = useCommandCenterStream(agentId);
   const errors = [
     ...(agentsError ? [`Could not load the autonomous agents: ${agentsError}`] : []),
     ...Object.entries(legErrors).map(([leg, message]) => `${leg}: ${message}`),
@@ -660,6 +667,11 @@ export function CommandCenter() {
       <div className="flex justify-end">
         <ExecutionModeBadge />
       </div>
+      {status === "reconnecting" && lastFrameAt ? (
+        <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
+          Live feed disconnected — reconnecting. The figures below are not updating (last received {formatIst(lastFrameAt)}).
+        </div>
+      ) : null}
       {errors.map((message) => (
         <div
           key={message}
@@ -685,6 +697,7 @@ export function CommandCenter() {
                   ? "No autonomous agents exist yet."
                   : "Loading agents…"
             }
+            failed={Boolean(legErrors.positions)}
           />
           <EventsRangePanel
             artifact={prediction}
@@ -692,12 +705,14 @@ export function CommandCenter() {
             status={status}
             revision={revision}
             newEventKeys={newEventKeys}
+            failed={Boolean(legErrors.prediction)}
           />
         </div>
         <div className="rounded-xl border border-border/60 bg-card p-2 shadow-sm">
           <NewsImpactPanel
             horizonDays={EVENTS_HORIZON_DAYS}
             externalReport={news}
+            noReportText={waitingText(status, "Waiting for news…", Boolean(legErrors.news))}
             dataWarnings={prediction?.data_warnings}
           />
         </div>

@@ -12,7 +12,12 @@ vi.mock("@/components/charts/IndexEventsForecastChart", () => ({
 }));
 vi.mock("@/components/charts/PriorDayPriceStrip", () => ({ PriorDayPriceStrip: () => null }));
 vi.mock("@/components/prediction/NewsImpactPanel", () => ({
-  NewsImpactPanel: (p: { dataWarnings?: string[] }) => <div data-testid="news-panel">{p.dataWarnings?.join("|")}</div>,
+  NewsImpactPanel: (p: { dataWarnings?: string[]; noReportText?: string }) => (
+    <div data-testid="news-panel">
+      {p.dataWarnings?.join("|")}
+      <span data-testid="news-note">{p.noReportText}</span>
+    </div>
+  ),
 }));
 vi.mock("@/components/news/EventsCalendar", () => ({ EventsCalendar: () => null }));
 
@@ -162,5 +167,41 @@ describe("CommandCenter page", () => {
     await renderForAlpha();
     act(() => sse.handlers.prediction({ artifact: { as_of: "2026-10-13T04:30:00Z", prediction: {}, upcoming_events: [] } }));
     expect(screen.getByTestId("command-center-forecast-as-of")).toHaveTextContent(/Forecast as of/);
+  });
+
+  it("a leg that failed to read is not reported as empty", async () => {
+    await renderForAlpha();
+    act(() => {
+      sse.handlers.positions_error({ message: "book down" });
+      sse.handlers.prediction_error({ message: "artifact unreadable" });
+      sse.handlers.news_error({ message: "news unreadable" });
+    });
+    expect(screen.queryByText("No open positions for this agent.")).toBeNull();
+    expect(screen.queryByText("No prediction artifact available yet.")).toBeNull();
+    expect(screen.getAllByText("Could not be read — see the error above.")).toHaveLength(3);
+  });
+
+  it("figures kept from a dropped stream are marked as not updating", async () => {
+    sse.status = "reconnecting";
+    await renderForAlpha();
+    expect(screen.queryByText(/are not updating/)).toBeNull();
+    act(() =>
+      sse.handlers.positions({
+        groups: [{ underlying: "NIFTY", expiry_days: 3, trajectory: [{ pnl_inr: 10 }], pnl_forecast_band: [] }],
+        skipped: [],
+      }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/are not updating \(last received .* IST\)/);
+  });
+
+  it("counts days to expiry, not to a planned exit", async () => {
+    await renderForAlpha();
+    act(() =>
+      sse.handlers.positions({
+        groups: [{ underlying: "NIFTY", expiry_days: 3, trajectory: [{ pnl_inr: 10 }], pnl_forecast_band: [] }],
+        skipped: [],
+      }),
+    );
+    expect(screen.getByText("3d to expiry")).toBeInTheDocument();
   });
 });

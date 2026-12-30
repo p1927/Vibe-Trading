@@ -71,4 +71,10 @@ describe("NewsPipelineStatusStrip", () => {
     );
     expect(screen.getByTestId("news-pipeline-status-embed")).toHaveTextContent("unknown");
   });
+
+  it("says the status read failed instead of 'not probed' and 'unknown'", () => {
+    render(<NewsPipelineStatusStrip status={{ error: "parquet unreadable" }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("parquet unreadable");
+    expect(screen.queryByTestId("news-pipeline-status-wiki")).toBeNull();
+  });
 });
