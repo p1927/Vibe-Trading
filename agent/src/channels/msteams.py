@@ -400,6 +400,7 @@ class MSTeamsChannel(BaseChannel):
             chat_id=conversation_id,
             content=text,
             metadata={
+                "dedupe_id": activity_id,
                 "msteams": {
                     "activity_id": activity_id,
                     "conversation_id": conversation_id,

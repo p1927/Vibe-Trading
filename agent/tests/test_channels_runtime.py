@@ -1067,3 +1067,40 @@ def test_channel_confirmation_displays_email_format(tmp_path, monkeypatch, fmt, 
             await runtime.stop()
 
     asyncio.run(scenario())
+
+
+def test_a_second_confirm_does_not_reach_an_older_proposal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chat shows only the newest pending change; a repeated reply must not act on one it no longer shows."""
+    from src.channels.runtime import ChannelRuntime
+    from src.scheduled_research import proposals
+
+    monkeypatch.setattr(proposals, "get_runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(proposals, "commit_proposal", lambda proposal_id: _settle(proposals, proposal_id))
+    for index, created in enumerate((1000, 2000), start=1):
+        pid = f"srp_{index:032x}"
+        proposals._write(proposals._path(pid), {
+            "proposal_id": pid, "operation": "resume", "status": "pending", "session_id": "session-1",
+            "created_at": created, "expires_at": created, "job_id": f"paper:{index}",
+        })
+
+    async def scenario() -> None:
+        service = FakeSessionService()
+        service.create_session()
+        bus = MessageBus()
+        runtime = ChannelRuntime(bus=bus, session_service=service, manager=None,
+                                 session_map_path=tmp_path / "map.json", poll_interval_s=0.01)
+        first = InboundMessage(channel="telegram", sender_id="u", chat_id="c", content="confirm")
+        assert await runtime._handle_scheduled_confirmation(first, "session-1")
+        assert not await runtime._handle_scheduled_confirmation(first, "session-1")
+        assert "discarded" in (await bus.consume_outbound()).content
+
+    asyncio.run(scenario())
+    assert proposals.load_proposal(f"srp_{1:032x}")["status"] == "discarded"
+    assert proposals.load_proposal(f"srp_{2:032x}")["status"] == "committed"
+
+
+def _settle(proposals: Any, proposal_id: str) -> dict[str, Any]:
+    payload = proposals._read(proposal_id)
+    payload["status"] = "committed"
+    proposals._write(proposals._path(proposal_id), payload)
+    return proposals.public_proposal({**payload, "committed_job_id": payload["job_id"]})

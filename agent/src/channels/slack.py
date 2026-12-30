@@ -473,6 +473,7 @@ class SlackChannel(BaseChannel):
                 content=content,
                 media=media_paths,
                 metadata={
+                    "dedupe_id": event_ts,
                     "slack": {
                         "event": event,
                         "thread_ts": thread_ts,
@@ -558,7 +559,10 @@ class SlackChannel(BaseChannel):
                 sender_id=sender_id,
                 chat_id=chat_id,
                 content=value,
-                metadata={"slack": {"thread_ts": thread_ts, "channel_type": channel_type}},
+                metadata={
+                    "dedupe_id": actions[0].get("action_ts"),
+                    "slack": {"thread_ts": thread_ts, "channel_type": channel_type},
+                },
                 session_key=session_key,
             )
         except Exception:
