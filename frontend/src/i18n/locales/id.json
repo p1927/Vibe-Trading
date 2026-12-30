@@ -2629,6 +2629,7 @@
     "cancelGoal": "Batalkan tujuan",
     "describeGoal": "Jelaskan tujuan riset yang ingin dikaitkan dengan sesi ini",
     "placeholder": "mis. Uji strategi moving average sederhana pada 000001.SZ selama 2024",
+    "autonomousPlaceholder": "Arahkan agen ini, atau tanyakan apa yang sedang dilakukannya",
     "send": "Kirim pesan",
     "answerPlaceholder": "Ketik jawaban",
     "toolResultImageAlt": "Hasil alat",

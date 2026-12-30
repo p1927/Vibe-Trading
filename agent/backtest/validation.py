@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.loaders.base import bar_label
-from backtest.metrics import _DEGENERATE_DISPERSION_ATOL, effective_bars_per_year, period_returns
+from backtest.metrics import _DEGENERATE_DISPERSION_ATOL, after_charges, effective_bars_per_year, period_returns
 from backtest.models import TradeRecord
 
 
@@ -65,7 +65,7 @@ def monte_carlo_test(
     if len(trades) < 3:
         return {"error": "need at least 3 trades"}
 
-    pnls = np.array([t.pnl for t in trades])
+    pnls = np.array([after_charges(t) for t in trades])
     actual = _path_metrics(pnls, initial_capital, bars_per_year)
     if actual is None:
         return {"error": "Monte Carlo requires positive finite equity at every observed trade step"}
@@ -323,7 +323,7 @@ def walk_forward_analysis(
         dd = (measured - peak) / peak.replace(0, 1)
         max_dd = float(dd.min())
 
-        win_pnls = [t.pnl for t in win_trades]
+        win_pnls = [after_charges(t) for t in win_trades]
         win_rate = len([p for p in win_pnls if p > 0]) / len(win_pnls) if win_pnls else 0.0
 
         windows.append(
@@ -497,7 +497,7 @@ def _load_trades(run_dir: Path) -> List[TradeRecord]:
                 pnl_pct=float(row.get("return_pct", 0)),
                 exit_reason=str(row.get("reason", "signal")),
                 holding_bars=holding_bars,
-                commission=0.0,
+                commission=float(row.get("commission", 0.0)),  # absent in older artifacts
             )
         )
     return trades

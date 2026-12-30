@@ -54,7 +54,7 @@ def _trade(
         pnl_pct=pnl / 100,
         exit_reason=exit_reason,
         holding_bars=holding_bars,
-        commission=1.0,
+        commission=0.0,
     )
 
 

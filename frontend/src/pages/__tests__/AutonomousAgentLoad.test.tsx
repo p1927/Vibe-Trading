@@ -72,3 +72,27 @@ describe("Create agent", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Autonomous agent page warnings", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says the agent is paused, its stops are not working, and what failed", async () => {
+    vi.spyOn(api, "getAutonomousAgent").mockImplementation((async (id: string) => ({
+      id,
+      name: `Agent ${id}`,
+      status: "paused",
+      pause_reason: "restart",
+      symbols: ["NIFTY"],
+      runtime: {
+        stops: { state: "not_armed", headline: "STOPS NOT ACTIVE: no watcher is running", rows: [] },
+        problems: ["2 of 4 EXIT legs did not go through."],
+        unconfirmed_orders: 1,
+      },
+    })) as never);
+    open("a");
+    expect(await screen.findByText(/paused by a restart/)).toBeInTheDocument();
+    expect(screen.getByText(/STOPS NOT ACTIVE/)).toBeInTheDocument();
+    expect(screen.getByText(/2 of 4 EXIT legs did not go through/)).toBeInTheDocument();
+    expect(screen.getByText(/1 unconfirmed order/)).toBeInTheDocument();
+  });
+});

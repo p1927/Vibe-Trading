@@ -2629,6 +2629,7 @@
     "cancelGoal": "Cancelar objetivo",
     "describeGoal": "Describe el objetivo de investigación a asociar con esta sesión",
     "placeholder": "ej. Probar una estrategia simple de media móvil en 000001.SZ durante 2024",
+    "autonomousPlaceholder": "Guíe a este agente o pregúntele qué está haciendo",
     "send": "Enviar mensaje",
     "answerPlaceholder": "Escribe una respuesta",
     "toolResultImageAlt": "Resultado de la herramienta",

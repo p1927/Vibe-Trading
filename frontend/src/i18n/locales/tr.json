@@ -2569,6 +2569,7 @@
     "cancelGoal": "Hedefi iptal et",
     "describeGoal": "Bu oturuma eklenecek araştırma hedefini açıklayın",
     "placeholder": "Örn. 000001.SZ üzerinde 2024 yılı için basit hareketli ortalama stratejisini test et",
+    "autonomousPlaceholder": "Ajanı yönlendirin veya ne yaptığını sorun",
     "send": "Mesaj gönder",
     "answerPlaceholder": "Yanıt yazın",
     "toolResultImageAlt": "Araç sonucu",

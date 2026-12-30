@@ -2720,6 +2720,7 @@ class BaseEngine(ABC):
                 "qty": round(t.size, 6),
                 "reason": t.exit_reason,
                 "pnl": round(t.pnl, 4),
+                "commission": round(t.commission, 4),
                 "holding_days": hold_days,
                 "holding_bars": t.holding_bars,
                 "return_pct": round(t.pnl_pct, 2),
@@ -2727,7 +2728,7 @@ class BaseEngine(ABC):
             })
 
         trade_cols = [
-            "timestamp", "code", "side", "price", "qty", "reason", "pnl",
+            "timestamp", "code", "side", "price", "qty", "reason", "pnl", "commission",
             "holding_days", "holding_bars", "return_pct", "event",
         ]
         pd.DataFrame(trade_rows or [], columns=trade_cols).to_csv(out / "trades.csv", index=False)
