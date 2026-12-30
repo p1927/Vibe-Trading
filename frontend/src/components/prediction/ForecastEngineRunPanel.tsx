@@ -190,12 +190,17 @@ export function ForecastEngineRunPanel({ ticker = "NIFTY", recipe, horizon = 5, 
               )}
             >
               <span className="font-medium">
-                {run.run_start ?? "?"} → {run.run_end ?? "?"}
+                {run.error ? run.run_id : `${run.run_start ?? "?"} → ${run.run_end ?? "?"}`}
               </span>
-              <span className="text-muted-foreground">
-                {run.n_observations ?? "?"} obs · {run.passes_gate ? "beats naive" : "no edge"} ·{" "}
-                {run.generated_at ? formatIst(run.generated_at) : ""}
-              </span>
+              {run.error ? (
+                <span className="text-red-600 dark:text-red-400">{run.error}</span>
+              ) : (
+                <span className="text-muted-foreground">
+                  {run.n_observations ?? "?"} obs ·{" "}
+                  {run.passes_gate == null ? "no verdict" : run.passes_gate ? "beats naive" : "no edge"} ·{" "}
+                  {run.generated_at ? formatIst(run.generated_at) : ""}
+                </span>
+              )}
             </button>
           ))}
         </div>

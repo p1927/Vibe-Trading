@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type IndexReportResponse, type ExecutionBacktestReport } from "@/lib/api";
+import { formatIst } from "@/lib/istTime";
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(2)}%`);
 
@@ -38,7 +39,7 @@ export function ExecutionBacktestPanel() {
             Threshold {report.best_threshold} chosen on {report.selection_rows} windows; hold-out ({report.eval_rows} windows):{" "}
             {holdout ? `net ${pct(holdout.net_return_pct)}, gross ${pct(holdout.gross_return_pct)}, ${holdout.trades} trades` : "too few rows"}
           </p>
-          <p className="mt-1 text-muted-foreground">As of {report.as_of?.slice(0, 10)}</p>
+          <p className="mt-1 text-muted-foreground">Computed {formatIst(report.as_of)}</p>
         </>
       )}
       <button type="button" className="mt-2 underline" disabled={loading} onClick={() => void load(true)}>

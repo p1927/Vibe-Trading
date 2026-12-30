@@ -4,6 +4,7 @@ import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { api, type ForecastEngineEvaluationResponse } from "@/lib/api";
 import { fmtNiftyLevel } from "@/lib/factorHistoryUtils";
+import { formatIst } from "@/lib/istTime";
 
 interface Props {
   ticker?: string;
@@ -183,6 +184,7 @@ export function ForecastEnginePredictedVsActualChart({ ticker = "NIFTY", recipe,
             </div>
           </div>
           <p className="mt-2 text-[10px] text-muted-foreground">
+            {evaluation.generated_at ? `Computed ${formatIst(evaluation.generated_at)}. ` : ""}
             A small sample over a short window is a pipeline proof, not proof the recipe is good
             (docs/add/strategy.md rule 7) — read a low observation count that way.
           </p>

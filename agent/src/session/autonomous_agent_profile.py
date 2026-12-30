@@ -29,6 +29,7 @@ from typing import Any
 
 from src.agent.tools import ToolRegistry
 from src.session.orchestrator_profile import SESSION_KIND_AGENT
+from src.tools import _SHELL_TOOL_NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +150,9 @@ def filter_registry_for_autonomous_agent(
     registry: ToolRegistry,
     session_config: dict[str, Any] | None,
 ) -> ToolRegistry:
-    """Keep the turn kind's tools (scheduler turns), then strip what intent.capabilities disallow."""
+    """Keep the turn kind's tools (scheduler turns), then strip what intent.capabilities disallow. No turn of an
+    agent's session gets a shell, chat turns included: a local command can POST to the approve, resume and
+    halt-clear routes, which trust a loopback caller."""
     if not is_autonomous_agent_session(session_config):
         return registry
     turn_kind = scheduler_turn_kind(session_config)
@@ -174,6 +177,8 @@ def filter_registry_for_autonomous_agent(
         simulated = is_simulation_session(session_config)
     filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
+        if name in _SHELL_TOOL_NAMES:
+            continue
         if turn_kind and not tool_in_turn_kind(name, turn_kind):
             continue
         if caps is None:

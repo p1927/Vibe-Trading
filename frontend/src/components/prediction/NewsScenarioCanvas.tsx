@@ -1,4 +1,4 @@
-import { formatIstDate } from "@/lib/istTime";
+import { formatIst, formatIstDate } from "@/lib/istTime";
 import { useCallback, useEffect, useState } from "react";
 import { Newspaper } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -85,6 +85,12 @@ export function NewsScenarioCanvas({
             News scenario — {widget?.underlying ?? "NIFTY"}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{eventTitle}</p>
+          {widget?.pipeline_as_of ? (
+            // a reloaded scenario can be weeks old: its spot and paths are that run's, not today's
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
+              Spot and paths from the analysis run of {formatIst(widget.pipeline_as_of)}
+            </p>
+          ) : null}
         </div>
         {dateRangeLabel && !onDateRangeChange ? (
           <span className="rounded-full border border-border/60 bg-muted/20 px-2.5 py-1 text-[10px] font-medium text-muted-foreground">
@@ -242,6 +248,7 @@ export function NewsScenarioCanvas({
                       className="rounded-md border border-border/50 bg-muted/10 px-2 py-1 text-[10px] hover:bg-muted/20"
                     >
                       {title || id}
+                      {row.created_at ? ` · ${formatIstDate(String(row.created_at))}` : ""}
                     </button>
                   );
                 })}

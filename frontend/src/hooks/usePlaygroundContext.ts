@@ -8,8 +8,10 @@ type PlaygroundCacheEntry = {
   events: PlaygroundTrigger[];
   factorNews: Record<string, PlaygroundTrigger[]>;
   cascadeDownstream: CascadeRules | null;
-  /** epoch ms the server read finished: the cache expires on it and the UI can say how old the news is. */
+  /** epoch ms the server read finished: the cache expires on it. */
   fetchedAt: number;
+  /** The analysis run the headlines and events come from: how old the news is (not when it was read). */
+  asOf: string | null;
 };
 
 // Headlines age: with no as-of the key never changes, so without a TTL a page open all day showed yesterday's news.
@@ -36,6 +38,7 @@ async function fetchPlaygroundContext(ticker: string, key: string): Promise<Play
         factorNews: res.context?.factor_news ?? {},
         cascadeDownstream: res.context?.cascade_downstream ?? null,
         fetchedAt: Date.now(),
+        asOf: res.context?.as_of ?? null,
       };
       cache.set(key, entry);
       return entry;
@@ -98,6 +101,7 @@ export function usePlaygroundContext(ticker: string, asOf: string | undefined) {
     factorNews: entry?.factorNews ?? {},
     cascadeDownstream: entry?.cascadeDownstream ?? null,
     fetchedAt: entry?.fetchedAt ?? null,
+    contextAsOf: entry?.asOf ?? null,
     loading,
     error,
   };

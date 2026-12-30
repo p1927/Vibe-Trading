@@ -88,7 +88,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
   // says its own span: it can differ from the matured count's (all time) beside it.
   const ledgerLine =
     sampleCount > 0
-      ? `Live ledger · ${sampleCount} matured forecasts · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan}${ledger.zeroMae != null ? `; forecasting no move: ${ledger.zeroMae.toFixed(2)}%` : ""})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan}${ledger.hitCalls != null ? `, on ${ledger.hitCalls} directional calls` : ""}${ledger.upRate != null ? `; market rose in ${Math.round(ledger.upRate * 100)}% of them` : ""})` : ""}`
+      ? `Live ledger · ${sampleCount} matured forecasts (all horizons) · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan}${ledger.zeroMae != null ? `; forecasting no move: ${ledger.zeroMae.toFixed(2)}%` : ""})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan}${ledger.hitCalls != null ? `, on ${ledger.hitCalls} directional calls` : ""}${ledger.upRate != null ? `; market rose in ${Math.round(ledger.upRate * 100)}% of them` : ""})` : ""}`
       : null;
   const walkForwardLine =
     walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS · ${evalCount} eval rows` : null;
