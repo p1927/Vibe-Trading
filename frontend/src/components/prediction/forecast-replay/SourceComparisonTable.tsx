@@ -1,4 +1,5 @@
 import { rowState } from "@/lib/forecastReplay/horizon";
+import { oneSideRate } from "@/lib/ledgerAccuracy";
 import type { SourceStyle } from "@/lib/forecastReplay/sourceStyle";
 import type { ReplayRecord, ReplaySource } from "@/lib/forecastReplay/types";
 import { sourceNote } from "@/lib/forecastReplay/view";
@@ -44,6 +45,8 @@ export function SourceComparisonTable({ ids, stats, styles, records, horizon, so
             <th className="px-2 py-1 text-right font-medium">MAE %</th>
             <th className="px-2 py-1 text-right font-medium">Bias %</th>
             <th className="px-2 py-1 text-right font-medium">Direction hit</th>
+            <th className="px-2 py-1 text-right font-medium" title="What always calling the commoner side scores on the same calls">One side</th>
+            <th className="px-2 py-1 text-right font-medium" title="Calls whose windows share no session; the 95% range is on that many">Separate</th>
             <th className="px-2 py-1 text-right font-medium">In band</th>
           </tr>
         </thead>
@@ -59,7 +62,7 @@ export function SourceComparisonTable({ ids, stats, styles, records, horizon, so
                   <RecordBadges records={records.filter((r) => r.source_id === id)} />
                 </td>
                 {state !== "ok" ? (
-                  <td colSpan={5} className="px-2 py-1 text-right text-muted-foreground" data-testid={`row-state-${state}`}>
+                  <td colSpan={7} className="px-2 py-1 text-right text-muted-foreground" data-testid={`row-state-${state}`}>
                     {(state === "error" || state === "empty") && info ? sourceNote(info) : state === "no-point" ? `no ${horizon}d point` : state === "pending" ? `no matured ${horizon}d point yet` : `no evaluations at ${horizon}d`}
                   </td>
                 ) : (
@@ -68,6 +71,11 @@ export function SourceComparisonTable({ ids, stats, styles, records, horizon, so
                     <td className="px-2 py-1 text-right tabular-nums">{num(s?.mae_pct)}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{num(s?.bias_pct)}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{rate(s?.direction_hit_rate)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{oneSideRate(finite(s?.direction_up_rate) ? s.direction_up_rate : null)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums whitespace-nowrap">
+                      {finite(s?.independent_calls) ? s.independent_calls : "—"}
+                      {finite(s?.direction_ci_low) && finite(s?.direction_ci_high) ? ` (${Math.round(s.direction_ci_low * 100)}–${rate(s.direction_ci_high)})` : ""}
+                    </td>
                     <td className="px-2 py-1 text-right tabular-nums" title="matured points inside the recorded p10-p90 band / matured points with a band">
                       {finite(s?.in_band_rate) ? `${rate(s.in_band_rate)}${finite(s.in_band_total) ? ` (${s.in_band_count}/${s.in_band_total})` : ""}` : "—"}
                     </td>
