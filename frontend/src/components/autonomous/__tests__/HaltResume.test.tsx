@@ -34,6 +34,30 @@ describe("lifting a live-trading halt always needs the second confirmation", () 
     await waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
   });
 
+  it("Hub with no OAuth runtime: Halt all agents asks first, then turns the kill switch on and shows it", async () => {
+    vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [] } as never);
+    let halted = false;
+    vi.spyOn(api, "getLiveStatus").mockImplementation(async () => ({ global_halted: halted, brokers: [] }) as never);
+    const halt = vi.spyOn(api, "haltLive").mockImplementation(async () => {
+      halted = true;
+      return { halted: true } as never;
+    });
+    render(<MemoryRouter><AutonomousAgentHub onCreateAgent={() => {}} /></MemoryRouter>);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Halt all agents" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/no agent places a new order.*Exits and loss checks still run/);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(halt).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Halt all agents" }));
+    fireEvent.click(screen.getByRole("button", { name: "Halt all" }));
+    expect(await screen.findByText("Global kill switch on")).toBeInTheDocument();
+    expect(halt).toHaveBeenCalledTimes(1);
+    expect(halt.mock.calls[0][1]).toBeUndefined(); // global, not one broker
+    expect(screen.queryByRole("button", { name: "Halt all agents" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Clear kill switch/ })).toBeInTheDocument();
+  });
+
   const agent = (overrides: Partial<AutonomousAgentInstance>) =>
     ({ id: "aa_1", name: "A", status: "paused", symbols: ["NIFTY"], ...overrides }) as AutonomousAgentInstance;
 
