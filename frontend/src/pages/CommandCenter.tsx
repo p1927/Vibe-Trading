@@ -12,6 +12,7 @@ import {
   type LivePositionSkipped,
 } from "@/lib/api";
 import { PnlForecastBandChart } from "@/components/board/PnlForecastBandChart";
+import { ForecastStaleNote } from "@/components/board/ForecastStaleNote";
 import { IndexEventsForecastChart } from "@/components/charts/IndexEventsForecastChart";
 import { PriorDayPriceStrip } from "@/components/charts/PriorDayPriceStrip";
 import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
@@ -386,6 +387,10 @@ function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, st
               ))}
             </div>
           ) : null}
+
+          {groups.map((g) => (
+            <ForecastStaleNote key={`${g.underlying}-${g.expiry_days}-stale`} group={g} named />
+          ))}
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {groups.map((g) => (

@@ -105,10 +105,10 @@ function isObserveAgent(agent: AutonomousAgentInstance | null | undefined): bool
 function widgetApprovalState(
   widget: TradePlanWidget,
   agent: AutonomousAgentInstance | null | undefined,
-): "pending" | "approved" | "informational" {
+): "pending" | "approved" | "informational" | "watcher" | "superseded" {
   if (!agent || isObserveAgent(agent)) return "informational";
   if (widget.meta?.revision_source === "watcher" || agent.plan_revision_source === "watcher") {
-    return "informational";
+    return "watcher";
   }
   const awaiting =
     agent.bootstrap_status === "awaiting_plan_approval" || Boolean(agent.plan_approval_required);
@@ -118,7 +118,9 @@ function widgetApprovalState(
   if (agent.approved_trade_plan_widget_id && widget.widget_id === agent.approved_trade_plan_widget_id) {
     return "approved";
   }
-  return awaiting ? "pending" : "informational";
+  if (!awaiting) return "informational";
+  // Another widget is the one awaiting approval: the server refuses to approve this one.
+  return agent.active_trade_plan_widget_id ? "superseded" : "pending";
 }
 
 function AgentAuditChip({ audit }: { audit: AgentAudit }) {

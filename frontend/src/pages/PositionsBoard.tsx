@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { PnlForecastBandChart } from "@/components/board/PnlForecastBandChart";
+import { ForecastStaleNote } from "@/components/board/ForecastStaleNote";
 import { cn } from "@/lib/utils";
 import { formatIstTime } from "@/lib/istTime";
 import { formatFractionPercent } from "@/lib/formatters";
@@ -79,11 +80,7 @@ function PositionCard({ group }: { group: LivePositionGroup }) {
           Current P&amp;L {fmtInr(currentPnl)}
         </div>
       </div>
-      {group.forecast_stale_days != null && group.forecast_stale_days > 0 ? (
-        <div className="mb-2 text-xs text-amber-700 dark:text-amber-400">
-          Forecast band is {group.forecast_stale_days}d stale (as of {group.forecast_as_of ?? "unknown"}).
-        </div>
-      ) : null}
+      <ForecastStaleNote group={group} />
       <PnlForecastBandChart band={group.pnl_forecast_band} />
       <LegsTable legs={group.legs} />
     </div>

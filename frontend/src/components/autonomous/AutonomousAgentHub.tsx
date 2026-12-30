@@ -343,12 +343,14 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
             ? detail.error === "open_positions" || detail.error === "flatten_incomplete"
             : detail.error === "position_lookup_failed";
         if (needsFlatten) {
+          const count = Number(detail.count);
+          const held = count > 0 ? `${count} open position(s)` : "open positions";
           const flattenPrompt =
             detail.error === "flatten_incomplete"
-              ? `${err.message}\n\nTry delete and flatten again?`
+              ? `${held} still open after flattening. Try delete and flatten again?`
               : detail.error === "position_lookup_failed"
                 ? `${err.message}\n\nDelete and flatten anyway?`
-                : `${err.message}\n\nDelete and flatten positions?`;
+                : `This agent has ${held}. Delete and flatten them?`;
           if (await confirmFlattenDelete("Delete and flatten", "Delete and flatten", flattenPrompt)) {
             try {
               await api.deleteAutonomousAgent(agent.id, { flattenPositions: true });
