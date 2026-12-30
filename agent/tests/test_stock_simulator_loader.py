@@ -334,4 +334,4 @@ def test_a_split_is_not_a_fall_in_a_company_frame(monkeypatch) -> None:
 
     frame = DataLoader().fetch(["RELIANCE.NS"], "2024-04-01", "2024-04-02")["RELIANCE.NS"]
 
-    assert frame["close"].tolist() == [500.0, 510.0]
+    assert frame["close"].tolist() == [pytest.approx(100.0), 102.0]  # the latest close is the traded one
