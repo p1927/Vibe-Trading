@@ -169,11 +169,8 @@ def _hub_news(code):
 
 @lru_cache(maxsize=96)
 def _news(code, bucket):
-    """Share successful searches within a short monotonic clock bucket."""
+    """Share successful vendor searches within a short monotonic clock bucket."""
     try:
-        if code and _detect_market(code) == "india_equity":
-            return dict(source="hub", fetched_at=datetime.now(timezone.utc).isoformat(),
-                        articles=_hub_news(code))
         result = json.loads(StockNewsTool().execute(
             scope="stock" if code else "global", code=code, limit=20))
         provider = result["source"]
@@ -209,6 +206,13 @@ def market_news(symbol: str = Query("", max_length=40)):
     code = _loader_symbol(symbol.strip().upper()) if symbol.strip() else ""
     if code and _detect_market(code) != "india_equity" and not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]*\.(US|HK|SA|SH|SZ|BJ)", code):
         raise HTTPException(422, "unsupported_news_symbol")
+    if code and _detect_market(code) == "india_equity":
+        # Never cached: arming or seeking a replay changes what may be shown (J-NEWS-001).
+        try:
+            articles = _hub_news(code)
+        except Exception:
+            raise HTTPException(502, "news_unavailable") from None
+        return dict(source="hub", fetched_at=datetime.now(timezone.utc).isoformat(), articles=articles)
     return _news(code, int(monotonic() // 20))
 
 
