@@ -381,13 +381,27 @@ def execute_basket(
             payload["expires_at"] = entry_expires_at(datetime.now(timezone.utc).isoformat())
         # Closes the window between the check above and the send, in both directions.
         payload["require_analyze" if execution_mode == "paper" else "require_live"] = True
+        from nautilus_openalgo_bridge.intent_queue import abort_send
         from trade_integrations.monitor.manual_basket import (
             after_manual_order,
             book_sent_order,
+            note_manual_send,
             queue_manual_order,
             sent_plan,
         )
         from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, is_failed_leg, reply_placed_nothing
+
+        # On disk before the post: a process killed mid-send would leave a basket no limit counts. A close commits
+        # nothing and is never held back by this write.
+        send_id = None
+        if not payload.get("require_reduce_only"):
+            try:
+                send_id = note_manual_send(
+                    orders, strategy=body.strategy, widget_id=body.widget_id, execution_mode=execution_mode,
+                    principal_id=manual_principal_id, margin_inr=margin_inr,
+                )
+            except OSError as exc:
+                raise HTTPException(status_code=503, detail=f"Nothing was sent: {redacted_error_detail(exc)}") from exc
 
         try:
             from trade_integrations.openalgo.rest_client import get_rest_client
@@ -407,6 +421,7 @@ def execute_basket(
                 execution_mode=execution_mode,
                 principal_id=manual_principal_id,
                 margin_inr=margin_inr,
+                intent_id=send_id,
             )
             return ExecuteBasketResponse(status="queued", message=str(exc), execution_mode=execution_mode)
         except AmbiguousOrderOutcome as exc:
@@ -420,17 +435,24 @@ def execute_basket(
                 _, unbooked = book_sent_order(
                     widget, lost_reply_results(check), execution_mode=execution_mode,
                     principal_id=manual_principal_id, strategy=body.strategy, orders=orders, margin_inr=margin_inr,
+                    intent_id=send_id,
                 )
+            elif send_id:
+                abort_send(send_id)
             raise HTTPException(
                 status_code=502,
                 detail=f"Order outcome unknown, check the order book: {redacted_error_detail(exc)} {unbooked}".rstrip(),
             ) from exc
         except RuntimeError as exc:
+            if send_id:
+                abort_send(send_id)  # refused: nothing is live
             logger.warning("OpenAlgo basket order failed: %s", exc)
             raise HTTPException(status_code=502, detail=f"OpenAlgo request failed: {redacted_error_detail(exc)}") from exc
 
         # OpenAlgo answers "success" even when every leg failed: nothing was placed, so nothing is booked.
         if body_json.get("status") == "error" or reply_placed_nothing(body_json):
+            if send_id:
+                abort_send(send_id)
             legs = "; ".join(str(r.get("message") or r) for r in body_json.get("results") or [] if isinstance(r, dict))
             raise HTTPException(status_code=502, detail=body_json.get("message") or legs or str(body_json))
 
@@ -445,7 +467,7 @@ def execute_basket(
         widget = load_trade_widget(body.widget_id) or widget  # sent: it is booked even if the file went meanwhile
         execution_id, unbooked = book_sent_order(
             widget, results, execution_mode=execution_mode, principal_id=manual_principal_id,
-            strategy=body.strategy, orders=orders, margin_inr=margin_inr,
+            strategy=body.strategy, orders=orders, margin_inr=margin_inr, intent_id=send_id,
         )
         if not unbooked:  # else the settle that books it runs this too
             after_manual_order(
