@@ -19,6 +19,7 @@ _REASONS = (
     "already_held",
     "no_data",
     "no_bar",
+    "no_volume",
     "execution_blocked",
     "invalid_price",
     "zero_size",
@@ -92,6 +93,8 @@ def _force(engine, reason):
     if reason == "no_bar":
         other_ts = pd.Timestamp("2026-01-03")
         return engine._plan_open_order("A", 0.5, _frame(), other_ts, 1_000.0)
+    if reason == "no_volume":
+        return engine._plan_open_order("A", 0.5, _frame().assign(volume=0), _TS, 1_000.0)
     if reason == "execution_blocked":
         engine.execute_ok = False
         return engine._plan_open_order("A", 0.5, _frame(), _TS, 1_000.0)
@@ -113,7 +116,7 @@ def test_each_cause_records_exact_reason(reason):
     assert engine.rejections == [("A", reason, ts)]
 
 
-def test_all_seven_reasons_are_pairwise_distinct():
+def test_all_reasons_are_pairwise_distinct():
     seen = []
     for reason in _REASONS:
         engine = _ZeroLotEngine() if reason == "zero_size" else _RecorderEngine()
@@ -246,6 +249,9 @@ def test_wanted_but_unfillable_plans_are_counted_by_default():
         is None
     )  # no_bar
     assert (
+        engine._plan_open_order("A", 0.5, _frame().assign(volume=0), _TS, 1_000.0) is None
+    )  # no_volume
+    assert (
         engine._plan_open_order("A", 0.5, _frame(open_price=0.0), _TS, 1_000.0) is None
     )  # invalid_price
     assert engine._plan_open_order("A", 0.5, _frame(), _TS, 1_000.0) is None  # zero_size
@@ -259,11 +265,12 @@ def test_wanted_but_unfillable_plans_are_counted_by_default():
     engine._on_plan_rejected("A", "insufficient_capital", _TS)
 
     metrics = engine._plan_rejection_metrics()
-    assert metrics["unfilled_plan_rejections"] == 6
+    assert metrics["unfilled_plan_rejections"] == 7
     assert metrics["unfilled_plan_rejections_by_symbol"] == {
         "A": {
             "no_data": 1,
             "no_bar": 1,
+            "no_volume": 1,
             "invalid_price": 1,
             "zero_size": 1,
             "execution_blocked": 1,

@@ -5189,6 +5189,8 @@ export interface TradePlanWidget {
   market?: string;
   spot?: number | null;
   expiry?: string;
+  /** The strikes the plan's chain lists for `expiry`; absent or empty = not known. */
+  listed_strikes?: number[];
   agent_recommended_strategy?: string;
   strategy_variants?: Record<string, TradePlanStrategyVariant>;
   prediction?: {
