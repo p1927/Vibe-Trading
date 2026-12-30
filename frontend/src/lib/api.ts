@@ -2516,10 +2516,11 @@ export const api = {
     ),
   // Pause and flatten only, nothing deleted: one agent, or all of them.
   closeAgentPositions: (agentId?: string) =>
-    request<CloseAgentPositionsResponse>(
-      `/autonomous-agents/${agentId ? `${encodeURIComponent(agentId)}/` : ""}close-positions`,
-      { method: "POST" },
-    ),
+    agentId
+      ? request<CloseAgentPositionsResponse>(`/autonomous-agents/${encodeURIComponent(agentId)}/close-positions`, {
+          method: "POST",
+        })
+      : request<CloseAgentPositionsResponse>("/autonomous-agents/close-positions", { method: "POST" }),
   clearAllAutonomousAgents: () =>
     request<ClearAllAutonomousAgentsResponse>("/autonomous-agents/clear-all", {
       method: "POST",

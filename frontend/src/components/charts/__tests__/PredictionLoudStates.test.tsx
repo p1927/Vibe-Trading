@@ -183,7 +183,7 @@ describe("IndiaStrategyPanel", () => {
     render(<IndiaStrategyPanel underlying="NIFTY" />);
     screen.getByRole("button", { name: /load/i }).click();
     expect(await screen.findByTestId("india-strategy-as-of")).toHaveTextContent("14 Oct 2026, 09:31 IST");
-    const pop = screen.getByText(/PoP/).parentElement!;
+    const pop = screen.getByText(/^PoP/).parentElement!;
     expect(pop).toHaveTextContent("–");
     expect(pop).not.toHaveTextContent("0%");
   });
@@ -193,6 +193,6 @@ describe("IndiaStrategyPanel", () => {
     render(<IndiaStrategyPanel underlying="NIFTY" />);
     screen.getByRole("button", { name: /load/i }).click();
     await screen.findByTestId("india-strategy-as-of");
-    expect(screen.getByText(/PoP/).parentElement).toHaveTextContent("62%");
+    expect(screen.getByText(/^PoP/).parentElement).toHaveTextContent("62%");
   });
 });
