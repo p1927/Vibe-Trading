@@ -152,3 +152,43 @@ def test_an_outage_after_an_interrupted_run_is_still_recorded(tmp_path, monkeypa
     job = store.get("snap")
     assert job.next_run_at > now
     assert job.config["_missed_runs"]["count"] == 3
+
+
+def test_stopped_collectors_are_raised_without_the_executor(tmp_path, monkeypatch) -> None:
+    """The executor starts paused after every boot: the watchdog, not a dispatch, has to notice."""
+    from src.scheduled_research.missed_runs import tell_stopped_collectors
+
+    monkeypatch.setenv("STACK_PROFILE", "release")
+    events: list[dict] = []
+    monkeypatch.setattr(
+        "trade_integrations.observability.hooks.safe_emit",
+        lambda module, event, **attrs: events.append({"event": event, **attrs}),
+    )
+    now = 1_800_000_000_000
+    store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+
+    def job(job_id: str, **fields) -> None:
+        base = dict(
+            id=job_id, prompt="x", schedule=str(_DAY), next_run_at=now + _DAY, status=JobStatus.PENDING,
+            created_at=0, config={"job_type": "oi_snapshot"}, last_run_at=now - 3 * _DAY,
+        )
+        store.create(ScheduledResearchJob(**{**base, **fields}))
+
+    job("healthy")
+    job("user-paused", paused=True, next_run_at=now - 3 * _DAY)
+    job("switched-off", paused=True, auto_paused_reason="HUB_CAPTURE_ENABLE_SCHEDULER disabled (D80)")
+    tell_stopped_collectors(store, now)
+    assert not events
+
+    job("overdue", next_run_at=now - 3 * _DAY)
+    job("gave-up", paused=True, auto_paused_reason="auto-paused: 3 consecutive dispatch failures (last: boom)")
+    job("failing", consecutive_failures=3)
+    tell_stopped_collectors(store, now)
+    assert [e["event"] for e in events] == ["collectors_not_running"] and events[0]["level"] == "error"
+    assert events[0]["detail"]["jobs"] == ["failing", "gave-up", "overdue"]
+    tell_stopped_collectors(store, now + 60_000)
+    assert len(events) == 1  # the same state is not written to the ledger every minute
+
+    monkeypatch.setenv("STACK_PROFILE", "dev")  # dev collects nothing: nothing is missing there
+    tell_stopped_collectors(store, now + 2 * _DAY)
+    assert len(events) == 1
