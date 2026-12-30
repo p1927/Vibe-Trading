@@ -21,7 +21,7 @@ export function ReplayBanner() {
           const at = formatIst(replay.clock?.sim_now);
           setText(
             replay.mode_reason === "market_closed_fallback"
-              ? `Market closed: the simulator is replaying, so forecasts and news here are as of ${at}, not live.`
+              ? `Market closed: the simulator is replaying, so the figures here are as of ${at}, not live.`
               : `Replay: this page is as of ${at}, not live. Later data and live-only actions are off.`,
           );
         })

@@ -19,6 +19,17 @@ import { formatIst, formatIstDate } from "@/lib/istTime";
 
 const DEFAULT_TICKER = "AAPL";
 
+/** The name the source picker uses, never the wire code. */
+function useSourceName(): (code: string) => string {
+  const { t } = useTranslation();
+  return (code) => ({
+    stock_simulator: t("options.chain.sourceStockSimulator", { defaultValue: "Stock Simulator" }),
+    indmoney: t("options.chain.sourceIndmoney", { defaultValue: "Live (INDmoney)" }),
+    openalgo: t("options.chain.sourceOpenalgo", { defaultValue: "Live (OpenAlgo)" }),
+    yahoo: "Yahoo Finance",
+  })[code] ?? code;
+}
+
 function fmt(market: MarketId, v: number | null, maxDigits = 2): string {
   return formatCurrency(market, v, { maximumFractionDigits: maxDigits });
 }
@@ -167,6 +178,7 @@ export function OptionsChainTable({ referenceSpot, market = "us", source, underl
   const [error, setError] = useState<string | null>(null);
   // Which source answered (a recorded/replayed chain and a live one look identical otherwise).
   const [answeredBy, setAnsweredBy] = useState<string | null>(null);
+  const sourceName = useSourceName();
   const generation = useRef(0);
   const lastRequest = useRef<{ ticker: string; expiration?: number }>({ ticker: defaultTicker });
 
@@ -277,7 +289,7 @@ export function OptionsChainTable({ referenceSpot, market = "us", source, underl
 
       {data && answeredBy && !loading ? (
         <p className="mb-2 text-[10px] text-muted-foreground" data-testid="options-chain-source">
-          Source: {answeredBy}
+          Source: {sourceName(answeredBy)}
           {data.underlying_ltp != null ? ` · underlying ${formatNumber(data.underlying_ltp, { maximumFractionDigits: 2 })}` : ""}
         </p>
       ) : null}

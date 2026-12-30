@@ -2233,12 +2233,17 @@ export const api = {
     request<TimeSurface>("/options/time-surface", {
       method: "POST", body: JSON.stringify(body), signal,
     }),
-  analyzeOptionsPayoff: (body: OptionsPayoffRequest, signal?: AbortSignal) =>
-    request<OptionsPayoffResponse>("/options/payoff", {
+  analyzeOptionsPayoff: async (body: OptionsPayoffRequest, signal?: AbortSignal) => {
+    const res = await request<OptionsPayoffResponse>("/options/payoff", {
       method: "POST",
       body: JSON.stringify(body),
       signal,
-    }),
+    });
+    // The page reads these lists unguarded: a reply without them must be an error, not a crashed page.
+    requireList(res?.limitations, "limitations", "/options/payoff");
+    requireList(res.expiry_curve?.spot, "expiry curve", "/options/payoff");
+    return res;
+  },
   computeVolatilitySurface: (body: VolatilitySurfaceRequest, signal?: AbortSignal) =>
     request<VolatilitySurfaceResponse>("/options/volatility-surface", {
       method: "POST",

@@ -38,6 +38,7 @@ import { formatCurrency, MARKETS, type MarketId } from "@/lib/marketConfig";
 import { ScenarioInspector } from "@/components/options/ScenarioInspector";
 import { TimePayoff } from "@/components/options/TimePayoff";
 import { VolatilitySurfaceGrid } from "@/components/options/VolatilitySurfaceGrid";
+import { ReplayBanner } from "@/components/prediction/ReplayBanner";
 import { useAnalysisState } from "@/hooks/useAnalysisState";
 import { buildOptionsAnalysisJson, buildOptionsScenarioCsv } from "@/lib/optionsExport";
 
@@ -283,7 +284,7 @@ function StrategyLab() {
 
         {/* Market/source selector — drives the live chain browser and the PoP overlay. The ranked-strategies
             and selector panels read the simulator's chain whatever is picked here. */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={market}
             onChange={(e) => setMarket(e.target.value as MarketId)}
@@ -318,6 +319,9 @@ function StrategyLab() {
           )}
         </div>
       </div>
+
+      {/* The India chain, ranked strategies and overlay below read the simulator: say when it is replaying. */}
+      {market === "india_equity" && <ReplayBanner />}
 
       {/* Builder + results */}
       <div role="status" aria-live="polite" className="rounded-lg border bg-card px-3 py-2 text-sm">

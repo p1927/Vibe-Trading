@@ -20,6 +20,7 @@ vi.mock("@/components/options/IndiaPopOverlayPanel", () => ({ IndiaPopOverlayPan
 vi.mock("@/components/options/IndiaSelectorPanel", () => ({ IndiaSelectorPanel: () => null }));
 vi.mock("@/components/options/OptionsLedgerMissesPanel", () => ({ OptionsLedgerMissesPanel: () => null }));
 
+vi.mock("@/components/prediction/ReplayBanner", () => ({ ReplayBanner: () => null }));
 vi.mock("@/lib/api", () => ({ api: { analyzeOptionsPayoff: vi.fn() } }));
 vi.mock("@/components/options/StrategyBuilder", () => ({ StrategyBuilder: ({ params, onParamsChange }: { params: OptionsLabParams; onParamsChange: (p: OptionsLabParams) => void }) => <button onClick={() => onParamsChange({ ...params, entry_spot: params.entry_spot + 10 })}>Edit spot</button> }));
 vi.mock("@/components/options/OptionsChainTable", () => ({ OptionsChainTable: () => <div>chain loaded</div> }));

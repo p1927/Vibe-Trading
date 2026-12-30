@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { OptionsLab } from "../OptionsLab";
 import { api } from "@/lib/api";
 
+vi.mock("@/components/prediction/ReplayBanner", () => ({ ReplayBanner: () => null }));
 vi.mock("@/lib/api", () => ({ api: { analyzeOptionsPayoff: vi.fn(() => new Promise(() => {})), getTradeExecutionMode: vi.fn(() => new Promise(() => {})) } }));
 vi.mock("@/components/options/StrategyBuilder", () => ({ StrategyBuilder: () => null }));
 vi.mock("@/components/options/OptionsChainTable", () => ({ OptionsChainTable: () => null }));

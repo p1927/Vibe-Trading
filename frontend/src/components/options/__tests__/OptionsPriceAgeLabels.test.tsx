@@ -40,6 +40,6 @@ it("says a recorded chain is from an old session", async () => {
 it("shows no age warning on a current chain", async () => {
   vi.mocked(api.getOptionsChain).mockResolvedValue(chain({}));
   render(<OptionsChainTable market="india_equity" source="stock_simulator" underlying="NIFTY" />);
-  await screen.findByTestId("options-chain-source");
+  expect(await screen.findByTestId("options-chain-source")).toHaveTextContent("Source: Stock Simulator");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

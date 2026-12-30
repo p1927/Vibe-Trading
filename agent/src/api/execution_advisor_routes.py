@@ -63,6 +63,8 @@ def register_execution_advisor_routes(app: FastAPI, require_auth: AuthDep | None
         multi-leg strategy tagging) when available. Advisory only; never
         places, closes, or edits an order.
         """
+        from trade_integrations.dataflows.errors import VendorNotConfiguredError
+
         try:
             from trade_integrations.dataflows.index_research.execution_advisor import (
                 group_advisories_by_strategy,
@@ -77,6 +79,8 @@ def register_execution_advisor_routes(app: FastAPI, require_auth: AuthDep | None
             unreadable: list[str] = []
             advisories = await asyncio.to_thread(latest_advisories, unreadable)
             grouped = group_advisories_by_strategy(advisories)
+        except VendorNotConfiguredError as exc:  # says which key to set; no stack or secret in it
+            return JSONResponse(status_code=503, content={"ok": False, "error": str(exc)})
         except Exception:  # noqa: BLE001 — never leak a stack frame to clients
             logger.exception("execution advisor positions failed")
             return JSONResponse(

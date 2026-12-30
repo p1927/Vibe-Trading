@@ -66,3 +66,19 @@ def test_execution_advisor_positions_failure_returns_502(
     response = client.get("/execution-advisor/positions")
     assert response.status_code == 502
     assert response.json()["ok"] is False
+
+
+def test_execution_advisor_positions_names_the_missing_broker_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import trade_integrations.dataflows.index_research.execution_advisor as advisor_mod
+    from trade_integrations.dataflows.errors import VendorNotConfiguredError
+
+    def not_set_up(unreadable):
+        raise VendorNotConfiguredError("OPENALGO_API_KEY is not set.")
+
+    monkeypatch.setattr(advisor_mod, "latest_advisories", not_set_up)
+
+    response = client.get("/execution-advisor/positions")
+    assert response.status_code == 503
+    assert response.json() == {"ok": False, "error": "OPENALGO_API_KEY is not set."}

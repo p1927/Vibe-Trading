@@ -9,6 +9,7 @@ const chain = (ticker: string) => ({
   ticker, underlying_ltp: 100, expiration: 0, expirations: [], calls: [], puts: [],
   ...(ticker === "NIFTY" ? { lot_size: 75 } : {}),
 });
+vi.mock("@/components/prediction/ReplayBanner", () => ({ ReplayBanner: () => null }));
 vi.mock("@/lib/api", () => ({ api: {
   analyzeOptionsPayoff: vi.fn(() => new Promise(() => {})),
   getTradeExecutionMode: vi.fn(() => new Promise(() => {})),
