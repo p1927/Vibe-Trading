@@ -1,6 +1,7 @@
 """Valuation signals, verified paper records and versioned decisions."""
 
 from datetime import date, timedelta
+from functools import partial
 import json
 
 import pandas as pd
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 from src.config.accessor import get_env_config
 from src.config.paths import get_runs_dir
 from src.paper.calendar import session
+from src.paper.prices import Prices
 from src.paper.service import PaperAction, write
 from src.projects.thesis_case import CASE, research
 from src.projects.thesis_strategy import RECHECK, TEST, Trial, _bars, execute, signal_source, valuation
@@ -119,8 +121,23 @@ def test_currency_and_coverage(monkeypatch, missing):
         _bars(Trial(**rule()), dict(market="us", available="2024-11-01", symbol="AAPL.US", currency="USD"))
 
 
+def paper_quotes(**kw):
+    """`quotes` in the shape the paper account's reader takes: frames, from a provider it knows."""
+    rows = quotes(
+        adjustment=kw["adjustment"], codes=list(kw["codes"]), start_date=kw["start_date"], end_date=kw["end_date"]
+    )
+    frame = pd.DataFrame(rows["AAPL.US"])
+    frame.attrs["adjustment"] = "raw"
+    return {
+        "AAPL.US": frame,
+        "_provenance": {"AAPL.US": {"quote_currency": "USD", "source": "yahoo"}},
+    }
+
+
 def test_daily_engine_paper_feedback_and_tamper(store, project, monkeypatch):
     monkeypatch.setattr("src.market_data.fetch_market_data", quotes)
+    # The paper account reads through its own injected reader, not the patched module function.
+    monkeypatch.setattr("src.paper.service.Prices", partial(Prices, fetch=paper_quotes))
     idea = store.create_idea(
         project.project_id, kind="hypothesis", title="Services", instruments=["AAPL.US"], source="user"
     )
