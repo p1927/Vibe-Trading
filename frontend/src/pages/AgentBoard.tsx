@@ -1,3 +1,4 @@
+import { usePolling } from "@/hooks/usePolling";
 import { useOnServerRecovered } from "@/stores/connection";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -151,8 +152,7 @@ export function AgentBoard() {
   const loadBoard = useCallback((id: string) => {
     const isCurrent = begin(); // a slow answer for the previous agent / an earlier poll tick must not land
     setLoading(true);
-    setError(null);
-    Promise.all([
+    return Promise.all([
       api.getAgentBoardSummary(id),
       api.getAgentBoardWealthCurve(id),
       api.getAgentBoardHindsight(id),
@@ -170,6 +170,7 @@ export function AgentBoard() {
         setTimeline(t.timeline);
         setDecisionQuality(dq.metrics);
         setGradedDecisions(gd.decisions);
+        setError(null); // the last error stays up until a newer answer replaces it
       })
       .catch((err) => {
         if (!isCurrent()) return;
@@ -190,10 +191,10 @@ export function AgentBoard() {
     setTimeline([]);
     setDecisionQuality(null);
     setGradedDecisions([]);
-    loadBoard(agentId);
-    const timer = window.setInterval(() => loadBoard(agentId), BOARD_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [agentId, loadBoard]);
+    setError(null);
+  }, [agentId]);
+  const pollBoard = useCallback(() => loadBoard(agentId), [loadBoard, agentId]);
+  usePolling(pollBoard, BOARD_POLL_MS, Boolean(agentId));
 
   // Pending/applied weight proposals are global to weight_model, not scoped to one agent —
   // load independently of the agent picker above.

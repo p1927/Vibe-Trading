@@ -133,8 +133,9 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
     (Array.isArray(agent.infra_pending) && agent.infra_pending.length > 0);
 
   const planRejected = agent.bootstrap_status === "plan_rejected";
-  // Green means "running and able to act": a rejected, queued or blocked agent is not.
-  const notTrading = planRejected || isBootstrapping || bootstrapFailed || Boolean(agent.trading_halted);
+  const watchDead = schedState === "stale" || (runtime?.nautilus_watch_enabled !== false && nautilusState === "stale");
+  // Green means "running and able to act": a rejected, queued, blocked or unwatched agent is not.
+  const notTrading = watchDead || planRejected || isBootstrapping || bootstrapFailed || Boolean(agent.trading_halted);
 
   return (
     <div

@@ -1,3 +1,4 @@
+import { usePolling } from "@/hooks/usePolling";
 import { useOnServerRecovered } from "@/stores/connection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -279,8 +280,6 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
   }, [begin]);
 
   useEffect(() => {
-    load();
-    const timer = window.setInterval(load, POLL_MS);
     let debounceTimer: number | undefined;
     const onRefresh = () => {
       window.clearTimeout(debounceTimer);
@@ -288,12 +287,12 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     };
     window.addEventListener("autonomous-agents-refresh", onRefresh);
     return () => {
-      window.clearInterval(timer);
       window.clearTimeout(debounceTimer);
       window.removeEventListener("autonomous-agents-refresh", onRefresh);
     };
   }, [load]);
 
+  usePolling(load, POLL_MS);
   useOnServerRecovered(() => void load());
 
   const openAgent = (agent: AutonomousAgentInstance) => {
