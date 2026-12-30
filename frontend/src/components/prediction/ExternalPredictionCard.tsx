@@ -1,3 +1,4 @@
+import { istTodayIso } from "@/lib/istTime";
 import { formatIstDate } from "@/lib/istTime";
 import { useMemo } from "react";
 import { ExternalLink } from "lucide-react";
@@ -26,7 +27,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 
-function fmtDate(iso: string | undefined): string {
+export function fmtDate(iso: string | undefined): string {
   if (!iso) return "—";
   const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
@@ -255,7 +256,12 @@ export function ExternalPredictionCard({
               Range: {fmtLevel(record.target?.low)} – {fmtLevel(record.target?.high)}
             </p>
             <p>Expected return: {formatSignedPercent(record.expected_return_pct)}</p>
-            <p>Target date: {fmtDate(record.target_date)}</p>
+            <p>
+              Target date: {fmtDate(record.target_date)}
+              {record.target_date && record.target_date.slice(0, 10) < istTodayIso() ? (
+                <span className="ml-1 font-semibold text-amber-700 dark:text-amber-400">(passed)</span>
+              ) : null}
+            </p>
           </div>
           <div className="flex flex-col gap-2 text-[12px]">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Rationale</p>

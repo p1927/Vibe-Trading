@@ -1,3 +1,4 @@
+import { istTodayIso } from "@/lib/istTime";
 import type { ExternalPredictionRecord, ExternalPredictionSnapshot, ExternalPredictionSource } from "@/lib/api";
 
 export interface StreetSummaryStats {
@@ -12,6 +13,8 @@ export interface StreetSummaryStats {
   longHorizon: { sourceId: string; mid: number }[];
   /** Records stating no target date (server `horizon_fit == null`, D398): no evidence of their horizon, listed apart. */
   undated: { sourceId: string; mid: number }[];
+  /** Target date already behind us: not counted. */
+  passed: Array<{ sourceId: string; mid: number; targetDate: string }>;
   spot: number | null;
   fetchedAt: string | null;
 }
@@ -286,9 +289,16 @@ export function computeStreetSummary(
   horizonDays: number,
 ): StreetSummaryStats {
   const visible = filterVisiblePredictions(snapshot?.predictions);
-  const withMid = visible.flatMap((p) =>
+  const today = istTodayIso();
+  const hasMid = visible.flatMap((p) =>
     typeof p.target?.mid === "number" && Number.isFinite(p.target.mid) ? [{ record: p, mid: p.target.mid }] : [],
   );
+  // a target date behind us is no longer a forecast, however well it fitted the horizon when published
+  const past = (r: ExternalPredictionRecord) => Boolean(r.target_date) && r.target_date!.slice(0, 10) < today;
+  const passed = hasMid
+    .filter((x) => past(x.record))
+    .map((x) => ({ sourceId: x.record.source_id, mid: x.mid, targetDate: x.record.target_date! }));
+  const withMid = hasMid.filter((x) => !past(x.record));
   // D398, decided by the server (`horizon_fit`): only a record whose stated date fits the window counts; a year-out
   // target (false) and an undated one (null/absent: never assumed to fit) are listed apart, not in range or median
   const listed = (keep: (r: ExternalPredictionRecord) => boolean) =>
@@ -309,6 +319,7 @@ export function computeStreetSummary(
     targetMedian: mids.length ? (mids[(mids.length - 1) >> 1] + mids[mids.length >> 1]) / 2 : null,
     longHorizon,
     undated,
+    passed,
     spot: typeof spot === "number" ? spot : null,
     fetchedAt: snapshotDisplayUpdatedAt(snapshot),
   };

@@ -163,3 +163,16 @@ describe("a source never fetched", () => {
     expect(filterIssuePredictions([record as ExternalPredictionRecord])).toEqual([]);
   });
 });
+
+describe("computeStreetSummary: a passed target date", () => {
+  it("is listed apart, not counted in the range or median", () => {
+    const rec = (source_id: string, mid: number, target_date: string) =>
+      ({ source_id, horizon_days: 14, target: { mid }, target_date, fetch_status: "ok", horizon_fit: true }) as unknown as ExternalPredictionRecord;
+    const s = computeStreetSummary(
+      { predictions: [rec("old", 25600, "2020-01-31"), rec("live", 23500, "2099-01-19")], sources: [] } as unknown as ExternalPredictionSnapshot,
+      14,
+    );
+    expect([s.countedCount, s.targetMedian]).toEqual([1, 23500]);
+    expect(s.passed).toEqual([{ sourceId: "old", mid: 25600, targetDate: "2020-01-31" }]);
+  });
+});
