@@ -300,6 +300,7 @@ function BrokerRow({
       onRefresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : i18n.t("runnerStatus.runnerControlFailed"));
+      onRefresh(); // the runner may have started or stopped anyway
     } finally {
       togglingRef.current = false;
       setBusy(false);

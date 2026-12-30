@@ -1751,7 +1751,8 @@
     "retry": "Retry connection",
     "requestFailed": "Cannot reach the API server. Check that it is running and that your network connection is available.",
     "requestTimeout": "The request timed out. Check the server connection, then try again.",
-    "requestTimeoutMutation": "The request timed out. The server may still be processing it; check the current state before trying again."
+    "requestTimeoutMutation": "The request timed out. The server may still be processing it; check the current state before trying again.",
+    "requestFailedMutation": "The connection was lost. The server may have received the request; check the current state before trying again."
   },
   "welcome": {
     "tasks": {

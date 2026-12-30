@@ -1751,7 +1751,8 @@
     "retry": "Verbindung erneut versuchen",
     "requestFailed": "Der API-Server ist nicht erreichbar. Prüfe, ob er läuft und eine Netzwerkverbindung besteht.",
     "requestTimeout": "Die Anfrage hat das Zeitlimit überschritten. Prüfe die Serververbindung und versuche es erneut.",
-    "requestTimeoutMutation": "Die Anfrage hat das Zeitlimit überschritten. Der Server verarbeitet sie möglicherweise noch; prüfe den aktuellen Status, bevor du es erneut versuchst."
+    "requestTimeoutMutation": "Die Anfrage hat das Zeitlimit überschritten. Der Server verarbeitet sie möglicherweise noch; prüfe den aktuellen Status, bevor du es erneut versuchst.",
+    "requestFailedMutation": "Die Verbindung wurde unterbrochen. Der Server hat die Anfrage möglicherweise erhalten; prüfen Sie den aktuellen Stand, bevor Sie es erneut versuchen."
   },
   "welcome": {
     "tasks": {

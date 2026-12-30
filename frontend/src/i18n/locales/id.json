@@ -1751,7 +1751,8 @@
     "retry": "Coba sambungkan lagi",
     "requestFailed": "Tidak dapat menghubungi server API. Pastikan server berjalan dan koneksi jaringan tersedia.",
     "requestTimeout": "Waktu permintaan habis. Periksa koneksi server, lalu coba lagi.",
-    "requestTimeoutMutation": "Waktu permintaan habis. Server mungkin masih memprosesnya; periksa status saat ini sebelum mencoba lagi."
+    "requestTimeoutMutation": "Waktu permintaan habis. Server mungkin masih memprosesnya; periksa status saat ini sebelum mencoba lagi.",
+    "requestFailedMutation": "Koneksi terputus. Server mungkin sudah menerima permintaan; periksa status saat ini sebelum mencoba lagi."
   },
   "welcome": {
     "tasks": {

@@ -84,7 +84,9 @@ async function performRequest<T>(
     }
     if (options.signal?.aborted || error instanceof ApiError) throw error;
     if (error instanceof TypeError) {
-      throw new ApiError(i18n.t("connection.requestFailed"), 0, "network_error");
+      // A dropped connection does not prove a write never arrived.
+      const mutation = options.method && !["GET", "HEAD"].includes(options.method.toUpperCase());
+      throw new ApiError(i18n.t(mutation ? "connection.requestFailedMutation" : "connection.requestFailed"), 0, "network_error");
     }
     throw error;
   }
@@ -117,7 +119,8 @@ export function writeOutcomeUnknown(err: unknown): boolean {
  * server's own "Order outcome unknown"), else `null`: resending it could place it twice. */
 export function orderOutcomeUnknown(err: unknown): string | null {
   if (!(err instanceof ApiError)) return null;
-  if (err.status === 0) return "No response from the server — the order status is unknown. Check your positions before retrying.";
+  // 500 / 504: a gateway or a crash after the send, not the server refusing the basket (that is 4xx, 502, 503).
+  if (err.status === 0 || err.status === 500 || err.status === 504) return "No response from the server — the order status is unknown. Check your positions before retrying.";
   return err.status === 502 && err.message.startsWith("Order outcome unknown") ? err.message : null;
 }
 

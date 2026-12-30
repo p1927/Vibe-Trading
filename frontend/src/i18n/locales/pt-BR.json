@@ -1751,7 +1751,8 @@
     "retry": "Tentar conexão novamente",
     "requestFailed": "Não foi possível conectar ao servidor API. Verifique se ele está em execução e se há conexão de rede.",
     "requestTimeout": "A solicitação excedeu o tempo limite. Verifique a conexão com o servidor e tente novamente.",
-    "requestTimeoutMutation": "A solicitação excedeu o tempo limite. O servidor ainda pode estar processando; verifique o estado atual antes de tentar novamente."
+    "requestTimeoutMutation": "A solicitação excedeu o tempo limite. O servidor ainda pode estar processando; verifique o estado atual antes de tentar novamente.",
+    "requestFailedMutation": "A conexão foi perdida. O servidor pode ter recebido a solicitação; verifique o estado atual antes de tentar novamente."
   },
   "welcome": {
     "tasks": {
