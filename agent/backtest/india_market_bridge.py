@@ -89,6 +89,26 @@ def cash_exchange_txn(symbol: str, day) -> float | None:
         return None
 
 
+def cash_broker_fees(notional: float, product: str) -> tuple[float, float]:
+    """Brokerage and delivery-sale DP fee (both before GST) of Trade's default broker preset on one cash order.
+
+    Args:
+        notional: Traded value in INR.
+        product: ``CNC`` (delivery) or ``MIS`` (intraday).
+
+    Returns:
+        ``(brokerage, dp)``; zeros in a standalone checkout without the Trade stack, which has no preset.
+    """
+    from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
+
+    if trade_repo_root() is None:
+        return 0.0, 0.0
+    ensure_trade_stack_path()
+    from trade_integrations.dataflows.broker_charges.calculate import equity_broker_fees
+
+    return equity_broker_fees(notional, product=product)
+
+
 def option_order_charges(underlying: str, side: str, premium: float, units: float, day) -> float:
     """Charges of one executed Indian option order, at the rates of ``day``.
 

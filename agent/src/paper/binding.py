@@ -84,7 +84,8 @@ class Binding:
         overrides[market] = {
             k: str(decimal(config[k]))
             for k, value in schedule_defaults("engine", market).items()
-            if k in config and decimal(config[k]) != decimal(value)
+            # India's brokerage and DP default to the broker preset, so a stated 0 is an override too.
+            if k in config and (k in ("in_brokerage", "in_dp_charge") or decimal(config[k]) != decimal(value))
         }
         snapshot(account["fee_schedule"], market, overrides[market])
         lots = evidence_json(account["hk_lot_sizes"])
