@@ -9563,7 +9563,7 @@ export interface AdvisoryConfidence {
   is_stale: boolean;
 }
 
-/** One ranked, scenario-weighted candidate strategy from `score_ranked_strategies` —
+/** One ranked candidate strategy from `score_ranked_strategies` —
  * a thinner shape than the options-selector `SelectorCandidate` (no legs/PoP/max-profit,
  * just the net expected-value figures the ranker itself scores candidates on). */
 export interface AdvisoryCandidate {
