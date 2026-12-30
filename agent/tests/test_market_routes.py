@@ -50,7 +50,6 @@ def test_routes_inherit_auth(client):
 
 
 def test_news_filters_provider_markup_links_and_duplicates(client, monkeypatch):
-    market._news.cache_clear()
     rows = [
         dict(title="<em>财经</em>日报", url="https://example.org/1", published="2026-01-01 09:00:00"),
         dict(title="Stale duplicate", url="https://example.org/1", published="2025-01-01 10:00:00"),
@@ -67,7 +66,6 @@ def test_news_filters_provider_markup_links_and_duplicates(client, monkeypatch):
     assert data["articles"][1]["snippet"] is None
     assert data["articles"][1]["published"] == "2026-01-01T01:00:00+00:00"
     assert data["articles"][2]["published"] is None
-    market._news.cache_clear()
 
 
 def test_news_qualifies_bare_ticker_and_hides_diagnostics(client, monkeypatch):
@@ -77,7 +75,6 @@ def test_news_qualifies_bare_ticker_and_hides_diagnostics(client, monkeypatch):
         calls.append(kw["code"])
         return json.dumps(dict(ok=False, error="private details"))
 
-    market._news.cache_clear()
     monkeypatch.setattr(market.StockNewsTool, "execute", execute)
     assert client.get("/api/market/news?symbol=BTC-USDT").status_code == 422
     response = client.get("/api/market/news?symbol=spy")
@@ -158,14 +155,12 @@ def test_nifty_news_reads_the_hub_not_a_us_vendor(client, monkeypatch):
             dict(title="No link", url=""),
         ]
 
-    market._news.cache_clear()
     monkeypatch.setattr(replay_gate, "current_headlines", headlines)
     monkeypatch.setattr(market.StockNewsTool, "execute", lambda *a, **kw: pytest.fail("Unexpected vendor call"))
     data = client.get("/api/market/news?symbol=NIFTY").json()
     assert (seen["ticker"], seen["market"]) == ("NIFTY", "IN")
     assert [(a["title"], a["source"], a["published"]) for a in data["articles"]] == [
         ("RBI holds rates", "Mint", "2026-12-29T04:00:00+00:00"), ("Day only", "rss", None)]
-    market._news.cache_clear()
 
 
 def test_hub_news_is_not_cached_across_a_replay_arm(client, monkeypatch):
@@ -174,10 +169,7 @@ def test_hub_news_is_not_cached_across_a_replay_arm(client, monkeypatch):
 
     story = dict(title="Live story", url="https://example.in/live", source="rss")
     hub = [[story], []]  # before the replay is armed, and after
-    market._news.cache_clear()
-    monkeypatch.setattr(market, "monotonic", lambda: 0.0)
     monkeypatch.setattr(replay_gate, "current_headlines", lambda **_: hub.pop(0))
     url = "/api/market/news?symbol=NIFTY"
     assert [a["title"] for a in client.get(url).json()["articles"]] == ["Live story"]
     assert client.get(url).json()["articles"] == []
-    market._news.cache_clear()
