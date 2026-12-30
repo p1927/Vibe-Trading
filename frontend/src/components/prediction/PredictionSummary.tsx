@@ -91,7 +91,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       ? `Live ledger · ${sampleCount} matured forecasts (all horizons) · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan}${ledger.zeroMae != null ? `; forecasting no move: ${ledger.zeroMae.toFixed(2)}%` : ""})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan}${ledger.hitCalls != null ? `, on ${ledger.hitCalls} directional calls` : ""}${ledger.upRate != null ? `; market rose in ${Math.round(ledger.upRate * 100)}% of them` : ""})` : ""}`
       : null;
   const walkForwardLine =
-    walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS · ${evalCount} eval rows` : null;
+    walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS (macro model only, not the full headline) · ${evalCount} eval rows` : null;
   const accuracySub =
     [walkForwardLine, ledgerLine].filter(Boolean).join(" · ") || "Forecasts need horizon to mature; calibration runs nightly";
 
@@ -301,7 +301,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           Calibrated direction confidence is modest (
           {direction.value != null ? `${Math.round(direction.value * 100)}%` : "—"}) — raw model score{" "}
           {modelDirectionScore != null ? `${Math.round(Number(modelDirectionScore) * 100)}%` : "—"} is capped to
-          {walkForwardHit != null ? `walk-forward OOS hit rate (${Math.round(Number(walkForwardHit) * 100)}%)` : "the calibrated hit rate"}.
+          {walkForwardHit != null ? `walk-forward OOS hit rate of the macro model (${Math.round(Number(walkForwardHit) * 100)}%)` : "the calibrated hit rate"}.
         </div>
       ) : null}
       {/* Columns follow this column's width, not the viewport: the activity panel narrows it. */}
