@@ -15,18 +15,6 @@ from src.factors.universes.spec import BenchUniverse
 
 logger = logging.getLogger(__name__)
 
-# Hand-picked Nifty 50 representatives when nselib constituent list is unavailable.
-_NIFTY50_FALLBACK_CODES = [
-    "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "ITC", "SBIN", "BHARTIARTL",
-    "KOTAKBANK", "LT", "HINDUNILVR", "AXISBANK", "BAJFINANCE", "ASIANPAINT", "MARUTI",
-    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NESTLEIND", "WIPRO", "HCLTECH", "POWERGRID",
-    "NTPC", "TATAMOTORS", "M&M", "ADANIENT", "JSWSTEEL", "TATASTEEL", "COALINDIA",
-    "ONGC", "GRASIM", "TECHM", "HDFCLIFE", "SBILIFE", "BAJAJFINSV", "INDUSINDBK",
-    "CIPLA", "DRREDDY", "APOLLOHOSP", "EICHERMOT", "HEROMOTOCO", "BRITANNIA",
-    "DIVISLAB", "TATACONSUM", "BPCL", "HINDALCO", "ADANIPORTS", "LTIM", "BEL",
-]
-
-
 def _load_nifty50_stock_simulator(code: str, start: str, end: str) -> "pd.DataFrame | None":
     """Recorded OHLCV for one NIFTY 50 constituent via the same
     stock_simulator loader the OHLCV registry chain uses (``FALLBACK_CHAINS
@@ -70,13 +58,15 @@ def _load_nifty50_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
         symbols = [row.symbol.upper().strip() for row in rows if row.symbol]
     except PROGRAMMING_ERRORS:
         raise
-    except Exception as exc:  # noqa: BLE001 — a vendor tier failed: the hand-picked roster below, disclosed in _meta
+    except Exception as exc:  # noqa: BLE001 — a vendor tier failed: the declared roster below, disclosed in _meta
         logger.warning("nifty50 constituent load failed (%s); using fallback", exc)
 
     if not symbols:
-        symbols = list(_NIFTY50_FALLBACK_CODES)
-        constituent_source = "hand-picked fallback"
-        logger.warning("nifty50: using %d-name fallback (degraded run)", len(symbols))
+        from trade_integrations.factors.universes import NIFTY50_DECLARED_SYMBOLS  # the one declared roster
+
+        symbols = list(NIFTY50_DECLARED_SYMBOLS)
+        constituent_source = "declared roster fallback"
+        logger.warning("nifty50: using the %d-name declared roster (degraded run)", len(symbols))
 
     from trade_integrations.dataflows.index_research.alpha_bridge.india_ohlcv import (
         load_symbol_ohlcv,
