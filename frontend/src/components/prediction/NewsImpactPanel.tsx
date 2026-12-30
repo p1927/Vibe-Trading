@@ -337,6 +337,12 @@ export function NewsImpactPanel({
           </p>
         ))}
 
+      {summary?.staging_union_error ? (
+        <p className="text-[11px] text-amber-700 dark:text-amber-400">
+          Queued headlines could not be read — this list may be missing the newest ones.
+        </p>
+      ) : null}
+
       {report?.top_factors_error ? (
         // a failed ranking read is not "no factor is moving Nifty"
         <p className="text-[11px] text-red-600 dark:text-red-400">
