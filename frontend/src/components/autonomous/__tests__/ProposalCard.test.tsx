@@ -31,4 +31,13 @@ describe("AutonomousAgentProposalCard", () => {
     rerender(<AutonomousAgentProposalCard proposal={proposal({ mandate_config: { allowed_instruments: ["options"] } })} onAdjust={() => {}} />);
     expect(instruments()).toHaveTextContent("Options");
   });
+
+  it("shows every limit it will enforce before the person confirms", () => {
+    const constraints = { max_lots: 2, trailing_stop_inr: 1000, max_hold_minutes: 2880, max_losses: 2, entry_from: "10:00", entry_until: "14:00" };
+    render(<AutonomousAgentProposalCard proposal={proposal({ constraints })} onAdjust={() => {}} />);
+    for (const [label, value] of [["Max lots", "2"], ["Trailing stop", "1,000"], ["Max holding time", "2 day(s)"],
+      ["Stops entering after", "2 losses in total"], ["Entries only", "10:00 to 14:00"]]) {
+      expect(screen.getByText(label).nextElementSibling).toHaveTextContent(value);
+    }
+  });
 });

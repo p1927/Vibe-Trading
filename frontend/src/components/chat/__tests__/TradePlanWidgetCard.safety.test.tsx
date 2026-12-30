@@ -149,6 +149,16 @@ describe("TradePlanWidgetCard order safety", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it("an approval whose reply is lost re-reads the plan", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "approveAutonomousPlan").mockRejectedValue(new ApiError("connection lost", 0));
+    const changed = vi.fn();
+    render(<TradePlanWidgetCard widget={planWidget} autonomousMode approvalState="pending" agentId="a1" onPlanApprovalChange={changed} />);
+    fireEvent.click(await screen.findByText(/Approve & start watching/));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve plan" }));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+  });
+
   it("cancelling the approve confirm sends nothing", async () => {
     vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
     const approve = vi.spyOn(api, "approveAutonomousPlan").mockResolvedValue({ status: "ok" } as never);

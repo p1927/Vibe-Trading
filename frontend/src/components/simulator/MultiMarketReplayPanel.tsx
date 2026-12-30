@@ -135,11 +135,16 @@ export function MultiMarketReplayPanel() {
       });
   }, []);
 
+  // Read on open: a session armed before this tab mounted must show, with its Pause and Stop.
   useEffect(() => {
-    if (!status) return;
+    refreshStatus();
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    if (!status && !statusError) return;
     const interval = window.setInterval(refreshStatus, 5_000);
     return () => window.clearInterval(interval);
-  }, [status, refreshStatus]);
+  }, [status, statusError, refreshStatus]);
 
   const toggleMarket = (code: string) => {
     setSelected((prev) => (prev.includes(code) ? prev.filter((m) => m !== code) : [...prev, code]));
@@ -424,7 +429,7 @@ export function MultiMarketReplayPanel() {
               <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
                 Speed
                 <ReplaySpeedSelect
-                  value={speed}
+                  value={status.clock.speed}
                   onChange={applySpeed}
                   disabled={busy}
                   className="rounded border bg-background px-1 py-0.5 text-[11px]"

@@ -1751,7 +1751,8 @@
     "retry": "Reintentar conexión",
     "requestFailed": "No se puede conectar con el servidor API. Comprueba que esté en funcionamiento y que haya conexión de red.",
     "requestTimeout": "La solicitud agotó el tiempo de espera. Comprueba la conexión con el servidor y vuelve a intentarlo.",
-    "requestTimeoutMutation": "La solicitud agotó el tiempo de espera. El servidor podría seguir procesándola; comprueba el estado actual antes de reintentar."
+    "requestTimeoutMutation": "La solicitud agotó el tiempo de espera. El servidor podría seguir procesándola; comprueba el estado actual antes de reintentar.",
+    "requestFailedMutation": "Se perdió la conexión. Es posible que el servidor haya recibido la solicitud; compruebe el estado actual antes de volver a intentarlo."
   },
   "welcome": {
     "tasks": {

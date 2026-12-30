@@ -188,4 +188,18 @@ describe("MarketReplayPanel", () => {
     expect(Array.from(speed.querySelectorAll("option")).map((o) => o.value)).toEqual(["1", "2", "5"]);
     expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   });
+
+  it("re-reads the status after a failed first read, and shows the armed clock's speed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    apiMock.getMarketReplayCalendar.mockResolvedValue(CALENDAR);
+    apiMock.getMultiMarketStatus
+      .mockRejectedValueOnce(new MockApiError("bad gateway", 502))
+      .mockResolvedValue({ ...STATUS, clock: { ...STATUS.clock, speed: 5 } });
+    render(<MarketReplayPanel country="US" label="US" />);
+    await screen.findByTestId("market-replay-status-error");
+    await vi.advanceTimersByTimeAsync(5_500);
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect((screen.getByLabelText("Replay speed") as HTMLSelectElement).value).toBe("5");
+    vi.useRealTimers();
+  });
 });

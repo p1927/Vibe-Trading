@@ -128,7 +128,9 @@ export function SimulatorReplayClock({
 }) {
   const [status, setStatus] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState<"pause" | "resume" | "stop" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // Separate from `actionError`: a good poll clears only this one, never a refused Stop / Pause / seek.
+  const [pollError, setPollError] = useState<string | null>(null);
   const [scrubPct, setScrubPct] = useState<number | null>(null);
   const [seeking, setSeeking] = useState(false);
   const [coverage, setCoverage] = useState<Set<number>>(() => new Set());
@@ -161,7 +163,7 @@ export function SimulatorReplayClock({
         const res = await api.getReplayStatus();
         if (!controller.signal.aborted) {
           setStatus(res.replay ?? null);
-          setError(null);
+          setPollError(null);
           const clockInfo = res.replay?.clock as Record<string, unknown> | undefined;
           nextDelayMs = replayPollMs(
             typeof clockInfo?.speed === "number" ? clockInfo.speed : undefined,
@@ -169,7 +171,7 @@ export function SimulatorReplayClock({
         }
       } catch (err) {
         if (!controller.signal.aborted) {
-          setError(friendlyError(err));
+          setPollError(friendlyError(err));
         }
       } finally {
         inFlight = false;
@@ -201,6 +203,8 @@ export function SimulatorReplayClock({
   const loop = clock.loop === true;
   const paused = clock.paused === true;
   const completed = clock.completed === true;
+  const unread = status === null; // no status answer yet: neither "Running" nor a speed is known
+  const error = actionError ?? pollError;
   const replayDate =
     typeof clock.replay_date === "string" ? clock.replay_date : armedRange?.start ?? null;
   const weekDates = Array.isArray(clock.week_dates) ? (clock.week_dates as string[]) : [];
@@ -277,12 +281,12 @@ export function SimulatorReplayClock({
 
   async function commitSeek(target: number) {
     setSeeking(true);
-    setError(null);
+    setActionError(null);
     try {
       const res = await api.seekReplay(pctToHHMMSS(target));
       setStatus(res.replay ?? null);
     } catch (err) {
-      setError(friendlyError(err));
+      setActionError(friendlyError(err));
     } finally {
       setSeeking(false);
       setScrubPct(null);
@@ -311,7 +315,7 @@ export function SimulatorReplayClock({
 
   async function handle(action: "pause" | "resume" | "stop") {
     setBusy(action);
-    setError(null);
+    setActionError(null);
     try {
       const res =
         action === "pause" ? await api.pauseReplay() :
@@ -320,7 +324,7 @@ export function SimulatorReplayClock({
       setStatus(res.replay ?? null);
       if (action === "stop") onStop();
     } catch (err) {
-      setError(err instanceof Error ? friendlyError(err) : `${action} failed`);
+      setActionError(err instanceof Error ? friendlyError(err) : `${action} failed`);
     } finally {
       setBusy(null);
     }
@@ -385,18 +389,22 @@ export function SimulatorReplayClock({
           <span
             className={cn(
               "rounded-full px-2 py-0.5 text-[10px] font-medium",
-              paused
+              unread
+                ? "bg-muted text-muted-foreground"
+                : paused
                 ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                 : completed
                 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                 : "bg-blue-500/15 text-blue-700 dark:text-blue-300",
             )}
           >
-            {paused ? "Paused" : completed ? "Day ended" : "Running"}
+            {unread ? "Status unknown" : paused ? "Paused" : completed ? "Day ended" : "Running"}
           </span>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {speed}×{loop ? " · loop" : ""}
-          </span>
+          {unread ? null : (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {speed}×{loop ? " · loop" : ""}
+            </span>
+          )}
         </div>
       </div>
 

@@ -152,7 +152,7 @@ export function PositionsBoard() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold">Positions</h1>
@@ -163,13 +163,15 @@ export function PositionsBoard() {
             only — no auto-trigger or exit decision happens here.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
           <select
             value={agentId}
             onChange={(e) => setAgentId(e.target.value)}
-            className="rounded-md border bg-background px-3 py-2 text-sm"
+            className="min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
           >
-            {agents.length === 0 ? <option value="">No agents</option> : null}
+            {agents.length === 0 ? (
+              <option value="">{agentsLoaded ? "No agents" : error ? "Agents not loaded" : "Loading agents…"}</option>
+            ) : null}
             {agents.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name || a.id}

@@ -477,7 +477,7 @@ export function Portfolio() {
 
         {error ? <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 p-4 text-sm text-danger"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div> : null}
         {refreshing && refreshState ? <RefreshProgress state={refreshState} settings={portfolioSettings} /> : null}
-        {loading ? <div className="flex h-56 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : null}
+        {loading ? <div role="status" className="flex h-56 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-6 w-6 animate-spin" />{t("desk.loading")}</div> : null}
 
         {!loading && !missingSettings && <PortfolioReview key={snapshot?.snapshot_id + displayCurrency} snapshot={snapshot} proposal={draft?.id === snapshot?.snapshot_id ? draft?.targets : undefined} />}
         {!loading && !missingSettings && !snapshot && <><AccountComparison /><JournalAttribution currencies={displayCurrencies} /></>}

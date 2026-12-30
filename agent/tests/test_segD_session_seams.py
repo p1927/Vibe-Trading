@@ -177,3 +177,13 @@ def test_disposition_effect_with_intraday_winners_is_not_a_fabricated_high() -> 
     assert out["severity"] == "low" and out["ratio_loss_to_win_hold"] is None
     rts = pd.DataFrame({"pnl": [100.0, -80.0], "hold_days": [2.0, 5.0]})
     assert _disposition_effect(rts)["severity"] == "high"
+
+
+def test_chain_tool_takes_the_broker_lot_when_the_dated_table_is_behind(monkeypatch) -> None:
+    from trade_integrations.stock_simulator import master_contract as mc
+
+    from src.tools import india_options_chain_tool as t
+
+    monkeypatch.setattr(mc, "listed_lotsize", lambda symbol, expiry: 999)
+    monkeypatch.setattr("trade_integrations.observability.hooks.safe_emit", lambda *a, **k: None)
+    assert t._lot_size_for("NIFTY", "2025-01-02") == 999

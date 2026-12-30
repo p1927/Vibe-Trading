@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   api,
   type AgentIntentSnapshot,
+  type AutonomousAgentConstraints,
   type AutonomousAgentProposal,
   type AutonomousStackHealth,
 } from "@/lib/api";
@@ -84,6 +85,23 @@ function formatWatchCondition(cond: NonNullable<AgentIntentSnapshot["watch_condi
     return "VIX level";
   }
   return cond.kind || "condition";
+}
+
+/** The limits the person stated beyond budget and loss: shown before confirming, each is enforced on the agent. */
+function statedLimits(constraints: AutonomousAgentConstraints): [string, string][] {
+  const rows: [string, string][] = [];
+  const { max_lots: lots, max_open_positions: positions, trailing_stop_inr: trail } = constraints;
+  const { max_hold_minutes: hold, max_losses: losses } = constraints;
+  if (lots) rows.push(["Max lots", String(lots)]);
+  if (positions && positions > 1) rows.push(["Max open positions", String(positions)]);
+  if (trail) rows.push(["Trailing stop", `₹${trail.toLocaleString("en-IN")} below the best P&L`]);
+  if (hold) rows.push(["Max holding time", hold % 1440 === 0 ? `${hold / 1440} day(s)` : `${hold} min`]);
+  if (losses) {
+    const kind = constraints.max_losses_consecutive ? "losses in a row" : "losses";
+    rows.push(["Stops entering after", `${losses} ${kind}${constraints.max_losses_per_day ? " in a day" : " in total"}`]);
+  }
+  if (constraints.entry_from) rows.push(["Entries only", `${constraints.entry_from} to ${constraints.entry_until}`]);
+  return rows;
 }
 
 export function formatMoney(amount: number | null | undefined, market: "IN" | "US" | undefined): string {
@@ -323,6 +341,12 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
                 <dt className="text-muted-foreground">Confidence</dt>
                 <dd>{constraints.confidence_threshold ?? 75}% to act</dd>
               </div>
+              {statedLimits(constraints).map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
               <div>
                 <dt className="text-muted-foreground">Mode</dt>
                 <dd>{constraints.mode || "paper"}</dd>

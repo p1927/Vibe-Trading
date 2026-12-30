@@ -1065,3 +1065,26 @@ def test_pop_overlay_counts_days_to_expiry_from_the_replayed_day(
 
     assert response.status_code == 200, response.json()
     assert response.json()["expiry_days"] == 8
+
+
+def test_pop_overlay_passes_the_chain_lot_size_so_charges_are_per_order(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from trade_integrations.dataflows.options_research import pop_engine
+
+    class _Chain(_FakeChainTool):
+        envelope = _chain_envelope(expiration=_future_expiry_epoch())
+
+    seen: dict = {}
+    monkeypatch.setattr(india_options_routes, "IndiaOptionsChainTool", _Chain)
+    monkeypatch.setattr(india_options_routes, "_quantile_forecast_for_pop",
+                        lambda *a: SimpleNamespace(quantiles={}))
+    monkeypatch.setattr(pop_engine, "event_window_for_ticker", lambda *a, **k: None)
+    monkeypatch.setattr(pop_engine, "term_structure_from_chains", lambda *a, **k: None)
+    monkeypatch.setattr(pop_engine, "compute_chain_pop_overlay", lambda **kw: seen.update(kw) or {})
+
+    client.get("/options/india/pop-overlay", params={"ticker": "NIFTY"})
+
+    assert seen.get("lot_size") == 75

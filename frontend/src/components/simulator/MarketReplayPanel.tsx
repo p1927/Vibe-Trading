@@ -98,10 +98,10 @@ export function MarketReplayPanel({ country, label }: { country: string; label: 
   }, [refreshStatus]);
 
   useEffect(() => {
-    if (!status) return;
+    if (!status && !statusError) return;
     const interval = window.setInterval(refreshStatus, 5_000);
     return () => window.clearInterval(interval);
-  }, [status, refreshStatus]);
+  }, [status, statusError, refreshStatus]);
 
   const byDate = useMemo(() => new Map(days.map((d) => [d.date, d])), [days]);
 
@@ -398,7 +398,7 @@ export function MarketReplayPanel({ country, label }: { country: string; label: 
             <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
               Speed
               <ReplaySpeedSelect
-                value={speed}
+                value={status.clock.speed}
                 onChange={applySpeed}
                 disabled={busy}
                 className="rounded border bg-background px-1 py-0.5 text-[11px]"

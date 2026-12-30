@@ -560,6 +560,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       window.dispatchEvent(new Event("autonomous-agents-refresh"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Approval failed");
+      onPlanApprovalChange?.(); // a lost reply may hide an applied approval
+      window.dispatchEvent(new Event("autonomous-agents-refresh"));
     } finally {
       approvingRef.current = false;
       setApprovalLoading(false);
@@ -576,6 +578,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       window.dispatchEvent(new Event("autonomous-agents-refresh"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Reject failed");
+      onPlanApprovalChange?.();
+      window.dispatchEvent(new Event("autonomous-agents-refresh"));
     } finally {
       setApprovalLoading(false);
     }

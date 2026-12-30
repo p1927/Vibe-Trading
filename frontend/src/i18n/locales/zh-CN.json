@@ -1745,7 +1745,8 @@
     "retry": "重试连接",
     "requestFailed": "无法连接 API 服务。请检查后端是否已启动，以及网络连接是否正常。",
     "requestTimeout": "请求超时。请检查服务连接后重试。",
-    "requestTimeoutMutation": "请求超时。服务端可能仍在处理；请先检查当前状态，再决定是否重试。"
+    "requestTimeoutMutation": "请求超时。服务端可能仍在处理；请先检查当前状态，再决定是否重试。",
+    "requestFailedMutation": "连接已中断。服务器可能已收到请求；请先检查当前状态，再重试。"
   },
   "welcome": {
     "tasks": {

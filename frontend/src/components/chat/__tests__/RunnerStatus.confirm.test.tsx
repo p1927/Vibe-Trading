@@ -81,4 +81,11 @@ describe("RunnerStatus start/stop runner", () => {
     fireEvent.click(screen.getByRole("button", { name: /stop runner/i }));
     await waitFor(() => expect(apiMock.stopLiveRunner).toHaveBeenCalledTimes(1));
   });
+
+  it("a stop whose reply is lost re-reads the runner", async () => {
+    apiMock.stopLiveRunner.mockRejectedValue(new Error("connection lost"));
+    const onRefresh = open(true);
+    fireEvent.click(screen.getByRole("button", { name: /stop runner/i }));
+    await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+  });
 });

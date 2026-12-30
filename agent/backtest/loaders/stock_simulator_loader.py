@@ -146,7 +146,7 @@ def _company_daily_frame(sh: Any, symbol: str, exchange: str, start_date: str, e
     """A company's stored daily bars over the range, split/bonus-adjusted (a split is not a fall; Trade D297), or
     ``None`` unless they cover every requested session (the loader's full-range-or-omit policy). A listing with no
     adjusted close (BSE-only, before 2006) is omitted, never served as printed."""
-    from trade_integrations.nse_browser.parsers.structural_adjustments import scale_bars_to_adjusted
+    from trade_integrations.stock_simulator import scale_bars_to_adjusted
 
     rows = sh.daily_bars(symbol=_company_symbol(symbol, exchange), start=start_date, end=end_date, adjusted=True)
     if not rows:

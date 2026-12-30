@@ -1691,7 +1691,8 @@
     "retry": "Bağlantıyı yeniden dene",
     "requestFailed": "API sunucusuna ulaşılamıyor. Sunucunun çalıştığını ve ağ bağlantınızı kontrol edin.",
     "requestTimeout": "İstek zaman aşımına uğradı. Sunucu bağlantısını kontrol edip yeniden deneyin.",
-    "requestTimeoutMutation": "İstek zaman aşımına uğradı. Sunucu hâlâ işliyor olabilir; yeniden denemeden önce mevcut durumu kontrol edin."
+    "requestTimeoutMutation": "İstek zaman aşımına uğradı. Sunucu hâlâ işliyor olabilir; yeniden denemeden önce mevcut durumu kontrol edin.",
+    "requestFailedMutation": "Bağlantı koptu. Sunucu isteği almış olabilir; yeniden denemeden önce mevcut durumu kontrol edin."
   },
   "welcome": {
     "categories": {

@@ -321,6 +321,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Pause failed");
+      await load(); // the write may have been applied
     }
   };
 
@@ -340,6 +341,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
         return;
       }
       toast.error(err instanceof Error ? err.message : "Resume failed");
+      await load();
     }
   };
 
@@ -390,12 +392,14 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
               toast.success("Agent deleted and positions flattened");
             } catch (flattenErr) {
               toast.error(autonomousDeleteErrorMessage(flattenErr));
+              await load();
             }
           }
           return;
         }
       }
       toast.error(autonomousDeleteErrorMessage(err));
+      await load();
     }
   };
 
@@ -432,6 +436,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       }
     } catch (err) {
       toast.error(errorText(err, "Clear all failed"));
+      await load();
     } finally {
       setClearing(false);
     }
@@ -525,7 +530,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       {/* A failed poll leaves the last snapshot: not shown as current beside the load error. */}
       <StackHealthStrip health={loadError ? undefined : stackHealth} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <button
           type="button"
           onClick={onCreateAgent}
