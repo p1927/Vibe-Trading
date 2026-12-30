@@ -51,6 +51,9 @@ EVAL_JOB_DISPATCH_TIMEOUT_MS = 60 * 60 * 1000
 _JOB_DISPATCH_TIMEOUT_MS: dict[str, int] = {
     "index_plan_refresh": 10 * 60 * 1000,
     "index_factor_snapshot": 60 * 60 * 1000,
+    # A walk-forward over at least 730 days: 3002 s measured 2026-12-30, past the 30 min `index_` default. Keyed
+    # by type, so already-registered jobs get it too.
+    "index_track_scoreboard": 90 * 60 * 1000,
     "hub_news_entity": 20 * 60 * 1000,
     "hub_news_ingest": 10 * 60 * 1000,
     # Every autonomous_agent_* type ran in 0.1-19s live (2026-09-07 recovery-batch
