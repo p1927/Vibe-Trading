@@ -9,6 +9,8 @@ must not change any signal on or before ``t``.
 from __future__ import annotations
 
 import importlib.util
+import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -74,3 +76,49 @@ def test_harmonic_signal_bar_is_the_pivot_confirmation_bar():
             found += 1
     assert found > 0
 
+
+
+def _fake_smc():
+    """The library's shape, and its habit: every column of a row is read from bars after it."""
+
+    class smc:
+        @staticmethod
+        def swing_highs_lows(ohlc, swing_length):
+            return None
+
+        @staticmethod
+        def bos_choch(ohlc, swing_highs_lows, close_break):
+            close = ohlc["close"].to_numpy()
+            out = pd.DataFrame({"BOS": np.nan, "CHOCH": np.nan, "BrokenIndex": np.nan}, index=range(len(close)))
+            for i in range(len(close) - 3):  # a structure at i, broken (and so knowable) at i + 3
+                out.loc[i, ["BOS", "BrokenIndex"]] = [1.0 if close[i + 3] > close[i] else -1.0, i + 3]
+            return out
+
+        @staticmethod
+        def fvg(ohlc):
+            return pd.DataFrame({"FVG": np.nan}, index=range(len(ohlc)))
+
+    return types.SimpleNamespace(smc=smc)
+
+
+def test_smc_signal_lands_on_the_bar_that_broke_the_structure(monkeypatch):
+    monkeypatch.setitem(sys.modules, "smartmoneyconcepts", _fake_smc())
+    engine = _load("smc").SignalEngine(swing_length=3)
+    frame = _frame(1, bars=60)
+    full = engine.generate({"X": frame})["X"]
+    assert (full != 0).sum() > 0
+    for cut in range(10, len(frame), 7):
+        pd.testing.assert_series_equal(engine.generate({"X": frame.iloc[: cut + 1]})["X"], full.iloc[: cut + 1])
+    close = frame["close"]
+    assert full.iloc[20] == (1 if close.iloc[20] > close.iloc[17] else -1)
+
+
+def test_cross_market_weights_use_only_the_volatility_known_that_day():
+    engine = _load("cross-market-strategy").SignalEngine()
+    data = {"600000.SH": _frame(1), "BTC-USDT": _frame(2)}
+    for frame in data.values():
+        frame.iloc[200:, frame.columns.get_loc("close")] *= np.linspace(1, 3, len(frame) - 200) ** 2
+    full = engine.generate(data)
+    head = engine.generate({code: frame.iloc[:151] for code, frame in data.items()})
+    for code in data:
+        pd.testing.assert_series_equal(head[code], full[code].iloc[:151])

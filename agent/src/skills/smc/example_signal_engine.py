@@ -17,6 +17,7 @@ if sys.platform == "win32":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
+import numpy as np
 import pandas as pd
 from smartmoneyconcepts import smc
 
@@ -89,8 +90,17 @@ class SignalEngine:
         Returns:
             信号 Series（1=做多, -1=做空, 0=观望）。
         """
+        # smartmoneyconcepts reads bars on both sides of a row (a swing needs swing_length later bars, an FVG the
+        # next bar, a break is filed on the swing it breaks). So each bar is decided from the history ending at it,
+        # and only a structure broken by that very bar counts.
+        # ponytail: one library pass per bar (quadratic); an incremental detector if long histories get slow.
         signal = pd.Series(0, index=original_index)
+        for t in range(self.swing_length * 2 - 1, len(ohlc)):
+            signal.iloc[t] = self._signal_at_last_bar(ohlc.iloc[: t + 1])
+        return signal
 
+    def _signal_at_last_bar(self, ohlc: pd.DataFrame) -> int:
+        """The signal of the last bar of ``ohlc``, from those bars alone."""
         # 1) Swing 高低点检测
         swing_hl = smc.swing_highs_lows(ohlc, swing_length=self.swing_length)
 
@@ -102,22 +112,14 @@ class SignalEngine:
         # 3) FVG 公允价值缺口检测
         fvg = smc.fvg(ohlc)
 
-        # 提取信号列（NaN 填 0）
-        bos_val = bos_choch["BOS"].fillna(0).astype(int)
-        choch_val = bos_choch["CHOCH"].fillna(0).astype(int)
-        fvg_val = fvg["FVG"].fillna(0).astype(int)
-
-        # 结构信号：ChoCH 优先，BOS 补充
-        structure = choch_val.where(choch_val != 0, bos_val)
-
-        # FVG 过滤：只在 FVG 同向或中性时出信号
-        buy = (structure == 1) & (fvg_val >= 0)
-        sell = (structure == -1) & (fvg_val <= 0)
-
-        raw_signal = buy.astype(int) - sell.astype(int)
-        signal[:] = raw_signal.values
-
-        return signal
+        # 本根K线突破的结构（ChoCH 优先，BOS 补充），FVG 同向或中性时出信号
+        for i in np.flatnonzero((bos_choch["BrokenIndex"] == len(ohlc) - 1).to_numpy())[::-1]:
+            choch = bos_choch["CHOCH"].fillna(0).iloc[i]
+            structure = int(choch or bos_choch["BOS"].fillna(0).iloc[i])
+            gap = int(fvg["FVG"].fillna(0).iloc[i])
+            if structure and gap * structure >= 0:
+                return structure
+        return 0
 
 
 if __name__ == "__main__":

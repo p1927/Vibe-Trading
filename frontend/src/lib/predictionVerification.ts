@@ -19,7 +19,6 @@ export const MACRO_CORE_KEYS = [
   "nifty_pe",
   "cpi_yoy_proxy",
   "repo_rate",
-  "index_sentiment",
   "fii_idx_opt_put_call_short_ratio",
   "nifty_return_7d",
   "nifty_return_14d",

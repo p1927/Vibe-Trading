@@ -62,21 +62,18 @@ class SignalEngine:
         return sig
 
     def _vol_adjust(self, signals: dict, data_map: dict) -> dict:
+        # Each date is weighted by the volatility known on it; the last bar's alone would size every earlier
+        # date with later data.
         vols = {}
         for code, df in data_map.items():
             ret = df["close"].pct_change(fill_method=None).dropna()
-            vols[code] = (
-                ret.rolling(20).std().iloc[-1]
-                if len(ret) > 20
-                else ret.std()
-            )
+            # the last 20 returns (all of them while there are fewer)
+            vols[code] = ret.rolling(20, min_periods=2).std()
 
-        inv_vols = {c: 1.0 / (v + 1e-10) for c, v in vols.items()}
-        total_inv = sum(inv_vols.values())
+        inv_vols = 1.0 / (pd.DataFrame(vols).sort_index().ffill() + 1e-10)
+        share = inv_vols.div(inv_vols.sum(axis=1), axis=0).mul(inv_vols.count(axis=1), axis=0)
 
-        adjusted = {}
-        n = len(signals)
-        for code, sig in signals.items():
-            weight = inv_vols[code] / total_inv * n
-            adjusted[code] = (sig * weight).clip(-1.0, 1.0)
-        return adjusted
+        return {
+            code: (sig * share[code].reindex(sig.index, method="ffill").fillna(0.0)).clip(-1.0, 1.0)
+            for code, sig in signals.items()
+        }
