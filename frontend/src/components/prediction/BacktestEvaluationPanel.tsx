@@ -99,6 +99,12 @@ export function BacktestEvaluationPanel({
         </div>
       </div>
 
+      {error ? (
+        <div role="alert" className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300">
+          {error}. Showing the last successful backtest.
+        </div>
+      ) : null}
+
       {loading ? (
         <div className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-[11px] text-primary">
           Recomputing walk-forward backtest on past factor data…

@@ -175,6 +175,17 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           then run analysis again.
         </div>
       ) : null}
+      {artifact.newer_run_failed ? (
+        <div
+          role="alert"
+          data-testid="newer-run-failed"
+          className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300"
+        >
+          The run at {formatIst(artifact.newer_run_failed.at)} failed:{" "}
+          {artifact.newer_run_failed.error.replace(/^no_live_spot:\s*/, "no live price (the INDmoney token usually expired): ")}
+          . Showing the forecast from {artifact.as_of ? formatIst(artifact.as_of) : "an earlier run"}.
+        </div>
+      ) : null}
       {artifact.warnings?.length ? (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
           <p className="font-semibold">Run completed with warnings:</p>

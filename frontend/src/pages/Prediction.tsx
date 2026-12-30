@@ -71,6 +71,11 @@ const EmbeddedAgent = lazy(() =>
 import { MACRO_DRIFT_FACTORS } from "@/lib/factorHistoryUtils";
 import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
+/** Why a report read failed: the envelope's message, else the one inside an `{status: "error"}` report. */
+function failureText(res: { message?: string; report?: object | null }, fallback: string): string {
+  return statusCodeLabel(res.message || (res.report as { message?: string } | null | undefined)?.message || fallback);
+}
+
 const POLL_STORAGE_KEY = "vibe-prediction-poll-ms";
 const DEFAULT_POLL_MS = 300_000;
 const NEWS_SCENARIO_MODE = "news-scenarios";
@@ -443,11 +448,12 @@ export function Prediction() {
           includeBottomUp,
         );
         if (!isCurrent()) return;
-        if (res.report) setBacktest(res.report);
+        // `{status: "error", report: {status: "error"}}` is a failure, not a report to draw
+        if (res.report && res.status !== "error") setBacktest(res.report);
         else if (res.status === "ok") {
           setBacktestError("Backtest refresh returned no report — try again or check API logs.");
         } else {
-          setBacktestError(statusCodeLabel(res.message || "Backtest unavailable"));
+          setBacktestError(failureText(res, "Backtest unavailable"));
         }
       } catch (e) {
         if (isCurrent()) setBacktestError(e instanceof Error ? e.message : "Backtest request failed");
@@ -547,17 +553,18 @@ export function Prediction() {
           api.getIndexPredictionCounterfactual("NIFTY", refresh, 365, horizonDays),
         ]);
         if (!isCurrent()) return;
-        if (res.report) setMissAnalysis(res.report);
+        const missReport = res.status !== "error" ? res.report : undefined;
+        if (missReport) setMissAnalysis(missReport);
         else if (res.status === "ok") {
           setMissAnalysisError("Miss analysis refresh returned no report — try again or check API logs.");
         } else {
-          setMissAnalysisError(statusCodeLabel(res.message || "Miss analysis unavailable"));
+          setMissAnalysisError(failureText(res, "Miss analysis unavailable"));
         }
         const cfRows = cfRes.report?.misses ?? cfRes.report?.rows ?? null;
         setCounterfactual(cfRows);
         // the miss report alone must not read as a complete answer when its counterfactual leg failed
-        if (res.report && cfRows === null && cfRes.status !== "ok") {
-          setMissAnalysisError(`Counterfactual unavailable: ${statusCodeLabel(cfRes.message || cfRes.status)}`);
+        if (missReport && cfRows === null && cfRes.status !== "ok") {
+          setMissAnalysisError(`Counterfactual unavailable: ${failureText(cfRes, cfRes.status)}`);
         }
       } catch (e) {
         if (isCurrent()) setMissAnalysisError(e instanceof Error ? e.message : "Miss analysis request failed");

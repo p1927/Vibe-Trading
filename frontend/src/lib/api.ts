@@ -5528,6 +5528,8 @@ export interface IndexPredictionArtifact extends Omit<HubPlanArtifact, "regime" 
   asset_type?: "index";
   spot_source?: string | null;
   spot_error?: string | null;
+  /** A full run or light refresh that failed AFTER `as_of`: this forecast is not the latest attempt. */
+  newer_run_failed?: { at: string; error: string } | null;
   constituents_as_of?: string | null;
   horizon?: { name?: string; days?: number };
   regime?: IndexRegime;
