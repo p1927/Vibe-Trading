@@ -976,6 +976,7 @@ class BaseEngine(ABC):
     UNFILLED_PLAN_REASONS = (
         "no_data",
         "no_bar",
+        "no_volume",
         "execution_blocked",
         "invalid_price",
         "zero_size",
@@ -1040,7 +1041,7 @@ class BaseEngine(ABC):
         Args:
             symbol: Instrument the plan was for.
             reason: Machine-readable cause: ``no_target_weight``,
-                ``already_held``, ``no_data``, ``no_bar``,
+                ``already_held``, ``no_data``, ``no_bar``, ``no_volume``,
                 ``execution_blocked``, ``invalid_price``, ``zero_size`` or
                 ``insufficient_capital``.
             timestamp: Decision bar timestamp.
@@ -2052,6 +2053,8 @@ class BaseEngine(ABC):
                 continue
             bar = frame.loc[ts]
             if _inactive_equity_bar(symbol, bar):
+                if before is None and target_direction:
+                    self._on_plan_rejected(symbol, "no_volume", ts)
                 continue
 
             if before is None or target_direction != before.direction:

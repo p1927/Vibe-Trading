@@ -40,6 +40,9 @@ def is_india_equity(code: str) -> bool:
 
 def is_india_index(code: str) -> bool:
     """Whether ``code`` names an India index (``^NSEI``, ``NIFTY``), which has no traded volume of its own."""
+    from backtest.engines._market_hooks import strip_local_prefix
+
+    code = strip_local_prefix(code)
     if code.startswith("^"):
         return is_india_equity(code)
     if not is_india_equity(code):
@@ -51,7 +54,9 @@ def is_india_index(code: str) -> bool:
 
 def _option_root(underlying: str) -> str:
     """The exchange's option root of a backtest code (``^NSEI`` -> ``NIFTY``)."""
-    root = underlying.upper().removesuffix(".NS").removesuffix(".BO").lstrip("^")
+    from backtest.engines._market_hooks import strip_local_prefix
+
+    root = strip_local_prefix(underlying).upper().removesuffix(".NS").removesuffix(".BO").lstrip("^")
     if root == "BSESN":
         return "SENSEX"
     return {"NSEI": "NIFTY", "NIFTY50": "NIFTY", "NSEBANK": "BANKNIFTY"}.get(root, root)
