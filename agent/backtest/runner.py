@@ -478,6 +478,16 @@ _FORBIDDEN_IMPORT_MODULES = frozenset(
         # Process spawn and filesystem reach, alongside the subprocess entry
         # already above.
         "shutil",
+        # File containers that write or create without open().
+        "sqlite3",
+        "tempfile",
+        "zipfile",
+        "tarfile",
+        "gzip",
+        "bz2",
+        "lzma",
+        "shelve",
+        "dbm",
         "webbrowser",
         "gc",
     }
@@ -492,6 +502,7 @@ _FORBIDDEN_IMPORT_MODULES = frozenset(
 # layer strategies are explicitly meant to import (see the credit-analysis
 # skill). Blocking the root would take that away to close this.
 _FORBIDDEN_IMPORT_PREFIXES = (
+    "logging.handlers",
     "src.trading",
     "src.live",
     # Trade's own modules: agent records, approvals and the OpenAlgo order client.
@@ -692,6 +703,15 @@ def _reject_forbidden_pathlib_write(node: ast.Call) -> None:
     func = node.func
     if not isinstance(func, ast.Attribute):
         return
+    # On a Path reached without importing pathlib (handed over by another module).
+    if func.attr in {"unlink", "rmdir", "touch", "mkdir", "symlink_to", "hardlink_to", "chmod", "lchmod"}:
+        raise ValueError(f"Changing files via .{func.attr}() {_SCRUB_MSG}")
+    # ``Path.rename/replace(target)``: one positional argument. ``str.replace`` takes two, a frame's rename takes a
+    # mapping or keywords, so those pass.
+    if func.attr in {"rename", "replace"} and len(node.args) == 1 and not node.keywords and not isinstance(
+        node.args[0], (ast.Dict, ast.DictComp)
+    ):
+        raise ValueError(f"Moving files via .{func.attr}() {_SCRUB_MSG}")
     if func.attr in {"write_text", "write_bytes"}:
         raise ValueError(f"Writing files via .{func.attr}() {_SCRUB_MSG}")
     if func.attr != "open":
