@@ -434,7 +434,8 @@ def test_a_run_cancelled_mid_flight_does_not_end_the_jobs_schedule(tmp_path: Pat
     saved = store.get("job-1")
     assert saved.status == JobStatus.COMPLETED
     assert saved.next_run_at == 2500
-    assert saved.last_error == "cancelled by user"  # the cancel stays visible as the run's note
+    # the cancel stays visible as the run's note, and does not read as if the run had been stopped
+    assert saved.last_error == "cancel did not stop this run: it ran to the end"
     assert "_cancel_requested" not in saved.config
     assert is_due(saved, 3000)
 

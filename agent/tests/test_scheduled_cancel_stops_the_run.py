@@ -39,3 +39,27 @@ def test_a_cancelled_run_is_not_recorded_completed(tmp_path):
 
     saved = store.get("j")
     assert (saved.status, saved.execution_result) == (JobStatus.PENDING, "cancelled")
+
+
+def test_a_cancel_reaches_the_scoreboard_thread_and_nothing_is_saved(tmp_path, monkeypatch):
+    """The scheduled scoreboard recompute runs on its own thread, which did not carry the job's cancel scope."""
+    from src.trade import scoreboard_refresh
+    from trade_integrations.dataflows.index_research.prediction_algorithms.evaluator import walk_forward
+
+    monkeypatch.setattr(pc, "_jobs_root", lambda: tmp_path)
+    monkeypatch.setattr(scoreboard_refresh, "history_days", lambda key, days: days)
+    saved = []
+
+    def walk(**_):
+        pc.check_pipeline_cancel()  # the per-eval-day checkpoint
+        saved.append(True)
+
+    monkeypatch.setattr(walk_forward, "run_track_walk_forward", walk)
+    monkeypatch.setattr(walk_forward, "run_strategy_walk_forward", lambda **_: None)
+
+    with pc.pipeline_job_scope("nifty-track-scoreboard-refresh"):
+        pc.request_pipeline_cancel("user_cancel:x", job_id="nifty-track-scoreboard-refresh")
+        with pytest.raises(RuntimeError, match="user_cancel"):
+            scoreboard_refresh.refresh_and_wait("NIFTY")
+
+    assert saved == []

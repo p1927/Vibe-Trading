@@ -1124,7 +1124,9 @@ class ScheduledResearchExecutor(ForkExecutorBehaviour):
         dispatched = bool(started_row) and json.loads(started_row).get("status") == JobStatus.RUNNING.value
         if current.status == JobStatus.CANCELLED:
             # A cancel does not preempt the dispatch; it meant this one run, so the job stays on
-            # its schedule.
+            # its schedule. A run that reached no checkpoint went on to the end: the record says so.
+            if not job.last_error and job.execution_result not in ("cancelled", "failed"):
+                job.last_error = "cancel did not stop this run: it ran to the end"
             job.last_error = job.last_error or current.last_error
         elif dispatched and current.status != JobStatus.RUNNING:
             logger.info("scheduled research job %s already recovered; skipping completion write", job.id)
