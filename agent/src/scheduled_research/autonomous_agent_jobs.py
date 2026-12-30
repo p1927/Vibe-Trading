@@ -498,7 +498,8 @@ async def _dispatch_autonomous_job_inner(job: ScheduledResearchJob) -> None:
         }:
             logger.info("skip scheduled research for %s (alert-only policy)", agent_id)
             return
-        await dispatch_full_reasoning(agent_id, turn_kind="research")
+        # A run repeated for the same slot (a restart leaves it due) sends the same message id.
+        await dispatch_full_reasoning(agent_id, turn_kind="research", occurrence=f"{job.id}:{job.next_run_at}")
         return
 
     raise ValueError(f"unsupported autonomous job_type: {job_type!r} (job {job.id})")
