@@ -123,7 +123,7 @@ missing, reload the history or check the expiry before rerunning.
 
 Key fields:
 - `engine` must be set to `"options"` so the runner selects the option backtest engine
-- `options_config.risk_free_rate`: risk-free rate, default `0.05`
+- `options_config.risk_free_rate`: risk-free rate. Default `0.07` (the INR rate) when every code is Indian (`NIFTY`, `.NS`, `.BO`), else `0.05`; leave it out for India rather than copy the example above
 - `options_config.iv_source`: volatility source, currently supports `"historical"` (30-day rolling historical volatility computed from underlying closes)
 - `options_config.contract_multiplier`: contract multiplier, default `1.0`
 - `options_config.same_day_fill`: `false` (default) fills a signal dated T on its underlying's own next bar close; `true` restores the legacy same-date fill (signal and fill share the underlying's T close and IV). Dates come from the underlying's own bars, not from other codes in the run: a signal dated a day its underlying has no bar is recorded as a `reject` (`underlying has no bar on the signal date`), and an open whose fill bar falls after expiry is rejected (`option expired before the fill bar`)

@@ -5,8 +5,20 @@ import { api } from "@/lib/api";
 import type { OptionsLabParams, OptionsPayoffResponse } from "@/lib/options";
 import { OptionsLab } from "../OptionsLab";
 
-// The page reads ?view= (fork: Nifty positioning tab), so it needs a router.
-const render = (ui: React.ReactElement) => baseRender(ui, { wrapper: MemoryRouter });
+// The page reads ?view= (fork: Nifty positioning tab), so it needs a router. It opens on India; these tests work
+// the US market, picked before the first debounced analysis.
+const render = (ui: React.ReactElement) => {
+  const page = baseRender(ui, { wrapper: MemoryRouter });
+  const market = screen.getByRole("combobox", { name: "Market" }) as HTMLSelectElement;
+  if (market.value !== "us") fireEvent.change(market, { target: { value: "us" } });
+  return page;
+};
+// India panels mount for the moment before the switch.
+vi.mock("@/components/options/IndiaUnderlyingSelect", () => ({ IndiaUnderlyingSelect: () => null }));
+vi.mock("@/components/options/IndiaStrategyPanel", () => ({ IndiaStrategyPanel: () => null }));
+vi.mock("@/components/options/IndiaPopOverlayPanel", () => ({ IndiaPopOverlayPanel: () => null }));
+vi.mock("@/components/options/IndiaSelectorPanel", () => ({ IndiaSelectorPanel: () => null }));
+vi.mock("@/components/options/OptionsLedgerMissesPanel", () => ({ OptionsLedgerMissesPanel: () => null }));
 
 vi.mock("@/lib/api", () => ({ api: { analyzeOptionsPayoff: vi.fn() } }));
 vi.mock("@/components/options/StrategyBuilder", () => ({ StrategyBuilder: ({ params, onParamsChange }: { params: OptionsLabParams; onParamsChange: (p: OptionsLabParams) => void }) => <button onClick={() => onParamsChange({ ...params, entry_spot: params.entry_spot + 10 })}>Edit spot</button> }));

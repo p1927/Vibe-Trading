@@ -39,3 +39,11 @@ it("prices India at the INR risk-free rate and labels the portfolio overlay INR,
   expect(overlay.rate).toBe(0.07);
   expect(overlay.legs.map((leg: { currency: string }) => leg.currency)).toEqual(["INR"]);
 });
+
+it("opens on India: INR rate, per-unit until the chain names the lot, never the US contract", async () => {
+  render(<OptionsLab />, { wrapper: MemoryRouter });
+  expect(screen.getByRole("combobox", { name: "Market" })).toHaveValue("india_equity");
+  await waitFor(() =>
+    expect(vi.mocked(api.analyzeOptionsPayoff).mock.lastCall?.[0]).toMatchObject({ entry_spot: 24000, multiplier: 1, risk_free_rate: 0.07 }),
+  );
+});

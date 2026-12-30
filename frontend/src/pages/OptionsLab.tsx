@@ -108,20 +108,30 @@ export function OptionsLab() {
   );
 }
 
+/** The page opens on the product's market. */
+const INITIAL_MARKET: MarketId = "india_equity";
+
+/** What a market fixes before any chain loads. 100 is the US contract; India's lot comes from the chain, and until
+ * it does, figures are per unit. */
+function marketParams(market: MarketId, params: OptionsLabParams): OptionsLabParams {
+  const multiplier = market === "us" ? DEFAULT_PARAMS.multiplier : 1;
+  return { ...params, multiplier, risk_free_rate_pct: MARKETS[market].riskFreeRatePct };
+}
+
 function StrategyLab() {
   const { t, i18n } = useTranslation();
 
   const [draft, setDraft] = useAnalysisState("options", {
     label: null as string | null,
     alternatives: null as PayoffAlternative[] | null,
-    params: DEFAULT_PARAMS as OptionsLabParams,
-    legs: buildPresetLegs("long_call", DEFAULT_PARAMS.entry_spot) ?? [],
+    params: marketParams(INITIAL_MARKET, { ...DEFAULT_PARAMS, entry_spot: MARKETS[INITIAL_MARKET].defaultSpotGuess }),
+    legs: buildPresetLegs("long_call", MARKETS[INITIAL_MARKET].defaultSpotGuess) ?? [],
     activePresetId: "long_call" as string | null,
     result: null as OptionsPayoffResponse | null,
     resultRequest: null as OptionsPayoffRequest | null,
     updatedAt: "",
     // Page-level market/source: governs the live chain browser and the India panels.
-    market: "us" as MarketId,
+    market: INITIAL_MARKET as MarketId,
     source: "stock_simulator" as IndiaOptionsSource,
     underlying: "NIFTY",
     /** Ticker whose chain supplied `params.multiplier`; null when it is not a chain's lot. */
@@ -202,10 +212,7 @@ function StrategyLab() {
   // Snap entry_spot/strikes and the multiplier to a market-appropriate scale on switch; the chain's
   // onChainMeta then refines both to the real spot and lot size.
   const setMarket = (market: MarketId) => {
-    // 100 is the US contract. India's lot comes from the chain; until it does, figures are per unit.
-    const multiplier = market === "us" ? DEFAULT_PARAMS.multiplier : 1;
-    const { riskFreeRatePct: risk_free_rate_pct } = MARKETS[market];
-    setDraft((d) => ({ ...d, market, lotTicker: null, params: { ...d.params, multiplier, risk_free_rate_pct } }));
+    setDraft((d) => ({ ...d, market, lotTicker: null, params: marketParams(market, d.params) }));
     applySpot(MARKETS[market].defaultSpotGuess);
   };
 

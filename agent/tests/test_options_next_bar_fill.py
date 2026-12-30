@@ -376,3 +376,33 @@ def test_missing_last_session_cannot_leave_expired_position_open(tmp_path: Path)
     # The loader stops on Jan 6 while the requested end and expiry are Jan 7.
     with pytest.raises(ValueError, match="Missing valid expiry close for SPY on 2025-01-07"):
         _run(tmp_path, date="2025-01-01", expiry="2025-01-07")
+
+
+@pytest.mark.parametrize(
+    ("codes", "rate"), [(["NIFTY", "RELIANCE.NS"], 0.07), (["SPY"], 0.05), (["NIFTY", "SPY"], 0.05)]
+)
+def test_default_risk_free_rate_follows_the_underlyings(tmp_path, monkeypatch, codes, rate) -> None:
+    """An all-India run priced its options at the US 5% when the config named no rate."""
+    from backtest.engines import options_portfolio
+
+    seen = set()
+    real = options_portfolio.bs_price
+
+    def _spy(spot, strike, t, r, *args):
+        seen.add(r)
+        return real(spot, strike, t, r, *args)
+
+    class _Loader(_FlatLoader):
+        def fetch(self, codes, start_date, end_date):  # noqa: ANN001
+            return {code: _BARS.copy() for code in codes}
+
+    class _Engine:
+        def generate(self, data_map):  # noqa: ANN001
+            leg = {"type": "call", "strike": _STRIKE, "expiry": _EXPIRY, "qty": _QTY}
+            return [{"date": "2025-01-01", "action": "open", "underlying": codes[0], "legs": [leg]}]
+
+    monkeypatch.setattr(options_portfolio, "bs_price", _spy)
+    config = {"codes": codes, "start_date": "2025-01-01", "end_date": "2025-01-07", "initial_cash": 1_000_000}
+    run_options_backtest(config, _Loader(), _Engine(), tmp_path)
+
+    assert seen == {rate}

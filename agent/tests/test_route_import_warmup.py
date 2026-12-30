@@ -20,7 +20,14 @@ def wiki_calls(monkeypatch):
 
 def test_warmup_imports_every_listed_module(monkeypatch, wiki_calls):
     seen: list[str] = []
-    monkeypatch.setattr(importlib, "import_module", lambda name: seen.append(name))
+    real = importlib.import_module
+    # Only the listed modules are recorded: the later warm-up steps import lazily through the same function, and
+    # handing those a stub broke them (and counted their imports).
+    monkeypatch.setattr(
+        importlib,
+        "import_module",
+        lambda name, *a: seen.append(name) if name in lifecycle._WARM_ROUTE_IMPORTS else real(name, *a),
+    )
     lifecycle._warm_route_imports()
     assert seen == list(lifecycle._WARM_ROUTE_IMPORTS)
 

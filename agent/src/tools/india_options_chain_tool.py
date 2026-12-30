@@ -210,14 +210,18 @@ def _fetch_expiries(source: str, underlying: str, exchange: str) -> List[str]:
     first) for the dropdown: a settled contract has no chain to pick. Today's
     counts until the 15:30 close (`effective_listing_day`, the one roll rule). The recorded archive is read on the
     replayed instant during a replay; the live brokers list against the wall clock."""
-    from trade_integrations.autonomous_agents.replay_clock import current_replay_as_of
-    from trade_integrations.dataflows.company_research.market import india_now
     from trade_integrations.dataflows.stock_history_bridge._market_data import _to_iso_expiry
+    from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable
     from trade_integrations.stock_simulator.options.synthesizer import effective_listing_day
 
-    replayed = current_replay_as_of("IN") if source == "stock_simulator" else None
-    first = effective_listing_day(replayed or india_now()).isoformat()
-    listed = (_to_iso_expiry(str(e)) for e in _listed_expiries(source, underlying, exchange))
+    listed = [_to_iso_expiry(str(e)) for e in _listed_expiries(source, underlying, exchange)]
+    if not listed:
+        return []
+    try:
+        first = effective_listing_day(_listing_now(source)).isoformat()
+    except SimulatorModeUnavailable as exc:
+        logger.warning("expiry dropdown unavailable: %s", exc)
+        return []
     return sorted(e for e in listed if e >= first)[: 24 if source == "stock_simulator" else None]
 
 
@@ -422,13 +426,25 @@ def _error(message: str) -> str:
 _KNOWN_INDEXES = ("NIFTY", "BANKNIFTY", "SENSEX")
 
 
-def _picker_lot(name: str) -> int | None:
-    """Picker display lot (front contract now); ``None`` = no confirmed lot, never a guess."""
+def _listing_now(source: str) -> datetime:
+    """The instant ``source``'s listings are read on: the replayed one for the recorded archive during a replay, else
+    the wall clock. Raises ``SimulatorModeUnavailable`` when the simulator cannot say which."""
+    from trade_integrations.autonomous_agents.replay_clock import current_replay_as_of
+    from trade_integrations.dataflows.company_research.market import india_now
+
+    replayed = current_replay_as_of("IN") if source == "stock_simulator" else None
+    return replayed or india_now()
+
+
+def _picker_lot(name: str, source: str) -> int | None:
+    """Picker display lot (front contract now, or on the replayed day for the recorded archive);
+    ``None`` = no confirmed lot, never a guess."""
+    from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable
     from trade_integrations.stock_simulator.lot_sizes import LotSizeUnavailable
 
     try:
-        return _lot_size_for(name, as_of=datetime.now(timezone.utc))
-    except LotSizeUnavailable as exc:
+        return _lot_size_for(name, as_of=_listing_now(source))
+    except (LotSizeUnavailable, SimulatorModeUnavailable) as exc:
         logger.warning("lot size unknown for %s: %s", name, exc)
         return None
 
@@ -451,5 +467,5 @@ def list_india_underlyings(source: str) -> Dict[str, Any]:
     return {
         "indexes": list(_KNOWN_INDEXES),
         "equities": equities,
-        "lot_sizes": {name: _picker_lot(name) for name in _KNOWN_INDEXES},
+        "lot_sizes": {name: _picker_lot(name, source) for name in _KNOWN_INDEXES},
     }

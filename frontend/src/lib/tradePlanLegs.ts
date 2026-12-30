@@ -38,17 +38,18 @@ export function inferStrikeStep(underlying: string, legs: TradePlanLeg[]): numbe
   return 50;
 }
 
+/** Empty when any leg names no quantity: there is no payoff to show, and one unit is not a stand-in. */
 export function tradePlanLegsToStrategyLegs(
   legs: TradePlanLeg[],
   underlying: string,
   expiry: string,
-  lotSize = 1,
 ): StrategyLeg[] {
+  if (!legs.every((leg) => Number(leg.quantity) > 0)) return [];
   return legs.map((leg, i) => {
     const side = leg.side?.toUpperCase() === "SELL" ? "SELL" : "BUY";
     const optionType = leg.option_type?.toUpperCase() === "PE" ? "PE" : "CE";
     const strike = leg.strike ?? 0;
-    const qty = leg.quantity ?? lotSize;
+    const qty = Number(leg.quantity);
     // A calendar's legs carry their own expiry; every other leg settles on the plan's.
     const legExpiry = leg.expiry || expiry;
     const symbol =

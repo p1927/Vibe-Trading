@@ -29,13 +29,14 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from backtest.engines._market_hooks import _detect_market
 from backtest.engines.base import evaluation_start_index
 from backtest.loaders.base import is_intraday_interval
 from backtest.metric_keys import validate_metric_keys
 from backtest.metrics import effective_bars_per_year, period_returns
 from backtest.signal_timing import verified_signals
 from src.quantlib.option_margin import Exposure, PortfolioMargin, stress_margin
-from src.quantlib.options import bs_greeks, bs_price, normalise_option_type
+from src.quantlib.options import INR_RISK_FREE_RATE, bs_greeks, bs_price, normalise_option_type
 
 
 # --- Historical volatility ---
@@ -259,7 +260,9 @@ def run_options_backtest(
     if config.get("extra_slippage_bps", 0):
         raise ValueError("Options simulations do not model option execution slippage; use zero extra_slippage_bps")
     options_cfg = config.get("options_config", {})
-    risk_free_rate = options_cfg.get("risk_free_rate", 0.05)
+    # One rate prices the whole run: the INR rate when every underlying is Indian, else the US one.
+    india = bool(codes) and all(_detect_market(code) == "india_equity" for code in codes)
+    risk_free_rate = options_cfg.get("risk_free_rate", INR_RISK_FREE_RATE if india else 0.05)
     contract_multiplier = options_cfg.get("contract_multiplier", 1.0)
     exercise_style = options_cfg.get("exercise_style", "european")  # v2: "european" or "american"
     iv_skew = options_cfg.get("iv_skew", 0.0)         # v2: smile skew param (0 = flat)

@@ -30,3 +30,11 @@ describe("trade plan expiry", () => {
     expect(payoff.maxLoss).toBeCloseTo(-4972.5);
   });
 });
+
+describe("a plan leg with no quantity", () => {
+  it("builds no payoff legs instead of pricing one unit", () => {
+    const priced = { side: "BUY", option_type: "CE", strike: 24000, price: 200, symbol: "A" };
+    expect(tradePlanLegsToStrategyLegs([{ ...priced, quantity: 75 }, priced], "NIFTY", "2027-01-05")).toEqual([]);
+    expect(tradePlanLegsToStrategyLegs([{ ...priced, quantity: 75 }], "NIFTY", "2027-01-05")[0]).toMatchObject({ lots: 1, lotSize: 75 });
+  });
+});
