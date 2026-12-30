@@ -394,3 +394,30 @@ def test_paper_control_rejects_changed_task(home):
     with pytest.raises(proposals.ProposalError, match="new proposal"):
         proposals.commit_proposal(proposal["proposal_id"])
     assert runtime.snapshot(key)["tasks"][0]["enabled"]
+
+
+@pytest.mark.parametrize("missing", ["src.projects.cadence", "src.paper.daily"])
+def test_a_missing_dependency_does_not_skip_the_lanes(home, monkeypatch, missing):
+    """A lazy import that fails in one job must not abort the tick before the lanes start."""
+    import sys
+
+    account(home)
+    monkeypatch.setenv("VIBE_TRADING_PAPER_AUTO_SETTLE", "1")
+    reset_env_config()
+    monkeypatch.setitem(sys.modules, missing, None)  # makes importing it raise ImportError
+    if missing == "src.paper.daily":
+        monkeypatch.delattr("src.paper.daily", raising=False)
+    started = []
+    monkeypatch.setattr(runtime, "_work", lambda owner, kind: started.append(kind))
+    worker = runtime.Worker("worker")
+    monkeypatch.setattr(worker, "_done", lambda lane, done: None)
+    runtime.snapshot()  # reads both sources once, so the row below is not swept as stale
+    with runtime._db() as db, db:
+        db.execute("INSERT INTO tasks(id,kind,label,enabled,due,details) VALUES('thesis:X','thesis','X',1,0,'{}')")
+
+    async def tick():
+        await worker._tick(None)
+        await asyncio.gather(*worker.active.values())
+
+    asyncio.run(tick())
+    assert "thesis" in started
