@@ -58,4 +58,21 @@ describe("Simulator replay-status reconcile", () => {
     expect(await screen.findByText("clock gone")).toBeInTheDocument();
     expect(select.value).toBe(before);
   });
+
+  it("the speed and loop boxes show the armed clock's, not the page defaults", async () => {
+    mocked.getReplayStatus.mockResolvedValue({
+      replay: { mode: "replay", clock: { replay_date: "2024-04-15", speed: 5, loop: false } },
+    });
+    render(<MemoryRouter><Simulator /></MemoryRouter>);
+    await waitFor(() => expect((screen.getByTestId("simulator-speed") as HTMLSelectElement).value).toBe("5"));
+    expect(screen.getByTestId("simulator-loop")).not.toBeChecked();
+  });
+
+  it("a failed status read on open says the replay state is unknown", async () => {
+    mocked.getReplayStatus.mockRejectedValue(new Error("service restarting"));
+    render(<MemoryRouter><Simulator /></MemoryRouter>);
+    expect(await screen.findByTestId("simulator-replay-status-stale")).toHaveTextContent(
+      "Replay state unknown (service restarting)",
+    );
+  });
 });

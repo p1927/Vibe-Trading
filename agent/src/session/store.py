@@ -23,6 +23,29 @@ def _safe_component(value: str, kind: str) -> str:
     return value
 
 
+#: (path, mtime) already reported: the session list is polled, one issue per damaged file is enough
+_reported_damaged: set[tuple[str, int]] = set()
+
+
+def _report_damaged_session(path: Path, why: str) -> None:
+    """A session left out of the list, or answered "not found", for a damaged file is never only skipped: it is
+    logged as an error and raised as an issue the user sees. The file is left as it is, for repair."""
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        key = (str(path), 0)
+    if key in _reported_damaged:
+        return
+    _reported_damaged.add(key)
+    message = f"Chat session {path.parent.name} is hidden: its session.json is damaged ({why}). Repair or restore {path}"
+    logger.error(message)
+    try:
+        from trade_integrations.observability.hooks import safe_emit
+    except ImportError:  # running without the Trade stack: the log line is the report
+        return
+    safe_emit("system", "session_unreadable", level="error", source=path.parent.name, message=message)
+
+
 class SessionStore:
     """Filesystem-backed persistent storage.
 
@@ -118,6 +141,8 @@ class SessionStore:
         path = self._session_file(session_id)
         data = self._read_json(path)
         if data is None:
+            if path.exists():
+                _report_damaged_session(path, "it cannot be read as JSON")
             return None
         self.ensure_migrated(session_id)
         return Session.from_dict(data)
@@ -165,16 +190,14 @@ class SessionStore:
             session_file = session_dir / "session.json"
             data = self._read_json(session_file)
             if not isinstance(data, dict):
+                if session_file.exists():
+                    _report_damaged_session(session_file, "it cannot be read as a session record")
                 continue
             try:
                 sessions.append(Session.from_dict(data))
             except (TypeError, ValueError, KeyError) as exc:
                 # One bad session.json must not abort listing siblings.
-                logger.warning(
-                    "Skipping corrupt session.json in %s: %s",
-                    session_dir.name,
-                    exc,
-                )
+                _report_damaged_session(session_file, str(exc))
         sessions.sort(key=lambda s: s.updated_at, reverse=True)
         return sessions[:limit]
 

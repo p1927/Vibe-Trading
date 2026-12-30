@@ -351,6 +351,9 @@ export function Simulator() {
         const clock = (replay.clock || {}) as Record<string, unknown>;
         const replayDate = typeof clock.replay_date === "string" ? clock.replay_date : null;
         if (!replayDate) return;
+        // The speed and loop boxes show the armed clock's, not this page's defaults.
+        if (typeof clock.speed === "number") setReplaySpeed(clock.speed);
+        if (typeof clock.loop === "boolean") setReplayLoop(clock.loop);
         // The status endpoint doesn't cleanly distinguish an explicit
         // start+end range arm from the "last N trading days" week-mode
         // default, so reconcile conservatively as a single-day arm at the
@@ -973,9 +976,11 @@ export function Simulator() {
             </div>
 
             {replayError ? <p className="text-[11px] text-destructive">{replayError}</p> : null}
-            {armedRange && replayStatusError ? (
+            {replayStatusError ? (
               <p className="text-[11px] text-destructive" data-testid="simulator-replay-status-stale">
-                Armed state not confirmed by the server ({replayStatusError}); the badge above may be stale.
+                {armedRange
+                  ? `Armed state not confirmed by the server (${replayStatusError}); the badge above may be stale.`
+                  : `Replay state unknown (${replayStatusError}); a replay may be running.`}
               </p>
             ) : null}
             <p className="text-[11px] text-muted-foreground">

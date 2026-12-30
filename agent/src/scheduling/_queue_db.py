@@ -5,6 +5,8 @@ from pathlib import Path
 import sqlite3
 import time
 
+from src.core.sqlite_store import ensure_sqlite_store
+
 
 @contextmanager
 def open_queue(path: Path, schema: str, version: int):
@@ -18,8 +20,7 @@ def open_queue(path: Path, schema: str, version: int):
     Yields:
         A connection with named rows and transaction handling.
     """
-    if not path.exists():
-        path.touch(mode=0o600, exist_ok=True)
+    ensure_sqlite_store(path)
     timeout = 5
     with closing(sqlite3.connect(path, timeout=timeout)) as db:
         db.row_factory = sqlite3.Row

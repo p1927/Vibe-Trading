@@ -466,7 +466,8 @@ export function TrackScoreboardPanel({
             Combiner promotion
           </p>
           <p className="mb-2 text-[11px] text-muted-foreground">
-            Quant baseline direction: {fmtHitRate(promo?.quant_direction_hit_rate)}
+            Quant baseline view hits: {fmtHitRate(promo?.quant_view_hit_rate)} · direction:{" "}
+            {fmtHitRate(promo?.quant_direction_hit_rate)}
             {promo?.quant_mae_pct != null ? ` · MAE ${formatPercent(promo.quant_mae_pct)}` : ""}
           </p>
           <div className="overflow-x-auto">
@@ -475,7 +476,9 @@ export function TrackScoreboardPanel({
                 <tr className="border-b text-muted-foreground">
                   <th className="py-1 pr-2">Combiner</th>
                   <th className="py-1 pr-2">Dir%</th>
-                  <th className="py-1 pr-2">Δ vs quant</th>
+                  <th className="py-1 pr-2" title="View hit rate (bullish / neutral / bearish), not direction">
+                    View Δ vs quant
+                  </th>
                   <th className="py-1">Promote</th>
                 </tr>
               </thead>

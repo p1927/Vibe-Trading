@@ -337,10 +337,13 @@ def _lot_size_for(underlying: str, expiry: str | None = None, as_of: datetime | 
     per-symbol NFO lot from the master contract and returns ``None`` (unknown, never a guessed ``1``) when that is
     unavailable. This function must stay the only place that resolves lot sizes."""
     from trade_integrations.stock_simulator.lot_sizes import LOT_TABLE, lot_size
-    from trade_integrations.stock_simulator.master_contract import StockLotSizeUnavailable, _stock_option_lotsize
+    from trade_integrations.stock_simulator.master_contract import (
+        StockLotSizeUnavailable, _stock_option_lotsize, lot_if_revised,
+    )
 
     if any(r.underlying == underlying.upper() for r in LOT_TABLE):
-        return lot_size(underlying, as_of.date() if as_of else None, expiry=expiry[:10] if expiry else None)
+        dated = lot_size(underlying, as_of.date() if as_of else None, expiry=expiry[:10] if expiry else None)
+        return lot_if_revised(underlying.upper(), date.fromisoformat(expiry[:10]), dated) if expiry else dated
     try:
         return _stock_option_lotsize(underlying, datetime.fromisoformat(expiry[:10]).date() if expiry else None)
     except StockLotSizeUnavailable as exc:

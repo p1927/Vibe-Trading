@@ -214,4 +214,27 @@ describe("SimulatorReplayClock", () => {
     );
     expect(coveredCells.length).toBe(0);
   });
+
+  it("keeps a refused Stop on screen after the next good status poll", async () => {
+    apiMock.getReplayStatus.mockResolvedValue(statusPayload({ speed: 5 }));
+    apiMock.stopReplay.mockRejectedValue(new Error("simulator refused"));
+    const onStop = vi.fn();
+    render(<SimulatorReplayClock armedRange={{ start: "2024-04-15", end: "2024-04-15" }} onStop={onStop} />);
+    await screen.findByText("Running");
+    fireEvent.click(screen.getByTestId("simulator-stop"));
+    await screen.findByText("simulator refused");
+    const polls = apiMock.getReplayStatus.mock.calls.length;
+    await waitFor(() => expect(apiMock.getReplayStatus.mock.calls.length).toBeGreaterThan(polls + 1), { timeout: 3000 });
+    expect(screen.getByText("simulator refused")).toBeInTheDocument();
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it("does not call an unread clock Running", async () => {
+    apiMock.getReplayStatus.mockRejectedValue(new Error("bad gateway"));
+    render(<SimulatorReplayClock armedRange={{ start: "2024-04-15", end: "2024-04-15" }} onStop={() => {}} />);
+    await screen.findByText("bad gateway");
+    expect(screen.getByText("Status unknown")).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+    expect(screen.getByTestId("simulator-stop")).toBeEnabled();
+  });
 });

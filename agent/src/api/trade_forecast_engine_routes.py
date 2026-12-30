@@ -6,7 +6,7 @@ import asyncio
 import json
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from src.api.helpers import redacted_error_detail, refuse_in_armed_replay
+from src.api.helpers import hidden_in_replay, redacted_error_detail, refuse_in_armed_replay
 from src.api.security import require_local_or_auth
 from typing import Any
 from .trade_routes import ForecastEngineArtifactResponse, ForecastEngineEvaluationResponse, ForecastEngineRecipeInfo, ForecastEngineRecipesResponse, ForecastEngineRunJobResponse, ForecastEngineRunJobSnapshot, ForecastEngineRunListResponse, ForecastEngineRunStartRequest, ForecastEngineRunStartResponse, ForecastEngineRunSummary, _sse_event_stream, _ticker_key, logger, trade_router
@@ -139,6 +139,8 @@ def get_forecast_engine_evaluation(
     cutoffs (docs/add/forecast_engine.md rule 5), refreshed offline by the same job as the latest
     forecast. `available=False` when no evaluation has been run for this recipe yet."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The forecast-engine backtest"):
+        return ForecastEngineEvaluationResponse(status="ok", available=False, ticker=key, recipe_name=recipe or "", message=hidden)
     try:
         from src.trade.hub_bridge import ensure_trade_stack_path
 
@@ -310,6 +312,8 @@ def get_forecast_engine_runs(
 ) -> ForecastEngineRunListResponse:
     """Past named runs for one recipe -- newest first."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The forecast-engine backtest"):
+        return ForecastEngineRunListResponse(message=hidden)
     try:
         from src.trade.hub_bridge import ensure_trade_stack_path
 
@@ -341,6 +345,8 @@ def get_forecast_engine_run_detail(
     ``/index-prediction/forecast-engine-evaluation`` (the "latest" evaluation), just for a named
     historical run instead of the always-overwritten latest one."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The forecast-engine backtest"):
+        return ForecastEngineEvaluationResponse(status="ok", available=False, ticker=key, recipe_name=recipe or "", message=hidden)
     try:
         from src.trade.hub_bridge import ensure_trade_stack_path
 
