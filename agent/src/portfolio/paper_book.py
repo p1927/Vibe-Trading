@@ -26,7 +26,7 @@ class Marks(Evidence):
     prices: dict[Text, Price] = Field(max_length=500, description="Dictionary mapping every current "
                                      "holding symbol to a positive numeric price, e.g. symbol:number. "
                                      "Do not send an array of quote rows.")
-    rates: dict[Text, Price] = Field(default_factory=dict, max_length=3)
+    rates: dict[Text, Price] = Field(default_factory=dict, max_length=4)
 
 
 def capture(account_id, marks):
@@ -140,7 +140,7 @@ def capture(account_id, marks):
                              "quote date separately in source.")
         if marks and marks.rates:
             rates = {"USD": decimal(1), **{k: decimal(v) for k, v in marks.rates.items()}}
-            if rates["USD"] != 1 or set(rates) - {"USD", "HKD", "CNY"}:
+            if rates["USD"] != 1 or set(rates) - {"USD", "HKD", "CNY", "INR"}:
                 raise ValueError("use currency units per USD")
             fx_day = at.isoformat()
         else:

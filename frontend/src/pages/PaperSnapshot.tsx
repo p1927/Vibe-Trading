@@ -169,6 +169,8 @@ export function PaperSnapshot({
                   onClick={() => {
                     clear();
                     setMode(value);
+                    // The one-day simulate contract has no India market; only saved accounts do.
+                    if (value === "simulate" && market === "in") setMarket("cn_a");
                   }}
                 >
                   {value === "simulate" ? t("paper.previewOnly") : t("paper.newAccount")}
@@ -198,7 +200,7 @@ export function PaperSnapshot({
                 setInterval("1D");
               }}
             >
-              {(["cn_a", "hk", "us", "in"] as const).map((m) => (
+              {(["cn_a", "hk", "us", "in"] as const).filter((m) => create || m !== "in").map((m) => (
                 <option key={m} value={m}>
                   {t(`paper.${m}`)}
                 </option>
@@ -244,7 +246,7 @@ export function PaperSnapshot({
                         required
                         dir="ltr"
                         autoCapitalize="characters"
-                        placeholder={market === "us" ? "MSFT" : market === "hk" ? "00700" : "600000.SH"}
+                        placeholder={market === "us" ? "MSFT" : market === "hk" ? "00700" : example[market]}
                         value={row.symbol}
                         onChange={(e) => edit(i, "symbol", e.target.value)}
                       />

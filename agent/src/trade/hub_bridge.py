@@ -594,6 +594,35 @@ def format_view_plain(view: object) -> str:
     return mapping.get(text.lower(), text)
 
 
+def newer_run_failure(ticker: str, as_of) -> dict[str, str] | None:
+    """``{"at", "error"}`` of the newest run that failed after the forecast dated ``as_of`` was made, else None.
+
+    Both kinds of run: a full run (manual or weekly, the index-prediction job store) and the scheduled light
+    refresh, whose failure is recorded only on its scheduled job."""
+    from datetime import datetime, timezone
+
+    from src.scheduled_research.store import ScheduledResearchJobStore
+    from src.trade.index_prediction_run_jobs import _STORE
+
+    key = ticker.strip().upper()
+    since = as_of.timestamp() if hasattr(as_of, "timestamp") else datetime.fromisoformat(str(as_of)).timestamp()
+    failures: list[tuple[float, str]] = []
+    manual = _STORE.latest_finished(key)
+    if manual and manual.get("status") == "error":
+        failures.append((float(manual.get("_finished_at") or 0), str(manual.get("error") or "run failed")))
+    for job in ScheduledResearchJobStore().list_jobs():
+        config = job.config or {}
+        if config.get("job_type") not in ("index_research", "index_plan_refresh"):
+            continue
+        if str(config.get("ticker") or "NIFTY").upper() == key and job.failure_kind and job.last_run_at:
+            failures.append((job.last_run_at / 1000.0, str(job.last_error or "run failed")))
+    newer = [f for f in failures if f[0] > since]
+    if not newer:
+        return None
+    at, error = max(newer)
+    return {"at": datetime.fromtimestamp(at, timezone.utc).isoformat(), "error": error[:300]}
+
+
 def load_hub_plan_artifact(ticker: str, asset_type: str = "options") -> dict[str, Any] | None:
     """Read cached hub plan without regenerating."""
     ensure_trade_stack_path()
@@ -605,7 +634,17 @@ def load_hub_plan_artifact(ticker: str, asset_type: str = "options") -> dict[str
         from trade_integrations.context.hub import load_index_research_json
 
         doc = load_index_research_json(key)
-        return _index_doc_to_panel(doc) if doc else None
+        if not doc:
+            return None
+        payload = _index_doc_to_panel(doc)
+        try:
+            failed = newer_run_failure(key, doc.as_of)
+        except Exception:  # the forecast is still served; the job pages report the run
+            logger.warning("could not check for a newer failed run of %s", key, exc_info=True)
+            failed = None
+        if failed:
+            payload["newer_run_failed"] = failed
+        return payload
     if asset_type == "stock":
         doc = load_stock_research_json(key)
         return _stock_doc_to_panel(doc) if doc else None

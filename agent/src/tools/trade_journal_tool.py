@@ -199,6 +199,8 @@ def pair_trades_fifo(
         q = longs[row.symbol]
         sell_dt = pd.to_datetime(row.datetime)
         selected = getattr(row, "close_lot", None)
+        if not isinstance(selected, str):  # pandas 3 reads a missing value in a text column as NaN, which is truthy
+            selected = None
         if priority and not selected:
             q = deque(sorted(q, key=lambda lot: priority.get(lot.get("lot_id"), len(priority))))
             longs[row.symbol] = q
