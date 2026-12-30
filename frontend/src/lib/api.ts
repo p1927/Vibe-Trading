@@ -5365,6 +5365,8 @@ export interface IndexGlobalFactor {
   value?: number;
   z_score?: number | null;
   source?: string;
+  /** The day the reading is of (not the day of the run). */
+  effective_date?: string | null;
 }
 
 export interface IndexFactorContributor {

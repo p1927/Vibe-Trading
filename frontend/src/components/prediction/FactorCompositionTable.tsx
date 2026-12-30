@@ -95,6 +95,7 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
           zScore: gf?.z_score,
           contribution: c?.contribution_pct,
           source: gf?.source,
+          asOf: gf?.effective_date?.slice(0, 10),
           inModel,
           hasSensitivity: sensByFactor.has(key),
         };
@@ -122,7 +123,8 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
           <thead>
             <tr className="border-b bg-muted/30 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
               <th className="px-3 py-2 font-semibold">Factor</th>
-              <th className="px-3 py-2 font-semibold">Live value</th>
+              <th className="px-3 py-2 font-semibold">Value</th>
+              <th className="px-3 py-2 font-semibold">Reading date</th>
               <th className="px-3 py-2 font-semibold">Macro Δ</th>
               <th className="px-3 py-2 font-semibold">In forecast</th>
               <th className="w-8 px-2 py-2" />
@@ -145,6 +147,9 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
                       <p className="font-mono text-[10px] text-muted-foreground">{row.key}</p>
                     </td>
                     <td className="px-3 py-2 tabular-nums">{fmtVal(row.value)}</td>
+                    <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                      {row.value == null ? "missing" : row.asOf ?? "not recorded"}
+                    </td>
                     <td
                       className={cn(
                         "px-3 py-2 tabular-nums",
@@ -177,7 +182,7 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
                   </tr>
                   {open && row.hasSensitivity ? (
                     <tr className="border-b bg-muted/10">
-                      <td colSpan={5} className="px-3 py-2 text-[11px] text-muted-foreground">
+                      <td colSpan={6} className="px-3 py-2 text-[11px] text-muted-foreground">
                         <span className="text-red-600 dark:text-red-400">−10% shock → index {impact.down}</span>
                         <span className="mx-2">·</span>
                         <span className="text-emerald-600 dark:text-emerald-400">+10% shock → index {impact.up}</span>
