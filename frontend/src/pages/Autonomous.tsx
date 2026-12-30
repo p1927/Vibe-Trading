@@ -248,7 +248,10 @@ export function Autonomous() {
     };
   }, [agentId, loadAgent]);
 
+  const draftPending = useRef(false);
   const openDraft = useCallback(async () => {
+    if (draftPending.current) return;
+    draftPending.current = true;
     try {
       const draft = await api.createDraftAutonomousAgent();
       setSearchParams({
@@ -257,6 +260,8 @@ export function Autonomous() {
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create draft");
+    } finally {
+      draftPending.current = false;
     }
   }, [setSearchParams]);
 
