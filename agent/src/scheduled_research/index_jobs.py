@@ -588,7 +588,7 @@ def run_index_prediction_post_close_job(config: dict[str, Any] | None = None) ->
         "miss_analysis", lambda: run_and_save_miss_analysis(days=backtest_days, horizon_days=horizon_days)
     )
     data_audit = _timed("data_audit", lambda: run_and_save_data_audit(days=backtest_days, horizon_days=horizon_days))
-    return {
+    summary = {
         "nse_browser": nse_browser,
         "factor_enrichment": factor_enrichment,
         "backtest": backtest,
@@ -596,6 +596,12 @@ def run_index_prediction_post_close_job(config: dict[str, Any] | None = None) ->
         "miss_analysis": miss_analysis,
         "data_audit": data_audit,
     }
+    # `finish_run` reads only the top level. The vendor refresh (`nse_browser`) is left out: a vendor outage already
+    # fails `nse_macro_refresh`, and failing here too would auto-pause the backtests with it.
+    if any(isinstance(step, dict) and step.get("status") == "error"
+           for name, step in summary.items() if name != "nse_browser"):
+        summary["had_errors"] = True
+    return summary
 
 
 def run_index_calibration_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -971,7 +977,10 @@ def run_oi_snapshot_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
     )
     top_n = int(cfg.get("constituent_top_n", 15))
     if underlying == "NIFTY" and top_n > 0:
-        summary["constituent_pcr"] = capture_constituent_pcr_snapshots(top_n=top_n)
+        pcr = summary["constituent_pcr"] = capture_constituent_pcr_snapshots(top_n=top_n)
+        # One symbol missing is routine; none captured (or no roster) is a failed run, not a completed one.
+        if pcr.get("error") and pcr.get("status") != "skipped" or (pcr.get("requested") and not pcr.get("captured")):
+            summary["had_errors"] = True
     return summary
 
 
