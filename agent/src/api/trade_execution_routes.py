@@ -275,10 +275,9 @@ def _settle_queued_first(host: str, api_key: str, orders: list[dict], agent_id: 
     waiting = waiting_conflict(principal, orders)
     if waiting:
         pending = (waiting.get("queued") or {}).get("pending_order_id")
-        raise HTTPException(
-            status_code=409,
-            detail=f"Pending order {pending} for the same contract is still waiting for approval. Nothing was sent.",
-        )
+        state = (f"Pending order {pending} for the same contract is still waiting for approval." if pending is not None
+                 else "An earlier order for the same contract is not yet recorded in the ledger. Check positions.")
+        raise HTTPException(status_code=409, detail=f"{state} Nothing was sent.")
 
 
 @trade_router.post("/execute-basket", response_model=ExecuteBasketResponse)
@@ -377,8 +376,8 @@ def execute_basket(
         payload["require_analyze" if execution_mode == "paper" else "require_live"] = True
         from trade_integrations.monitor.manual_basket import (
             after_manual_order,
+            book_sent_order,
             queue_manual_order,
-            record_manual_execution,
             sent_plan,
         )
         from trade_integrations.openalgo.order_dedupe import AmbiguousOrderOutcome, OrderQueuedForApproval, is_failed_leg, reply_placed_nothing
@@ -407,19 +406,17 @@ def execute_basket(
             # The order may be live: unless the order book proves nothing was placed, book it so the limits count
             # it (an entry with no position on the book is closed by the next reconcile).
             check = getattr(exc, "reconcile", None) or {}
+            unbooked = ""
             if check.get("verdict") not in ("not_found", "rejected"):  # "rejected": every leg refused, nothing live
                 from trade_integrations.monitor.manual_basket import lost_reply_results
 
-                try:
-                    record_manual_execution(
-                        widget, lost_reply_results(check), execution_mode=execution_mode,
-                        principal_id=manual_principal_id, orders=orders, margin_inr=margin_inr,
-                    )
-                except Exception:
-                    logger.error("possibly placed basket of widget %s not booked", body.widget_id, exc_info=True)
+                _, unbooked = book_sent_order(
+                    widget, lost_reply_results(check), execution_mode=execution_mode,
+                    principal_id=manual_principal_id, strategy=body.strategy, orders=orders, margin_inr=margin_inr,
+                )
             raise HTTPException(
                 status_code=502,
-                detail=f"Order outcome unknown, check the order book: {redacted_error_detail(exc)}",
+                detail=f"Order outcome unknown, check the order book: {redacted_error_detail(exc)} {unbooked}".rstrip(),
             ) from exc
         except RuntimeError as exc:
             logger.warning("OpenAlgo basket order failed: %s", exc)
@@ -438,32 +435,20 @@ def execute_basket(
         if not isinstance(results, list):
             results = []
 
-        if body.widget_id:
-            widget = load_trade_widget(body.widget_id)
-            if widget:
-                execution_id: str | None = None
-                try:
-                    from src.trade.hub_bridge import ensure_trade_stack_path
-
-                    ensure_trade_stack_path()
-                    execution_id = record_manual_execution(
-                        widget, results, execution_mode=execution_mode, principal_id=manual_principal_id,
-                        orders=orders, margin_inr=margin_inr,
-                    )
-                except Exception:
-                    logger.warning(
-                        "Failed to record execution ledger for widget %s",
-                        body.widget_id,
-                        exc_info=True,
-                    )
-                after_manual_order(
-                    sent_plan(widget, orders, margin_inr),
-                    body.widget_id,
-                    strategy=body.strategy,
-                    execution_id=execution_id,
-                    host=host,
-                    api_key=api_key,
-                )
+        widget = load_trade_widget(body.widget_id) or widget  # sent: it is booked even if the file went meanwhile
+        execution_id, unbooked = book_sent_order(
+            widget, results, execution_mode=execution_mode, principal_id=manual_principal_id,
+            strategy=body.strategy, orders=orders, margin_inr=margin_inr,
+        )
+        if not unbooked:  # else the settle that books it runs this too
+            after_manual_order(
+                sent_plan(widget, orders, margin_inr),
+                body.widget_id,
+                strategy=body.strategy,
+                execution_id=execution_id,
+                host=host,
+                api_key=api_key,
+            )
 
     mode_label = "Paper" if execution_mode == "paper" else "Live"
     status = str(body_json.get("status") or "success")
@@ -476,6 +461,8 @@ def execute_basket(
         status = "partial"
         placed = _partly_placed({"leg_failures": refused, "orders_placed": len(results)})
         message = f"{placed} Refused ({mode_label}): {names}"
+    if unbooked:  # "partial" keeps the card's message up and Execute off
+        status, message = "partial", f"{message} {unbooked}"
     return ExecuteBasketResponse(
         status=status,
         results=results,
