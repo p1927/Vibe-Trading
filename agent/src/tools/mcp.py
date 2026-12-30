@@ -888,6 +888,8 @@ _AGENT_WRITE_TOOLS = frozenset({
     "submit_strike_roll", "submit_hedge", "record_autonomous_decision", "set_agent_watch_spec",
     "build_custom_strategy", "draft_custom_strategy",
 })
+#: Remote tools that change every agent at once. A stop is terminal, so only a person's own chat may call one.
+_EVERY_AGENT_TOOLS = frozenset({"stop_autonomous_agents"})
 
 
 class MCPRemoteTool(BaseTool):
@@ -953,13 +955,16 @@ class MCPRemoteTool(BaseTool):
         Raises:
             PermissionError: another agent is named.
         """
-        if not self._default_session_id or self._spec.remote_name not in _AGENT_WRITE_TOOLS:
+        if not self._default_session_id or self._spec.remote_name not in _AGENT_WRITE_TOOLS | _EVERY_AGENT_TOOLS:
             return arguments
         from trade_integrations.autonomous_agents.store import find_agent_by_vibe_session
 
         own = find_agent_by_vibe_session(self._default_session_id)
         if not own or str(own.get("status") or "") == "draft":
             return arguments
+        if self._spec.remote_name in _EVERY_AGENT_TOOLS:
+            raise PermissionError(f"This session is agent {own['id']}: it cannot stop other agents. Use the "
+                                  "Autonomous page.")
         named = str(arguments.get("agent_id") or "").strip()
         if named and named != str(own["id"]):
             raise PermissionError(f"This session is agent {own['id']}: it cannot act for {named}.")
