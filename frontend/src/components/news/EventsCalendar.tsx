@@ -62,7 +62,7 @@ export function EventsCalendar({
   const [historicalStructuralEvents, setHistoricalStructuralEvents] = useState<HistoricalUpcomingEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Why the news events may be behind (a failing date-check or drafting job). */
+  /** Why the news events may be behind (failing date checks or scenario drafting). */
   const [warning, setWarning] = useState("");
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<CalendarEventItem | null>(null);
@@ -142,7 +142,7 @@ export function EventsCalendar({
   const allItems = useMemo<CalendarEventItem[]>(() => {
     const news: CalendarEventItem[] = newsEvents.map((data, idx) => ({
       kind: "news",
-      key: `news-${data.date || data.candidate_date || "undated"}-${idx}`,
+      key: `news-${data.date || "undated"}-${idx}`,
       data,
     }));
 
@@ -331,8 +331,13 @@ export function EventsCalendar({
               >
                 <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotClass(item))} />
                 {itemLabel(item)}
-                {item.kind === "news" && item.data.candidate_date ? (
-                  <span className="text-muted-foreground">· reported {item.data.candidate_date}</span>
+                {item.kind === "news" && item.data.timeline_phrase ? (
+                  <span className="text-muted-foreground">· {item.data.timeline_phrase}</span>
+                ) : null}
+                {item.kind === "news" && item.data.verification_status ? (
+                  <span className="rounded-full bg-amber-500/10 px-1.5 text-[9px] text-amber-700 dark:text-amber-400">
+                    {item.data.verification_status.replace(/_/g, " ")}
+                  </span>
                 ) : null}
               </button>
             ))}

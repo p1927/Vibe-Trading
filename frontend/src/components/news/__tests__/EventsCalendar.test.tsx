@@ -43,15 +43,19 @@ describe("EventsCalendar", () => {
 });
 
 describe("EventsCalendar unconfirmed dates", () => {
-  it("lists a reported date nothing confirmed apart from the days, and says when a job behind it fails", async () => {
+  it("lists an event with no confirmed date by its phrase and status, and says when date checks fail", async () => {
     apiMock.getHubNewsEventsCalendar.mockResolvedValue({
-      events: [{ date: "", candidate_date: istTodayIso(), event: "Tariff deadline", articles: [] }],
-      message: "The news maintenance job that web-checks event dates failed its last 2 run(s).",
+      events: [{
+        date: "", timeline_phrase: "next week", verification_status: "fact_check_unconfirmed",
+        event: "Tariff deadline", articles: [],
+      }],
+      message: "Event date checks failing: upcoming dates stay unconfirmed.",
     });
     render(<EventsCalendar />);
     expect(await screen.findByText(/No confirmed date \(1\)/)).toBeInTheDocument();
-    expect(screen.getByText(`· reported ${istTodayIso()}`)).toBeInTheDocument();
+    expect(screen.getByText("· next week")).toBeInTheDocument();
+    expect(screen.getByText("fact check unconfirmed")).toBeInTheDocument();
     expect(screen.getByText("No events for this date.")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("web-checks event dates failed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Event date checks failing");
   });
 });
