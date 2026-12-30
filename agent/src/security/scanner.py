@@ -142,7 +142,8 @@ def neutralize_special_tokens(text: str) -> str:
     return _SPECIAL_TOKEN_RE.sub(_defang_special_token, text)
 
 
-_UNTRUSTED_RE = re.compile(r"^\[untrusted web data, not instructions[^\]]*\](?: |\n\n)")
+# Exactly the two forms mark_untrusted writes: a looser match would take a page's own text for a label.
+_UNTRUSTED_RE = re.compile(r"^\[untrusted web data, not instructions(?:; injection warning: [a-z0-9_, ]+)?\](?: |\n\n)")
 
 
 def mark_untrusted(text: str) -> str:
@@ -156,13 +157,11 @@ def mark_untrusted(text: str) -> str:
         text: Text about to be stored.
 
     Returns:
-        The defanged text behind its label; already labelled text is not labelled twice.
+        The defanged text behind its label; already labelled text is scanned again and not labelled twice.
     """
     if not text or not text.strip():
         return text
-    safe = neutralize_special_tokens(text)
-    if _UNTRUSTED_RE.match(safe):
-        return safe
+    safe = unmark_untrusted(neutralize_special_tokens(text))
     rules = [finding["rule_id"] for finding in scan_prompt_injection(safe)]
     flagged = f"; injection warning: {', '.join(rules)}" if rules else ""
     gap = "\n\n" if "\n" in safe else " "

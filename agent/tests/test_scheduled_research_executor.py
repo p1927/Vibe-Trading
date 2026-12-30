@@ -405,6 +405,29 @@ def test_barren_collection_failures_never_auto_pause_however_many_in_a_row(
     assert "collected nothing" in saved.last_error
 
 
+def test_a_barren_streak_notifies_the_owner_once(tmp_path: Path) -> None:
+    """It never pauses or turns FAILED, so without an event of its own nothing tells the owner."""
+    store = _store(tmp_path)
+    store.upsert(_job(schedule="1000", next_run_at=0))
+
+    async def dispatch(job: ScheduledResearchJob) -> None:
+        raise HubNewsIngestCollectedNothingError("collected nothing")
+
+    async def scenario() -> None:
+        executor = ScheduledResearchExecutor(
+            store, dispatch, max_consecutive_failures=2, retry_base_delay_ms=0, retry_max_delay_ms=0
+        )
+        for now_ms in (100, 1100, 2100, 3100):
+            await executor.tick(now_ms)
+
+    asyncio.run(scenario())
+
+    with sqlite3.connect(store.path) as db:
+        assert db.execute("SELECT source, resource, kind FROM notification_events").fetchall() == [
+            ("scheduled", "job-001", "failed")
+        ]
+
+
 def test_barren_collection_failure_kind_round_trips_through_the_store(
     tmp_path: Path,
 ) -> None:

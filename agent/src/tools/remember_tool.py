@@ -11,7 +11,9 @@ from src.memory import journal
 from src.memory.recall import mentioned_symbols, relevant_notes
 from src.memory.store import KINDS, MemoryRefused, MemoryStore, first_sentence, utc_now
 from src.memory.theses import get_thesis, list_theses, review_theses, save_thesis
-from src.security.scanner import mark_untrusted, neutralize_special_tokens
+from src.security.scanner import mark_untrusted, neutralize_special_tokens, scan_prompt_injection
+
+_UNATTENDED_NAME_CHARS = 80
 
 
 class RememberTool(BaseTool):
@@ -124,8 +126,11 @@ class RememberTool(BaseTool):
                 raise MemoryRefused(
                     "an unattended run cannot save a preference or rule; save a finding as fact, view or context"
                 )
-            # The index shows the description: take it from the text, not from the label.
+            # A name is the note's identity, so it cannot carry the label: keep it short and plain.
             name = neutralize_special_tokens(name)
+            if len(name) > _UNATTENDED_NAME_CHARS or scan_prompt_injection(name):
+                raise MemoryRefused(f"use a short plain name (at most {_UNATTENDED_NAME_CHARS} characters)")
+            # The index shows the description: take it from the text, not from the label.
             description = mark_untrusted(description.strip() or first_sentence(content))
             content = mark_untrusted(content)
         path = self.memory.save(
