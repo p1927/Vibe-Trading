@@ -405,6 +405,8 @@ def prefetch_index_hub_plan(ticker: str) -> dict[str, Any] | None:
 
 
 def _index_doc_to_panel(doc) -> dict[str, Any]:
+    from trade_integrations.dataflows.index_research.format import news_influence_lines
+
     pred = doc.prediction or {}
     factor_exp = doc.factor_explanation or {}
     contributors = factor_exp.get("contributors") or []
@@ -468,6 +470,7 @@ def _index_doc_to_panel(doc) -> dict[str, Any]:
         "spot_source": getattr(doc, "spot_source", None),
         "spot_error": getattr(doc, "spot_error", None),
         "prediction": pred,
+        "news_influence": news_influence_lines(doc),
         "regime": doc.regime or {},
         "scenarios": doc.scenarios or [],
         "factor_explanation": factor_exp,

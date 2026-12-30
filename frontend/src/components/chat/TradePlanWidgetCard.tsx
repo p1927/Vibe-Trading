@@ -49,6 +49,7 @@ import { useLivePlanContext } from "@/hooks/useLivePlanContext";
 import { useConfirm } from "@/components/common/useConfirm";
 import { liveStrategyWarning, orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { safeHttpUrl } from "@/lib/safeUrl";
+import { NewsInfluence } from "@/components/prediction/NewsInfluence";
 
 const PayoffChart = lazy(() =>
   import("@/components/charts/PayoffChart").then((m) => ({ default: m.PayoffChart })),
@@ -820,6 +821,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
         )}
 
         {warningNotice}
+
+        <NewsInfluence lines={widget.news_influence} />
 
         {!showPayoff && pred && (pred.range || pred.expected_return_pct != null) && (
           <div className="rounded-lg border border-border/50 bg-muted/15 p-3 text-xs space-y-1">

@@ -5156,6 +5156,8 @@ export interface TradePlanWidget {
   }>;
   plan_status?: "ready" | "partial" | "incomplete" | string;
   data_warnings?: string[];
+  /** Index plans: plain lines on how news moved this forecast. */
+  news_influence?: string[];
   staleness?: TradePlanStaleness;
   live_context?: TradePlanLiveContext;
   error?: string;
@@ -5531,6 +5533,7 @@ export interface IndexPredictionArtifact extends Omit<HubPlanArtifact, "regime" 
   /** A full run or light refresh that failed AFTER `as_of`: this forecast is not the latest attempt. */
   newer_run_failed?: { at: string; error: string } | null;
   constituents_as_of?: string | null;
+  news_influence?: string[];
   horizon?: { name?: string; days?: number };
   regime?: IndexRegime;
   global_factors?: IndexGlobalFactor[];
