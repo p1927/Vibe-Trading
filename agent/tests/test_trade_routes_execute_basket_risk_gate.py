@@ -432,3 +432,28 @@ def test_a_manual_order_is_judged_and_sent_under_the_account_budget_lock_agents_
     env.posts = type("Posts", (list,), {"append": lambda self, item: (held.append(_taken()), list.append(self, item))})()
     _run(env, widget=_widget(), orders=[dict(ORDER)])
     assert held == [bool(budget)]
+
+
+@pytest.mark.unit
+def test_a_basket_whose_process_dies_mid_send_stays_counted(env) -> None:
+    """Killed after the broker accepted the post: no journal and no ledger entry, so no limit counted the position."""
+    from nautilus_openalgo_bridge.queued_orders import waiting_records
+
+    class _Killed(list):
+        def append(self, item):
+            if item[0] == "basketorder":
+                raise SystemExit("killed mid-send")
+
+    env.posts = _Killed()
+    with pytest.raises(SystemExit):
+        _run(env, widget=_widget(), orders=[dict(ORDER)])
+    (record,) = waiting_records("manual_operator")
+    assert record["state"] == "sending" and record["queued"]["entry"]["margin_inr"] == env.margin
+
+
+@pytest.mark.unit
+def test_a_sent_or_refused_basket_leaves_no_send_record(env) -> None:
+    from nautilus_openalgo_bridge.queued_orders import waiting_records
+
+    _run(env, widget=_widget(), orders=[dict(ORDER)])
+    assert waiting_records("manual_operator") == []
