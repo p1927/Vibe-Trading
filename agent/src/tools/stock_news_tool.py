@@ -40,6 +40,7 @@ from backtest.loaders import eastmoney_client, yahoo_client
 from src.tools._result_paging import clamp_limit
 from src.tools.tool_errors import tool_error
 from src.data_gateway.reads import public_data_read
+from src.security.scanner import with_security_warnings
 from src.agent.tools import BaseTool
 from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
 
@@ -453,9 +454,11 @@ class StockNewsTool(BaseTool):
         Returns:
             ``{"ok": true, "market": ..., "source": ..., "data": ...}`` as JSON.
         """
-        return json.dumps(
+        # publisher headlines: scanned and token-neutralized like web_search and read_url
+        envelope = with_security_warnings(
             {"ok": True, "market": market, "source": source, "data": data},
-            ensure_ascii=False,
+            fields=tuple(f"data.articles.*.{key}" for key in ("title", "snippet", "source")),
         )
+        return json.dumps(envelope, ensure_ascii=False)
 
     _error = staticmethod(tool_error)
