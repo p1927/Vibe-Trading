@@ -904,6 +904,27 @@ def _write_config(profile, module, overrides):
 _PAPER_HALTED = "the global kill switch is on, so no new order is sent, paper included"
 
 
+def _account_cap_refusal(connector: str, side: str) -> str | None:
+    """A chat order is booked nowhere the account-wide caps count, so while one is set a buy on the OpenAlgo book the
+    agents share is refused (the trade screen's order route judges it). A sell there is CNC: it can only close. The
+    other paper connectors are simulations of their own."""
+    if connector != "openalgo" or str(side or "").strip().lower() == "sell":
+        return None
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.risk import limits
+
+    for name in (limits.ACCOUNT_BUDGET_ENV, limits.ACCOUNT_LOSS_CAP_ENV):
+        try:
+            cap = limits.account_cap_inr(name)
+        except limits.InvalidLimit as exc:
+            return f"{exc}. Fix it, then place this on the trade screen."
+        if cap is not None:
+            return f"an account-wide cap ({name}) is set, which a chat order is not counted under: place it on the trade screen"
+    return None
+
+
 def place_order(
     symbol: str,
     profile_id: str | None = None,
@@ -949,7 +970,8 @@ def place_order(
     if profile.environment == "paper":
         if halt_flag_set(profile.connector):  # the kill switch is the app's: paper orders too (D756)
             return _with_profile(profile, {"status": "error", "error": _PAPER_HALTED})
-        error = order_terms_error(profile.connector, "paper", order_type, limit_price, time_in_force)
+        error = order_terms_error(profile.connector, "paper", order_type, limit_price, time_in_force) or (
+            _account_cap_refusal(profile.connector, side))
         if error:
             return _with_profile(profile, {"status": "error", "error": error})
         return _with_profile(profile, module.place_order(config, **place_kwargs))
