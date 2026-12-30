@@ -328,8 +328,9 @@ def _compute_profile(df: pd.DataFrame) -> dict[str, Any]:
     )
     mixed = len(currencies) > 1
 
-    win_rate = round(sum(rt["pnl"] > 0 for rt in rts) / len(rts), 4) if rts else 0.0
-    avg_hold = round(float(rts_df["hold_days"].mean()), 2) if rts else 0.0
+    # No closed round trip: these are unknown (None), never a 0% win rate or a 0-day holding time.
+    win_rate = round(sum(rt["pnl"] > 0 for rt in rts) / len(rts), 4) if rts else None
+    avg_hold = round(float(rts_df["hold_days"].mean()), 2) if rts else None
     pnl_by_currency = {}
     drawdown_by_currency = {}
     ratio_by_currency = {}
@@ -342,7 +343,7 @@ def _compute_profile(df: pd.DataFrame) -> dict[str, Any]:
         avg_loss = float(losses.mean()) if len(losses) else 0.0
         ratio_by_currency[currency] = (
             round(avg_win / abs(avg_loss), 2) if avg_loss
-            else None if avg_win else 0.0  # undefined, never invalid-JSON Infinity
+            else None if avg_win or not pool else 0.0  # undefined, never invalid-JSON Infinity
         )
         pnl_by_currency[currency] = round(float(pnl.sum()) + dividends_by_currency.get(currency, 0.0) - dividend_fees.get(currency, 0.0), 2)
         # The realized-PnL curve starts at zero, before the first close.
@@ -354,7 +355,7 @@ def _compute_profile(df: pd.DataFrame) -> dict[str, Any]:
     dividend_totals = {cur: round(dividends_by_currency.get(cur, 0.0), 2) for cur in currencies}
     total_pnl = pnl_by_currency if mixed else next(iter(pnl_by_currency.values()), 0.0)
     max_drawdown = drawdown_by_currency if mixed else next(iter(drawdown_by_currency.values()), 0.0)
-    pnl_ratio = ratio_by_currency if mixed else next(iter(ratio_by_currency.values()), 0.0)
+    pnl_ratio = ratio_by_currency if mixed else next(iter(ratio_by_currency.values()), None)
     total_dividends = dividend_totals if mixed else next(iter(dividend_totals.values()), 0.0)
 
     mixed_trade_currencies = len({code_currency(symbol) for symbol in trades_df["symbol"]}) > 1
