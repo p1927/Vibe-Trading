@@ -285,11 +285,17 @@ function BrokerRow({
         if (!ok) return;
       }
       if (runnerAlive) {
-        await api.stopLiveRunner(brokerKey);
-        toast.success(i18n.t("runnerStatus.runnerStoppedFor", { broker: brokerKey }));
+        const res = await api.stopLiveRunner(brokerKey);
+        // `stopped: false` stopped nothing: a heartbeat can still show a runner this API does not hold.
+        if (res.stopped === false) {
+          toast.warning(i18n.t("runnerStatus.nothingStopped", { broker: brokerKey, defaultValue: "Nothing was stopped: this API holds no runner for {{broker}}. If it still shows Running, use Halt." }), { duration: Infinity, closeButton: true });
+        } else {
+          toast.success(i18n.t("runnerStatus.runnerStoppedFor", { broker: brokerKey }));
+        }
       } else {
-        await api.startLiveRunner(brokerKey);
-        toast.success(i18n.t("runnerStatus.runnerStartedFor", { broker: brokerKey }));
+        const res = await api.startLiveRunner(brokerKey);
+        if (res.already_running) toast.info(i18n.t("runnerStatus.alreadyRunning", { broker: brokerKey, defaultValue: "The runner for {{broker}} was already running." }));
+        else toast.success(i18n.t("runnerStatus.runnerStartedFor", { broker: brokerKey }));
       }
       onRefresh();
     } catch (error) {

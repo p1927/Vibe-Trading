@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { orderModeNotice } from "@/hooks/useExecutionMode";
@@ -33,5 +33,25 @@ describe("ExecutionModeBadge", () => {
 
   it("carries the warning into the confirm dialog notice", () => {
     expect(orderModeNotice({ ...paper, live_strategy: true })).toContain("A strategy is live");
+  });
+});
+
+describe("ExecutionModeBadge order mode", () => {
+  beforeEach(() => {
+    getTradeExecutionMode.mockReset();
+  });
+
+  it("says LIVE when OpenAlgo is not in analyze mode", async () => {
+    getTradeExecutionMode.mockResolvedValue({ ...paper, mode: "live", analyze_mode: false, live_strategy: false });
+    render(<ExecutionModeBadge />);
+    expect(await screen.findByText("LIVE orders")).toBeInTheDocument();
+  });
+
+  it("says unknown, never Paper, when the mode cannot be read", async () => {
+    getTradeExecutionMode.mockRejectedValue(new Error("down"));
+    render(<ExecutionModeBadge />);
+    await waitFor(() => expect(getTradeExecutionMode).toHaveBeenCalled());
+    expect(screen.getByText("Mode unknown")).toBeInTheDocument();
+    expect(screen.queryByText("Paper trading")).not.toBeInTheDocument();
   });
 });

@@ -2665,7 +2665,7 @@
     "evidenceCollectedTitle": "Evidence collected toward this research goal",
     "evidenceCount": "{{count}} evidence",
     "uploading": "Uploading...",
-    "haltConnectorTitle": "Instantly halt OAuth live runtime activity (Robinhood / IBKR)",
+    "haltConnectorTitle": "Global kill switch: stops live runners and every new agent order, paper or live. Exits still run.",
     "haltConnector": "Halt OAuth live runtime",
     "moreOptions": "More options",
     "researchGoal": "Research Goal",
@@ -2740,7 +2740,7 @@
     "haltTrippedReason": "Reason: {{reason}}",
     "haltTrippedAt": "At {{at}}",
     "haltAttributionUnknown": "Who tripped it, why and when were not recorded",
-    "resumeConfirmPrompt": "Clear the kill switch and allow live trading again?",
+    "resumeConfirmPrompt": "Clear the kill switch and allow new orders again?",
     "resumeConfirm": "Yes, resume",
     "resumeKeepHalted": "Keep halted"
   },
