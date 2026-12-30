@@ -81,3 +81,11 @@ def test_a_failed_refresh_is_said_with_and_without_a_stored_forecast(tmp_path, m
         "NIFTY", "r", "v1", "ck", 5, "2026-10-05", "2026-10-05T12:00:00+00:00", 25000.0, 1.2, {}, [], []))
     assert _get("forecast-engine-latest")["refresh_problem"] == "engine failed"
     assert _get("forecast-engine-evaluation")["refresh_problem"] == ""  # its part succeeded
+
+
+def test_an_unreadable_refresh_status_is_said_not_read_as_a_clean_refresh(tmp_path, monkeypatch) -> None:
+    from trade_integrations.forecast_engine import artifact as fe
+
+    monkeypatch.setattr(fe, "read_refresh_status", lambda *_a: (_ for _ in ()).throw(fe.ArtifactSchemaError("corrupt")))
+    for path in ("forecast-engine-latest", "forecast-engine-evaluation"):
+        assert "unreadable" in _get(path)["refresh_problem"]

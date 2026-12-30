@@ -44,8 +44,8 @@ def get_forecast_engine_recipes(
 
 
 def _refresh_problem(ticker: str, recipe_name: str, part: str) -> dict[str, str]:
-    """Why the last refresh's ``part`` ("forecast" | "evaluation") did not succeed, as response fields; empty when it
-    did, was not run, or the replay clock is set (the status is today's)."""
+    """Why the last refresh's ``part`` ("forecast" | "evaluation") did not succeed, or that its status file cannot be
+    read, as response fields; empty when it did succeed, was not run, or the replay clock is set (status is today's)."""
     from trade_integrations.dataflows.index_research.predictor import replay_instant
     from trade_integrations.forecast_engine.artifact import read_refresh_status
 
@@ -55,7 +55,7 @@ def _refresh_problem(ticker: str, recipe_name: str, part: str) -> dict[str, str]
         status = read_refresh_status(ticker, recipe_name)
     except Exception:  # the artifact is still served; the unreadable file is logged
         logger.warning("forecast-engine refresh status unreadable for %s", recipe_name, exc_info=True)
-        return {}
+        return {"refresh_problem": "the refresh status file is unreadable, so this result may be out of date"}
     outcome = getattr(status, part) if status is not None else None
     if outcome is None or outcome.status == "ok":
         return {}
