@@ -8572,6 +8572,8 @@ export interface AutonomousStackHealth {
   /** Whether the anchor agent could actually place a trade right now; `null` when there is no
    * running agent to check (see `cannot_trade_reason` for why, e.g. `"no_running_agent"`). */
   can_trade?: boolean | null;
+  /** Whether alerts can reach the owner's phone; `ok: null` when OpenAlgo cannot say. */
+  phone_alerts?: { ok: boolean | null; problem: string | null; unsent: number };
   /** Why `can_trade` isn't true, e.g. `"broker_session_dead"` or `"no_running_agent"`. */
   cannot_trade_reason?: string | null;
 }
