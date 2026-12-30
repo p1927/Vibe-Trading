@@ -363,3 +363,23 @@ describe("Covered Call (BUY FUTURE + SELL CE)", () => {
     expect(result.maxLoss).toBeCloseTo(-95, 1); // -100 (future) + 5 (call premium)
   });
 });
+
+describe("breakevens beyond the chart window", () => {
+  // A straddle costing 15% of spot breaks even outside a +/-10% window: it listed none.
+  it("are reported from the strikes, not the chart samples", () => {
+    const legs = [
+      leg({ side: "BUY", optionType: "CE", strike: 1000, price: 75 }),
+      leg({ side: "BUY", optionType: "PE", strike: 1000, price: 75 }),
+    ];
+    expect(sortedBreakevens(payoffFor(legs, [900, 1100], 40).breakevens)).toEqual([850, 1150]);
+  });
+
+  it("sits on the strike when the payoff is exactly zero at a kink", () => {
+    // Zero cost: slope 1 below 100 (short put), slope 2 above (two long calls).
+    const legs = [
+      leg({ side: "BUY", optionType: "CE", strike: 100, price: 0, lots: 2 }),
+      leg({ side: "SELL", optionType: "PE", strike: 100, price: 0 }),
+    ];
+    expect(payoffFor(legs, [90, 110], 20).breakevens).toEqual([100]);
+  });
+});
