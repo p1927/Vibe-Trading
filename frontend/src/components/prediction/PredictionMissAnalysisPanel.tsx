@@ -1,3 +1,4 @@
+import { oneSideRate } from "@/lib/ledgerAccuracy";
 import { Fragment, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { IndexCounterfactualRow, IndexMissAnalysisReport } from "@/lib/api";
@@ -152,6 +153,9 @@ export function PredictionMissAnalysisPanel({
               ? `${Math.round(summary.direction_hit_rate * 100)}%`
               : "—"}
           </p>
+          {summary.outcome_up_rate != null ? (
+            <p className="text-[10px] text-muted-foreground">always one side: {oneSideRate(summary.outcome_up_rate)}</p>
+          ) : null}
           {summary.hit_count != null && summary.miss_count != null ? (
             <p className="text-[10px] text-muted-foreground">on {summary.hit_count + summary.miss_count} directional calls</p>
           ) : null}

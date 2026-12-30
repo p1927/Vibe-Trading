@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import type { IndexPredictionArtifact } from "@/lib/api";
 import { tradeUiDeepLink } from "@/lib/trade-ui";
 import { readDirectionConfidence } from "@/lib/directionConfidence";
-import { ledgerAccuracy } from "@/lib/ledgerAccuracy";
+import { evidenceText, ledgerAccuracy } from "@/lib/ledgerAccuracy";
 import { bottomUpHasInputs } from "@/lib/bottomUp";
 import { NewsInfluence } from "./NewsInfluence";
 import { formatIst } from "@/lib/istTime";
@@ -26,10 +26,14 @@ export function bandSourceLabel(range: { half_width_pct?: number; band_source?: 
 }
 
 /** How often this band held over matured live forecasts; says nothing under 10, too few to mean anything. */
-export function rangeHeldLabel(accuracy: { range_held_rate?: number | null; range_sample_count?: number } | null | undefined): string {
+export function rangeHeldLabel(
+  accuracy: { range_held_rate?: number | null; range_sample_count?: number; range_independent_count?: number | null } | null | undefined,
+): string {
   const n = accuracy?.range_sample_count ?? 0;
   const rate = accuracy?.range_held_rate;
-  return n >= 10 && rate != null ? ` · held ${Math.round(rate * 100)}% of ${n} past forecasts` : "";
+  const windows = accuracy?.range_independent_count;
+  const separate = windows == null ? "" : ` (${windows} separate window${windows === 1 ? "" : "s"})`;
+  return n >= 10 && rate != null ? ` · held ${Math.round(rate * 100)}% of ${n} past forecasts${separate}` : "";
 }
 
 /** What always calling the commoner side scores on the same rows, and whether the rate beats it. */
@@ -105,17 +109,17 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
   // says its own span: it can differ from the matured count's (all time) beside it.
   const ledgerLine =
     sampleCount > 0
-      ? `Live ledger · ${sampleCount} matured forecasts (all horizons) · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan}${ledger.zeroMae != null ? `; forecasting no move: ${ledger.zeroMae.toFixed(2)}%` : ""})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan}${ledger.hitCalls != null ? `, on ${ledger.hitCalls} directional calls` : ""}${ledger.upRate != null ? `; market rose in ${Math.round(ledger.upRate * 100)}% of them` : ""})` : ""}`
+      ? `Live ledger · ${sampleCount} matured forecasts (all horizons) · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan}${ledger.zeroMae != null ? `; forecasting no move: ${ledger.zeroMae.toFixed(2)}%` : ""})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan}${ledger.hitCalls != null ? `, on ${ledger.hitCalls} directional calls` : ""}${ledger.upRate != null ? `; market rose in ${Math.round(ledger.upRate * 100)}% of them` : ""}${ledger.evidence ? `; ${ledger.evidence}` : ""})` : ""}${ledger.notGraded ? ` · ${ledger.notGraded}` : ""}`
       : null;
   const walkForwardLine =
     walkForwardHit != null && evalCount != null && Number(evalCount) > 0
-      ? `Walk-forward OOS (macro model only, not the full headline) · ${evalCount} eval rows${naiveBaseline(walkForwardHit, accuracy.outcome_up_rate_walk_forward)}`
+      ? `Walk-forward OOS (macro model only, not the full headline) · ${evalCount} eval rows${naiveBaseline(walkForwardHit, accuracy.outcome_up_rate_walk_forward)}${accuracy.walk_forward_independent_calls != null ? `; ${evidenceText(accuracy.walk_forward_independent_calls, accuracy.walk_forward_direction_ci_low, accuracy.walk_forward_direction_ci_high)}` : ""}`
       : null;
   // The headline's own replayed score, only for the horizon it was measured at; says what it could not replay.
   const headlineWf = accuracy.headline_walk_forward;
   const headlineWfLine =
     headlineWf?.direction_hit_rate != null && headlineWf.horizon_days === targetDays
-      ? `Headline walk-forward: ${Math.round(headlineWf.direction_hit_rate * 100)}% of ${headlineWf.direction_calls} directional calls${naiveBaseline(headlineWf.direction_hit_rate, headlineWf.up_rate)}${headlineWf.hybrid_eval_count != null ? ` (stock-by-stock part on ${headlineWf.hybrid_eval_count} of ${headlineWf.eval_count} days)` : ""}; agent debate and overnight gap not scored`
+      ? `Headline walk-forward: ${Math.round(headlineWf.direction_hit_rate * 100)}% of ${headlineWf.direction_calls} directional calls${naiveBaseline(headlineWf.direction_hit_rate, headlineWf.up_rate)}${headlineWf.independent_calls != null ? `; ${evidenceText(headlineWf.independent_calls, headlineWf.direction_ci_low, headlineWf.direction_ci_high)}` : ""}${headlineWf.hybrid_eval_count != null ? ` (stock-by-stock part on ${headlineWf.hybrid_eval_count} of ${headlineWf.eval_count} days)` : ""}; agent debate and overnight gap not scored`
       : null;
   const accuracySub =
     [headlineWfLine, walkForwardLine, ledgerLine].filter(Boolean).join(" · ") || "Forecasts need horizon to mature; calibration runs nightly";
@@ -128,7 +132,8 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           const name = basis === "no_model_edge" ? "no model view" : basis;
           const hit = m.direction_hit_rate != null ? `${Math.round(m.direction_hit_rate * 100)}% hit` : "hit —";
           const miss = m.mae_pct != null ? `MAE ${m.mae_pct.toFixed(2)}%` : "MAE —";
-          return `${name}: ${hit}, ${miss} (${m.sample_count})`;
+          const calls = m.direction_sample_count != null ? ` on ${m.direction_sample_count} directional calls` : "";
+          return `${name}: ${hit}${calls}, ${miss} (${m.sample_count})`;
         })
         .join(" · ")
     : null;

@@ -1,3 +1,4 @@
+import { evidenceText, oneSideRate } from "@/lib/ledgerAccuracy";
 import { Loader2, PanelRight, Play } from "lucide-react";
 import { useState } from "react";
 import type { IndexTrackScoreboardReport } from "@/lib/api";
@@ -10,6 +11,21 @@ import { cn } from "@/lib/utils";
 import { formatIst } from "@/lib/istTime";
 import { formatPercent, formatSignedPercent } from "@/lib/formatters";
 import { statusCodeLabel } from "@/lib/statusCodeLabels";
+
+/** How much separate evidence stands behind a track's direction rate. */
+function SeparateCell({ row }: { row: { independent_calls?: number | null; direction_ci_low?: number | null; direction_ci_high?: number | null } }) {
+  const { independent_calls: k, direction_ci_low: low, direction_ci_high: high } = row;
+  return (
+    <td className="py-1.5 pr-2 tabular-nums whitespace-nowrap" title={evidenceText(k, low, high)}>
+      {k ?? "—"}
+      {low != null && high != null ? (
+        <span className="ml-1 text-muted-foreground">
+          ({Math.round(low * 100)}–{Math.round(high * 100)}%)
+        </span>
+      ) : null}
+    </td>
+  );
+}
 
 interface Props {
   report: IndexTrackScoreboardReport | null;
@@ -431,6 +447,8 @@ export function TrackScoreboardPanel({
                   <th className="py-1 pr-2">Direction</th>
                   <th className="py-1 pr-2">Hits</th>
                   <th className="py-1 pr-2">Misses</th>
+                  <th className="py-1 pr-2" title="What always calling the commoner side scores on the same calls">One side</th>
+                  <th className="py-1 pr-2" title="Calls whose windows share no session; the 95% range is on that many">Separate</th>
                   <th className="py-1">n</th>
                 </tr>
               </thead>
@@ -453,6 +471,8 @@ export function TrackScoreboardPanel({
                     <td className="py-1.5 pr-2 tabular-nums text-red-600 dark:text-red-400">
                       {row.direction_miss_count ?? "—"}
                     </td>
+                    <td className="py-1.5 pr-2 tabular-nums">{oneSideRate(row.direction_up_rate)}</td>
+                    <SeparateCell row={row} />
                     <td className="py-1.5 tabular-nums">{row.eval_count ?? "—"}</td>
                   </tr>
                 ))}
@@ -476,6 +496,8 @@ export function TrackScoreboardPanel({
                 <tr className="border-b text-muted-foreground">
                   <th className="py-1 pr-2">Combiner</th>
                   <th className="py-1 pr-2">Dir%</th>
+                  <th className="py-1 pr-2" title="What always calling the commoner side scores on the same calls">One side</th>
+                  <th className="py-1 pr-2" title="Calls whose windows share no session; the 95% range is on that many">Separate</th>
                   <th className="py-1 pr-2" title="View hit rate (bullish / neutral / bearish), not direction">
                     View Δ vs quant
                   </th>
@@ -490,6 +512,8 @@ export function TrackScoreboardPanel({
                     <tr key={cid} className="border-b border-border/40">
                       <td className="py-1.5 pr-2">{trackDisplayLabel(cid, report.track_catalog)}</td>
                       <td className="py-1.5 pr-2 tabular-nums">{fmtHitRate(row.direction_hit_rate)}</td>
+                      <td className="py-1.5 pr-2 tabular-nums">{oneSideRate(row.direction_up_rate)}</td>
+                      <SeparateCell row={row} />
                       <td className="py-1.5 pr-2 tabular-nums">
                         {verdict?.delta_vs_quant_pp != null ? `${verdict.delta_vs_quant_pp} pp` : "—"}
                       </td>
@@ -531,6 +555,8 @@ export function TrackScoreboardPanel({
                   <th className="py-1 pr-2">Track</th>
                   <th className="py-1 pr-2">MAE</th>
                   <th className="py-1 pr-2">Direction</th>
+                  <th className="py-1 pr-2" title="What always calling the commoner side scores on the same calls">One side</th>
+                  <th className="py-1 pr-2" title="Calls whose windows share no session; the 95% range is on that many">Separate</th>
                   <th className="py-1">n</th>
                 </tr>
               </thead>
@@ -542,6 +568,8 @@ export function TrackScoreboardPanel({
                     </td>
                     <td className="py-1.5 pr-2 tabular-nums">{formatPercent(row.mae_pct)}</td>
                     <td className="py-1.5 pr-2 tabular-nums">{fmtHitRate(row.direction_hit_rate)}</td>
+                    <td className="py-1.5 pr-2 tabular-nums">{oneSideRate(row.direction_up_rate)}</td>
+                    <SeparateCell row={row} />
                     <td className="py-1.5 tabular-nums">{row.eval_count ?? "—"}</td>
                   </tr>
                 ))}

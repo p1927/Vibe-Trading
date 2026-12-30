@@ -1,3 +1,4 @@
+import { evidenceText } from "@/lib/ledgerAccuracy";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -141,9 +142,12 @@ function TrackRecordPanel({ record }: { record: TrackRecordResponse | null }) {
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
         <div>Settled forecasts <span className="font-medium text-foreground">{formatNumber(record.sample_count, { maximumFractionDigits: 0 })}</span></div>
         <div>Backtest evaluations <span className="font-medium text-foreground">{formatNumber(record.eval_count, { maximumFractionDigits: 0 })}</span></div>
-        <div>Direction, {record.window_days}d <span className="font-medium text-foreground">{formatFractionPercent(record.direction_hit_rate_14d)}</span> of {formatNumber(record.direction_sample_count_14d, { maximumFractionDigits: 0 })} calls{record.outcome_up_rate_14d != null ? ` (market rose in ${formatFractionPercent(record.outcome_up_rate_14d)})` : ""}</div>
+        <div>Direction, {record.window_days}d <span className="font-medium text-foreground">{formatFractionPercent(record.direction_hit_rate_14d)}</span> of {formatNumber(record.direction_sample_count_14d, { maximumFractionDigits: 0 })} calls{record.outcome_up_rate_14d != null ? ` (market rose in ${formatFractionPercent(record.outcome_up_rate_14d)})` : ""}{record.direction_independent_count_14d != null ? `; ${evidenceText(record.direction_independent_count_14d, record.direction_ci_low_14d, record.direction_ci_high_14d)}` : ""}</div>
         <div>MAE, {record.window_days}d <span className="font-medium text-foreground">{record.mae_14d_pct == null ? "–" : `${formatNumber(record.mae_14d_pct, { maximumFractionDigits: 2 })}%`}</span>{record.mae_zero_14d_pct != null ? ` (no move: ${formatNumber(record.mae_zero_14d_pct, { maximumFractionDigits: 2 })}%)` : ""}</div>
       </div>
+      {record.overdue_ungraded_count ? (
+        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{record.overdue_ungraded_count} forecasts are past their date and not yet graded, so not counted.</p>
+      ) : null}
     </section>
   );
 }

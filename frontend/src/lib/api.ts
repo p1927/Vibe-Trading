@@ -5493,8 +5493,14 @@ export interface IndexAccuracy {
     horizon_days?: number | null;
     /** share of the same calls where the market rose */
     up_rate?: number | null;
+    independent_calls?: number | null;
+    direction_ci_low?: number | null;
+    direction_ci_high?: number | null;
   } | null;
   outcome_up_rate_walk_forward?: number | null;
+  walk_forward_independent_calls?: number | null;
+  walk_forward_direction_ci_low?: number | null;
+  walk_forward_direction_ci_high?: number | null;
   // every number but the walk-forward one: live headline forecasts settled, one per IST issue day and horizon
   sample_count?: number;
   mae_pct?: number | null;
@@ -5505,6 +5511,14 @@ export interface IndexAccuracy {
   direction_hit_rate_14d?: number | null;
   range_held_rate?: number | null;
   range_sample_count?: number;
+  range_independent_count?: number | null;
+  direction_independent_count?: number | null;
+  direction_ci_low?: number | null;
+  direction_ci_high?: number | null;
+  direction_independent_count_14d?: number | null;
+  direction_ci_low_14d?: number | null;
+  direction_ci_high_14d?: number | null;
+  overdue_ungraded_count?: number | null;
   direction_sample_count_14d?: number | null;
   outcome_up_rate?: number | null;
   outcome_up_rate_14d?: number | null;
@@ -6929,6 +6943,10 @@ export interface IndexBacktestReport {
     direction_hit_rate?: number | null;
     macro_only_direction_hit_rate?: number | null;
     hybrid_direction_hit_rate?: number | null;
+    paired_eval_count?: number | null;
+    paired_macro_hit_rate?: number | null;
+    paired_hybrid_hit_rate?: number | null;
+    outcome_up_rate?: number | null;
     hybrid_eval_count?: number | null;
     in_sample_mae_pct?: number | null;
     in_sample_r2?: number | null;
@@ -7699,6 +7717,10 @@ export interface IndexTrackMetrics {
   mae_pct?: number | null;
   direction_hit_rate?: number | null;
   direction_hit_count?: number | null;
+  direction_up_rate?: number | null;
+  independent_calls?: number | null;
+  direction_ci_low?: number | null;
+  direction_ci_high?: number | null;
   direction_miss_count?: number | null;
   backtest_eligible?: boolean;
 }
@@ -8018,6 +8040,7 @@ export interface IndexMissAnalysisReport {
     mae_pct?: number | null;
     miss_count?: number;
     hit_count?: number;
+    outcome_up_rate?: number | null;
     miss_categories?: Record<string, number>;
     top_miss_patterns?: Array<{
       category?: string;
