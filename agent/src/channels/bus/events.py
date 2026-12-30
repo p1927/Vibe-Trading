@@ -13,6 +13,10 @@ from src.tools.redaction import redact_text
 OUTBOUND_META_AGENT_UI = "_agent_ui"
 
 
+#: Inbound metadata: True when the owner never named this sender (``BaseChannel.is_named_sender``).
+GUEST_SENDER_META_KEY = "_guest_sender"
+
+
 @dataclass
 class InboundMessage:
     """Message received from a chat channel."""
