@@ -78,6 +78,23 @@ def test_grants_hide_only_the_hidden_paths_and_list_the_way_to_them(tmp_path):
     assert str(tmp_path / "to-other") in read
 
 
+def test_a_crowded_folder_on_the_way_costs_no_pairwise_path_comparison(tmp_path, monkeypatch):
+    """A shared /tmp holds thousands of entries; each one compared with each hidden path took minutes."""
+    hidden = {tmp_path / "home" / f"secret{i}" for i in range(5)}
+    for path in hidden:
+        path.mkdir(parents=True)
+    for i in range(200):
+        (tmp_path / f"stranger{i}").mkdir()
+    compared = []
+    real = Path.is_relative_to
+    monkeypatch.setattr(Path, "is_relative_to", lambda *args: compared.append(None) or real(*args))
+
+    read, listed = landlock_grants(hidden, top=tmp_path)
+
+    assert len(read) == 200 and listed == [str(tmp_path), str(tmp_path / "home")]
+    assert len(compared) <= 200, "the walk must not compare every entry with every hidden path"
+
+
 def test_a_node_uses_landlock_when_bwrap_cannot_run(tmp_path, linux):
     workspace = tmp_path / "ws"
     workspace.mkdir()
