@@ -208,12 +208,15 @@ def _options_exchange(underlying: str, exchange: str) -> str:
 def _fetch_expiries(source: str, underlying: str, exchange: str) -> List[str]:
     """The not-yet-expired expiry dates (``YYYY-MM-DD``, ascending, nearest
     first) for the dropdown: a settled contract has no chain to pick. Today's
-    counts until the 15:30 close (`effective_listing_day`, the one roll rule)."""
+    counts until the 15:30 close (`effective_listing_day`, the one roll rule). The recorded archive is read on the
+    replayed instant during a replay; the live brokers list against the wall clock."""
+    from trade_integrations.autonomous_agents.replay_clock import current_replay_as_of
     from trade_integrations.dataflows.company_research.market import india_now
     from trade_integrations.dataflows.stock_history_bridge._market_data import _to_iso_expiry
     from trade_integrations.stock_simulator.options.synthesizer import effective_listing_day
 
-    first = effective_listing_day(india_now()).isoformat()
+    replayed = current_replay_as_of("IN") if source == "stock_simulator" else None
+    first = effective_listing_day(replayed or india_now()).isoformat()
     listed = (_to_iso_expiry(str(e)) for e in _listed_expiries(source, underlying, exchange))
     return sorted(e for e in listed if e >= first)[: 24 if source == "stock_simulator" else None]
 

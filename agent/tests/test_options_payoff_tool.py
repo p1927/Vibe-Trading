@@ -151,3 +151,18 @@ def test_overflowing_result_returns_error_envelope_not_exception() -> None:
     payload = json.loads(raw)
     assert payload["status"] == "error"
     assert "non-serializable" in payload["error"]
+
+
+def test_default_risk_free_rate_is_the_inr_rate_the_pricing_tool_uses() -> None:
+    """A NIFTY payoff priced without a rate took the US 5% while options_pricing took India's 7%."""
+    from src.api.options_routes import PayoffRequest
+    from src.tools.options_pricing_tool import OptionsPricingTool
+
+    legs = [{"option_type": "call", "strike": 24000, "qty": 1}]
+    payoff = json.loads(OptionsPayoffTool().execute(legs=legs, entry_spot=24000, expiry_days=30, volatility=0.15))
+    priced = json.loads(
+        OptionsPricingTool().execute(spot=24000, strike=24000, expiry_days=30, volatility=0.15, option_type="call")
+    )
+
+    assert payoff["inputs"]["risk_free_rate"] == priced["inputs"]["risk_free_rate"] == 0.07
+    assert PayoffRequest(legs=legs, entry_spot=24000, expiry_days=30).risk_free_rate == 0.07
