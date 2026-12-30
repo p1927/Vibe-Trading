@@ -69,3 +69,31 @@ def test_completed_reply_persists_runtime_identity_and_elapsed_time(
     assert terminal.get("status") == "completed"
     assert terminal.get("model") == "deepseek-v4-flash-202607"
     assert terminal.get("elapsed_ms") == reply.metadata["elapsed_ms"]
+
+
+def test_raised_run_keeps_its_failure_reason_in_the_thread_and_reply(monkeypatch, tmp_path: Path) -> None:
+    """A run that raises must tell the chat why, like a run that returns a failure."""
+    monkeypatch.setattr("src.session.service.get_shared_index", lambda: _DummyIndex())
+    store = SessionStore(tmp_path / "sessions")
+    service = SessionService(
+        policy=ToolPolicy.from_config(get_env_config()),
+        store=store, event_bus=EventBus(), runs_dir=tmp_path / "runs"
+    )
+    session = Session(title="raised run")
+    store.create_session(session)
+    attempt = Attempt(session_id=session.session_id, prompt="hello")
+
+    async def _raising_run(*args, **kwargs):
+        raise RuntimeError("stock_simulator mode unavailable")
+
+    monkeypatch.setattr(service._factory, "run", _raising_run)
+
+    asyncio.run(service._run_attempt(session, attempt))
+
+    terminal = next(item for item in store.thread_log(session.session_id).read() if item.type == "turn_end")
+    assert terminal.get("status") == "failed"
+    assert terminal.get("error") == "stock_simulator mode unavailable"
+    assert terminal.get("summary") == "Execution failed: stock_simulator mode unavailable"
+    reply = store.get_messages(session.session_id)[-1]
+    assert reply.role == "assistant"
+    assert reply.content == "Execution failed: stock_simulator mode unavailable"
