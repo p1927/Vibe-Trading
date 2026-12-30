@@ -8048,6 +8048,7 @@ export interface IndexMissAnalysisReport {
     miss_count?: number;
     hit_count?: number;
     outcome_up_rate?: number | null;
+    mae_zero_pct?: number | null;
     miss_categories?: Record<string, number>;
     top_miss_patterns?: Array<{
       category?: string;

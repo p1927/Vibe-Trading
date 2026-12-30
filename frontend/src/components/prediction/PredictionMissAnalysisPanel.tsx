@@ -171,6 +171,9 @@ export function PredictionMissAnalysisPanel({
         <div className="text-[11px]">
           <span className="text-muted-foreground">MAE</span>
           <p className="text-lg font-semibold tabular-nums">{summary.mae_pct != null ? `${summary.mae_pct.toFixed(2)}%` : "—"}</p>
+          {summary.mae_zero_pct != null ? (
+            <p className="text-[10px] text-muted-foreground">forecasting no move: {summary.mae_zero_pct.toFixed(2)}%</p>
+          ) : null}
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Top miss type</span>
