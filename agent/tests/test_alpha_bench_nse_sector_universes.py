@@ -173,3 +173,23 @@ def test_nifty50_constituent_programming_error_is_not_masked_by_the_fallback_ros
     monkeypatch.setattr(constituents_mod, "load_nifty50_constituents", broken)
     with pytest.raises(AttributeError, match="renamed field"):
         BENCH_UNIVERSES["nifty50"].load("2024-01-01", "2024-01-31")
+
+
+def test_nifty50_fallback_is_the_declared_roster(monkeypatch: pytest.MonkeyPatch) -> None:
+    from trade_integrations.factors.universes import NIFTY50_DECLARED_SYMBOLS
+
+    seen: list[str] = []
+
+    def loader(code, **_kw):
+        seen.append(code)
+        return pd.DataFrame([{"date": "2024-01-02", "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0}])
+
+    def down():
+        raise RuntimeError("vendor down")
+
+    _stub_nifty50(monkeypatch, loader)
+    monkeypatch.setattr(constituents_mod, "load_nifty50_constituents", down)
+
+    BENCH_UNIVERSES["nifty50"].load("2024-01-01", "2024-01-31")
+
+    assert set(seen) == set(NIFTY50_DECLARED_SYMBOLS)
