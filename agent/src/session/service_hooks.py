@@ -235,6 +235,11 @@ async def after_attempt(service: "SessionService", session: Session, attempt: An
         return
     items = service.store.thread_log(session.session_id).turn_items(attempt.attempt_id)
     tools_called = sorted({str(i.get("name") or "") for i in items if i.type == "tool_result"} - {""})
+    if agent_id:
+        try:
+            await asyncio.to_thread(report_undecided_turn, agent_id, session, attempt, tools_called)
+        except Exception:
+            logger.exception("decision check failed for session %s", session.session_id)
     await asyncio.to_thread(
         maybe_widget_guard, service.event_bus, session.session_id, attempt.prompt,
         attempt.summary or "", tools_called, dict(session.config), attempt.turn_kind,
@@ -243,6 +248,35 @@ async def after_attempt(service: "SessionService", session: Session, attempt: An
         service, session, attempt.prompt, attempt.summary or "", tools_called,
         turn_kind=attempt.turn_kind, guard_retry=attempt.guard_retry,
     )
+
+
+def report_undecided_turn(agent_id: str, session: Session, attempt: Any, tools_called: list[str]) -> None:
+    """A scheduler turn that ended with no decision on the record, and no retry coming (a malformed reply, a
+    failed decision call): say so, or the previous HOLD reads as this turn's."""
+    from src.trade.autonomous_decision_guard import needs_decision_guard
+
+    config = dict(session.config or {})
+    if not needs_decision_guard(attempt.turn_kind, set(), config):
+        return  # not a turn that owes one
+    if not attempt.guard_retry and needs_decision_guard(attempt.turn_kind, tools_called, config):
+        return  # the guard re-prompts it now; judged when that turn ends
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.autonomous_agents.agent_issues import emit_agent_issue
+    from trade_integrations.autonomous_agents.store import get_agent
+    from trade_integrations.factors.acquisition.instants import parse_stored
+
+    agent = get_agent(agent_id)
+    if not agent or agent.get("status") != "running":
+        return
+    decided = parse_stored((agent.get("last_decision") or {}).get("at_wall_clock"))
+    started = parse_stored(attempt.created_at)
+    if decided is None or (started is not None and decided < started):
+        emit_agent_issue(agent_id, "agent_turn_no_decision", {
+            "turn_kind": attempt.turn_kind,
+            "message": f"Agent {agent_id}: its {attempt.turn_kind} turn recorded no decision; the last one shown "
+                       "is from an earlier turn (stops and flatten still run)"}, level="error")
 
 
 def report_failed_agent_turn(agent_id: str, attempt: Any) -> None:
