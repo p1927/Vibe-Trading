@@ -192,6 +192,21 @@ describe("CommandCenter page", () => {
     expect(screen.getAllByText("Could not be read — see the error above.")).toHaveLength(3);
   });
 
+  it("P&L kept after a failed positions read is marked as not current until a read succeeds", async () => {
+    await renderForAlpha();
+    const frame = {
+      groups: [{ underlying: "NIFTY", expiry_days: 3, trajectory: [{ pnl_inr: 10 }], pnl_forecast_band: [] }],
+      skipped: [],
+    };
+    act(() => sse.handlers.positions(frame));
+    act(() => sse.handlers.positions_error({ message: "book down" }));
+    expect(screen.getByText(/last ones received, not current/)).toBeInTheDocument();
+    expect(screen.getByText("₹10")).not.toHaveClass("text-emerald-600");
+    act(() => sse.handlers.positions(frame));
+    expect(screen.queryByText(/not current/)).toBeNull();
+    expect(screen.getByText("₹10")).toHaveClass("text-emerald-600");
+  });
+
   it("figures kept from a dropped stream are marked as not updating", async () => {
     sse.status = "reconnecting";
     await renderForAlpha();
