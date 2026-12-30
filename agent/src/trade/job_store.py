@@ -274,6 +274,26 @@ class JobStore:
                 if self._is_active(job):
                     self.active[self._scope_for(job)] = path.name
 
+    def latest_finished(self, scope: str) -> dict[str, Any] | None:
+        """The most recently finished job of ``scope``, read from disk (any process may have run it)."""
+        root = self._jobs_root()
+        if not root.is_dir():
+            return None
+        best: dict[str, Any] | None = None
+        for path in root.iterdir():
+            if not path.is_dir() or not job_runner.job_id_valid(path.name):
+                continue
+            try:
+                job = self.read(path.name)
+            except (OSError, ValueError):
+                logger.warning("unreadable job %s skipped", path.name, exc_info=True)
+                continue
+            if job is None or job.get("status") not in self._terminal or self._scope_for(job) != scope:
+                continue
+            if best is None or (job.get("_finished_at") or 0) > (best.get("_finished_at") or 0):
+                best = job
+        return best
+
     def prune(self) -> None:
         cutoff = time.time() - _JOB_TTL_SECONDS
         with self.jobs_lock:
