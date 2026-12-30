@@ -251,3 +251,7 @@ def test_daily_chart_only_exposes_observed_volume(volume):
     assert chart["bars"][-1]["volume"] == (volume if volume in (0, 2.5) else None)
     assert [bar["time"] for bar in chart["bars"]] == chart["dates"]
     assert [bar["close"] for bar in chart["bars"]] == chart["closes"]
+
+
+def test_shanghai_sessions_cover_the_published_year_beyond_the_vendor_calendar():
+    assert _session_dates("XSHG", "2026-12-31", "2027-01-05") == ("2026-12-31", "2027-01-04", "2027-01-05")

@@ -173,3 +173,9 @@ def test_hub_news_is_not_cached_across_a_replay_arm(client, monkeypatch):
     url = "/api/market/news?symbol=NIFTY"
     assert [a["title"] for a in client.get(url).json()["articles"]] == ["Live story"]
     assert client.get(url).json()["articles"] == []
+
+
+def test_china_clock_reads_the_published_year_beyond_the_vendor_calendar():
+    # 2027-01-01 is a Friday the State Council closes; exchange_calendars records XSHG only to 2026.
+    changes, estimated = market._transitions("a_share", date(2027, 1, 1))
+    assert changes[0][0].date() == date(2027, 1, 4) and not estimated

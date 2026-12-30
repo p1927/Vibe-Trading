@@ -123,7 +123,9 @@ def test_sector_panel_drops_vendor_failed_symbol_but_propagates_bug(monkeypatch:
 
 def _stub_nifty50(monkeypatch: pytest.MonkeyPatch, loader) -> None:
     from src.factors.universes import nifty50 as n50
+    from trade_integrations.dataflows.index_research.alpha_bridge import panel as panel_mod
 
+    monkeypatch.setattr(panel_mod, "_stored_rosters", lambda end: [])  # no dated membership: today's list
     monkeypatch.setattr(
         constituents_mod,
         "load_nifty50_constituents",
@@ -151,6 +153,9 @@ def test_nifty50_panel_shares_the_sector_builder_and_drops_a_failed_vendor_symbo
         "constituent_source": "nifty50_constituents",
         "constituent_count": 2,
         "stock_simulator_hits": 0,
+        "roster": "current",
+        "pit_membership": False,
+        "members_without_prices": ["BBB"],
     }
     assert any("BBB" in r.getMessage() and "dropped" in r.getMessage() for r in caplog.records)  # was debug-only
 
@@ -193,3 +198,20 @@ def test_nifty50_fallback_is_the_declared_roster(monkeypatch: pytest.MonkeyPatch
     BENCH_UNIVERSES["nifty50"].load("2024-01-01", "2024-01-31")
 
     assert set(seen) == set(NIFTY50_DECLARED_SYMBOLS)
+
+
+def test_nifty50_panel_masks_each_day_to_that_days_members(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A company that has since left is benched on its member days; a later joiner is blank before it joined."""
+    from trade_integrations.dataflows.index_research.alpha_bridge import panel as panel_mod
+
+    _stub_nifty50(monkeypatch, lambda symbol, **_kw: _ohlcv_frame())  # today's list: AAA, BBB, CCC
+    day = pd.to_datetime(_ohlcv_frame()["date"]).sort_values()
+    monkeypatch.setattr(panel_mod, "_stored_rosters", lambda end: [
+        ("2023-12-29", {"AAA", "LEFT"}), (day.iloc[-1].date().isoformat(), {"AAA", "BBB"})])
+
+    panel = BENCH_UNIVERSES["nifty50"].load("2024-01-01", "2024-01-31")
+
+    first, last = panel["close"].iloc[0], panel["close"].iloc[-1]
+    assert first.notna()[["AAA", "LEFT"]].all() and pd.isna(first["BBB"])
+    assert last.notna()[["AAA", "BBB"]].all() and pd.isna(last["LEFT"])
+    assert panel["_meta"]["roster"] == "point_in_time" and panel["_meta"]["survivorship_bias"] is False

@@ -8575,6 +8575,8 @@ export interface AutonomousAgentRuntime {
   last_bridge_alert_at?: string | null;
   open_positions?: number | null;
   held_not_booked?: number;
+  /** What the newest open problems say, at most three. */
+  problems?: string[];
   /** `null`: unreadable, not zero. */
   unconfirmed_orders?: number | null;
   open_problems?: number | null;
