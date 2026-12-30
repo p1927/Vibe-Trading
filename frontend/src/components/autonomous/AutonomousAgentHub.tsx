@@ -34,7 +34,7 @@ function closingOrdersNotice(agents: AutonomousAgentInstance[]): string {
     : "Paper only: closing orders go to the OpenAlgo sandbox, no broker.";
 }
 
-/** The switch cancels nothing (D965): what could still fill is named, for the person to cancel in OpenAlgo. */
+/** The switch cancels nothing: what could still fill is named, for the person to cancel in OpenAlgo. */
 function RestingEntries() {
   const [state, setState] = useState<Awaited<ReturnType<typeof api.getRestingEntries>> | "failed" | null>(null);
 
