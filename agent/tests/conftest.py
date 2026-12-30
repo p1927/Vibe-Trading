@@ -107,6 +107,8 @@ from trade_integrations import tier_state_guard as _tier_state_guard  # noqa: E4
 
 _TIER_SANDBOX = Path(tempfile.mkdtemp(prefix="trade-pytest-"))
 _tier_state_guard.install(AGENT_DIR.parents[1], _TIER_SANDBOX)
+# The network backstop is on from here, not from the first test: collection imports run vendor code too.
+_tier_state_guard.set_network_guard(True)
 
 # Same leak for Trade's observability feed: events/issues default to the Trade checkout's
 # `log/observability/`, the running dev stack's own feed in the main checkout, so a test's error

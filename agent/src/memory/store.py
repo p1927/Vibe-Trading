@@ -587,7 +587,7 @@ class MemoryStore:
     def _refuse_replay_write(self) -> None:
         """A simulation agent reads the standing notes only; it never changes what the user's live sessions recall."""
         if self.rules_only:
-            raise MemoryRefused("This is a replay: a simulation agent cannot change the user's memory.")
+            raise MemoryRefused("The user's memory cannot be changed from this session.")
 
     def forget(self, note: Note, *, by_user: bool = False) -> None:
         """Delete a note and rebuild the index.

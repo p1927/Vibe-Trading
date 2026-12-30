@@ -112,5 +112,12 @@ export function NiftyMarketContextChart({ series = [], forecastTarget, height = 
     );
   }
 
-  return <div ref={ref} style={{ height }} className="rounded-xl border bg-card p-2" />;
+  return (
+    <div className="space-y-1">
+      <div ref={ref} style={{ height }} className="rounded-xl border bg-card p-2" />
+      <p className="text-[10px] text-muted-foreground" data-testid="market-context-as-of">
+        Latest close: {closes[closes.length - 1].date.slice(0, 10)}
+      </p>
+    </div>
+  );
 }

@@ -1,3 +1,4 @@
+import { fmtPctScale } from "@/lib/advisoryFormat";
 import { isReplayRun } from "@/lib/predictionArtifactUtils";
 import type { IndexBacktestReport, IndexPredictionArtifact } from "@/lib/api";
 import { bottomUpHasInputs } from "@/lib/bottomUp";
@@ -229,7 +230,7 @@ export function runPredictionUiAudit(
     }),
     source: "artifact.prediction, regime, accuracy",
     userValue: spotOk
-      ? `${horizon}d target from ${pred.expected_return_pct?.toFixed(2) ?? "—"}% return`
+      ? `${horizon}d target from ${fmtPctScale(pred.expected_return_pct)} return`
       : "Missing spot",
     feedsForecast: false,
     detail: pred.reconciled_with_scenarios
@@ -313,7 +314,7 @@ export function runPredictionUiAudit(
     userValue: `${signalCount} stocks · ${withSentiment} with sentiment`,
     feedsForecast: hasBottomUp,
     detail: hasBottomUp
-      ? `Bottom-up block ${pred.bottom_up_return_pct?.toFixed(2) ?? "—"}% (${bottomUpMix(signalCount, withSentiment, withMomentum)})`
+      ? `Bottom-up block ${fmtPctScale(pred.bottom_up_return_pct)} (${bottomUpMix(signalCount, withSentiment, withMomentum)})`
       : "Bottom-up block has no inputs (no constituent sentiment, momentum or contribution)",
   });
 
