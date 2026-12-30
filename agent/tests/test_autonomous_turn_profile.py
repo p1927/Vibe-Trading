@@ -131,3 +131,17 @@ def test_simulation_agent_has_no_local_tool_that_reads_today(monkeypatch, simula
     from src.tools import _discover_subclasses
 
     assert sorted(caps.SIM_LOCAL_TOOLS - {cls.name for cls in _discover_subclasses()}) == []
+
+
+def test_a_sub_agent_of_an_agent_turn_gets_no_tool_the_turn_was_denied(monkeypatch) -> None:
+    """A child's tools are projected from the registry ``spawn_agent`` holds: the narrowed one (D785)."""
+    from src.tools.spawn_agent_tool import SpawnAgentTool
+
+    store = pytest.importorskip("trade_integrations.autonomous_agents.store")
+    monkeypatch.setattr(store, "get_agent", lambda _id: {"id": _id})
+    full = _registry("load_skill", "backtest", "run_desk", "bash")
+    full.register(SpawnAgentTool(full))
+    chat = profile.filter_registry_for_autonomous_agent(full, _AGENT)
+
+    assert sorted(chat.get("spawn_agent")._registry.tool_names) == ["load_skill", "spawn_agent"]
+    assert full.get("spawn_agent")._registry is full  # another session kind's registry is left as it was
