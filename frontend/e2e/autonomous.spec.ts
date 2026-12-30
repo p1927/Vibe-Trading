@@ -26,7 +26,7 @@ import { expect, test } from './helpers/liveStack'
  *      page didn't crash on that conflict response.
  *
  *   3. Global halt banner — when /live/status says `global_halted`, the
- *      page shows the same "Live broker halted" banner as every other
+ *      page shows the same "Global kill switch on" banner as every other
  *      broker-touching page (AutonomousAgentHub's GlobalHaltBanner).
  *
  * Bug-filing convention: every failing assertion here surfaces a
@@ -116,7 +116,7 @@ test.describe('Autonomous Agents — global halt surfacing (live API)', () => {
     const status = await fetchLiveStatus(request)
     await page.goto('/autonomous')
 
-    const banner = page.getByText('Live broker halted')
+    const banner = page.getByText('Global kill switch on')
     if (status.global_halted) {
       await expect(banner).toBeVisible({ timeout: 15_000 })
     } else {

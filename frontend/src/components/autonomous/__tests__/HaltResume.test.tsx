@@ -21,7 +21,7 @@ describe("lifting a live-trading halt always needs the second confirmation", () 
     const resume = vi.spyOn(api, "resumeLive").mockResolvedValue({ halted: false } as never);
     render(<MemoryRouter><AutonomousAgentHub onCreateAgent={() => {}} /></MemoryRouter>);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Resume live trading/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Clear kill switch/ }));
     expect(resume).not.toHaveBeenCalled();
     expect(screen.getByText(/Clear the kill switch/)).toBeInTheDocument();
     expect(screen.getByTestId("halt-detail")).toHaveTextContent(/risk_engine/);
@@ -29,7 +29,7 @@ describe("lifting a live-trading halt always needs the second confirmation", () 
     fireEvent.click(screen.getByRole("button", { name: "Keep halted" }));
     expect(resume).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Resume live trading/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Clear kill switch/ }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, resume" }));
     await waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
   });
