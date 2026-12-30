@@ -53,11 +53,12 @@ def test_indian_option_orders_fill_at_the_one_tick_book(tmp_path):
 def test_an_order_above_the_freeze_quantity_pays_brokerage_per_slice():
     day = _DATES[0].date()
     one = {"symbol": "^NSEI", "exchange": "NFO", "side": "BUY", "price": 100.0, "segment": "OPTION"}
-    whole = calculate_leg_charges({**one, "quantity": 3600}, as_of=day)
+    whole = calculate_leg_charges({**one, "quantity": 3575}, as_of=day)
 
-    billed = option_order_charges("^NSEI", "BUY", 100.0, 3600, day)
+    billed = option_order_charges("^NSEI", "BUY", 100.0, 3575, day)
 
-    brokerage = whole["brokerage"]  # NIFTY's freeze quantity is 1800: two orders
-    assert billed == pytest.approx(whole["total_charges"] + brokerage * 1.18, abs=0.02)
-    assert option_order_charges("^NSEI", "BUY", 100.0, 1800, day) == calculate_leg_charges(
-        {**one, "quantity": 1800}, as_of=day)["total_charges"]
+    # NIFTY's freeze quantity is 1800 and its lot 65: at most 27 lots (1755) an order, so 55 lots are three orders
+    brokerage = whole["brokerage"]
+    assert billed == pytest.approx(whole["total_charges"] + 2 * brokerage * 1.18, abs=0.02)
+    assert option_order_charges("^NSEI", "BUY", 100.0, 1755, day) == calculate_leg_charges(
+        {**one, "quantity": 1755}, as_of=day)["total_charges"]
