@@ -4,7 +4,7 @@ Domain: `2026-08-21-agent-api-route-coverage-audit`. `watch_routes.py` is a thin
 `trade_integrations.watch_registry.api`'s `mcp_*` functions — real file-backed CRUD, no broker
 calls — so these drive the real store through the real HTTP surface, isolated to a tmp hub dir.
 
-Every route, reads included, requires `require_local_or_auth` (D938). The guard test is
+Every route, reads included, requires `require_local_or_auth` (D942). The guard test is
 `tests/test_mutating_routes_auth.py`.
 """
 

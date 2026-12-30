@@ -20,7 +20,7 @@ from src.api.security import require_local_or_auth
 
 logger = logging.getLogger(__name__)
 
-# Router-wide: reads expose the account too (D938).
+# Router-wide: reads expose the account too (D942).
 positions_router = APIRouter(prefix="/board/positions", tags=["board"], dependencies=[Depends(require_local_or_auth)])
 
 

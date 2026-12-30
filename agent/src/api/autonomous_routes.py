@@ -15,7 +15,7 @@ from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
 
 logger = logging.getLogger(__name__)
 
-# Router-wide: reads expose the account too (D938).
+# Router-wide: reads expose the account too (D942).
 autonomous_router = APIRouter(
     prefix="/autonomous-agents", tags=["autonomous-agents"], dependencies=[Depends(require_local_or_auth)]
 )

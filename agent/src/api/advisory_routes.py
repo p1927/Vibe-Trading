@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from src.api.security import require_local_or_auth
 
-# Router-wide: reads expose the account too (D938).
+# Router-wide: reads expose the account too (D942).
 advisory_router = APIRouter(prefix="/board/advisory", tags=["board"], dependencies=[Depends(require_local_or_auth)])
 _ADVISORY_TICKERS = ("NIFTY",)
 
