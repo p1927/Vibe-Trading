@@ -43,6 +43,25 @@ def get_forecast_engine_recipes(
     return ForecastEngineRecipesResponse(status="ok", recipes=recipes, default_recipe=DEFAULT_RECIPE_NAME)
 
 
+def _refresh_problem(ticker: str, recipe_name: str, part: str) -> dict[str, str]:
+    """Why the last refresh's ``part`` ("forecast" | "evaluation") did not succeed, as response fields; empty when it
+    did, was not run, or the replay clock is set (the status is today's)."""
+    from trade_integrations.dataflows.index_research.predictor import replay_instant
+    from trade_integrations.forecast_engine.artifact import read_refresh_status
+
+    if replay_instant() is not None:
+        return {}
+    try:
+        status = read_refresh_status(ticker, recipe_name)
+    except Exception:  # the artifact is still served; the unreadable file is logged
+        logger.warning("forecast-engine refresh status unreadable for %s", recipe_name, exc_info=True)
+        return {}
+    outcome = getattr(status, part) if status is not None else None
+    if outcome is None or outcome.status == "ok":
+        return {}
+    return {"refresh_problem": outcome.reason or outcome.status, "refresh_at": status.generated_at}
+
+
 @trade_router.get("/index-prediction/forecast-engine-latest", response_model=ForecastEngineArtifactResponse)
 def get_forecast_engine_latest(
     ticker: str = "NIFTY",
@@ -77,6 +96,7 @@ def get_forecast_engine_latest(
                     status="ok", available=False, ticker=key, recipe_name=recipe_name,
                     message="the stored forecast uses data from after the replayed date",
                 )
+        problem = _refresh_problem(key, recipe_name, "forecast")
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -85,7 +105,7 @@ def get_forecast_engine_latest(
 
     if artifact is None:
         return ForecastEngineArtifactResponse(
-            status="ok", available=False, ticker=key, recipe_name=recipe_name, message="no artifact yet"
+            status="ok", available=False, ticker=key, recipe_name=recipe_name, message="no artifact yet", **problem
         )
 
     return ForecastEngineArtifactResponse(
@@ -105,6 +125,7 @@ def get_forecast_engine_latest(
         covariate_keys=artifact.covariate_keys,
         stale=freshness["stale"],
         stale_sessions=freshness["stale_sessions"],
+        **problem,
     )
 
 
@@ -127,6 +148,7 @@ def get_forecast_engine_evaluation(
 
         recipe_name = (recipe or DEFAULT_RECIPE_NAME).strip()
         artifact = read_evaluation_artifact(key, recipe_name)
+        problem = _refresh_problem(key, recipe_name, "evaluation")
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -135,7 +157,7 @@ def get_forecast_engine_evaluation(
 
     if artifact is None:
         return ForecastEngineEvaluationResponse(
-            status="ok", available=False, ticker=key, recipe_name=recipe_name, message="no evaluation yet"
+            status="ok", available=False, ticker=key, recipe_name=recipe_name, message="no evaluation yet", **problem
         )
     from trade_integrations.dataflows.index_research.prediction_algorithms.evaluator.scoreboard import (
         scoreboard_too_old,
@@ -144,6 +166,8 @@ def get_forecast_engine_evaluation(
     # only the latest one can be stale (a named run is a chosen past window): the one computed-report age rule
     response = _evaluation_response(artifact)
     response.stale = scoreboard_too_old({"as_of": artifact.generated_at})
+    response.refresh_problem = problem.get("refresh_problem", "")
+    response.refresh_at = problem.get("refresh_at", "")
     return response
 
 

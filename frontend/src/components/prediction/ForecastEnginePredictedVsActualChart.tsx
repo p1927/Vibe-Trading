@@ -149,6 +149,11 @@ export function ForecastEnginePredictedVsActualChart({ ticker = "NIFTY", recipe,
         Every past forecast cutoff for this recipe: what TimesFM predicted{" "}
         {evaluation?.horizon_days ? `for ${evaluation.horizon_days} days out` : "at its horizon"} (dashed, shaded p10-p90 band) vs what Nifty actually did (solid).
       </p>
+      {evaluation?.refresh_problem ? (
+        <p role="alert" className="mt-3 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300">
+          The backtest refresh at {formatIst(evaluation.refresh_at)} did not succeed: {evaluation.refresh_problem}
+        </p>
+      ) : null}
       {loading ? (
         <p className="mt-3 text-[11px] text-muted-foreground">Loading evaluation history…</p>
       ) : error ? (

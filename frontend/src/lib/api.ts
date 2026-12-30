@@ -6629,6 +6629,9 @@ export interface IndexFactorHistoryResponse {
 }
 
 export interface ForecastEngineArtifactResponse {
+  /** The last refresh did not produce this part: why, and when it ran. */
+  refresh_problem?: string;
+  refresh_at?: string;
   status: string;
   available: boolean;
   ticker?: string;
@@ -6677,6 +6680,9 @@ export interface ForecastEngineEvaluationObservation {
 }
 
 export interface ForecastEngineEvaluationResponse {
+  /** The last refresh did not produce this part: why, and when it ran. */
+  refresh_problem?: string;
+  refresh_at?: string;
   status: string;
   available: boolean;
   ticker?: string;
