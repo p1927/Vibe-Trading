@@ -31,6 +31,8 @@ def _isolated_cancel_root(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     to tmp_path so these tests never touch the real repo's log dir or leak a stray flag
     into another test (see 2026-08-27-pipeline-cancel-test-pollution)."""
     monkeypatch.setenv("TRADE_STACK_ROOT", str(tmp_path))
+    # conftest points every test at one shared log dir, which wins over the root.
+    monkeypatch.setenv("TRADE_LOG_DIR", str(tmp_path / "log"))
     pipeline_cancel.set_pipeline_job_id(None)
     yield
     pipeline_cancel.set_pipeline_job_id(None)
