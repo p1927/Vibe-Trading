@@ -54,3 +54,10 @@ it("rejects an oversized restored strategy while allowing legs to be removed", (
   fireEvent.click(screen.getByRole("button", { name: /Remove leg 21/i }));
   expect(JSON.parse(screen.getByTestId("request").textContent!).legs).toHaveLength(20);
 });
+
+it("sends the Indian underlying and offers no commission fraction on the India market", () => {
+  expect(buildPayoffRequest([{ option_type: "call", strike: 100, qty: 1 }], DEFAULT_PARAMS, "NIFTY")?.underlying).toBe("NIFTY");
+  render(<StrategyBuilder legs={[]} params={DEFAULT_PARAMS} market="india_equity" activePresetId={null}
+    onApplyPreset={() => {}} onLegsChange={() => {}} onParamsChange={() => {}} />);
+  expect(document.getElementById("option-commission_rate_pct")).toBeNull();
+});

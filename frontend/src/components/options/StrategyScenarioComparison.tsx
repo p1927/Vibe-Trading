@@ -100,6 +100,7 @@ function ComparisonPairs({ request, payoff }: Props) {
       multiplier: request.multiplier,
       ...(request.underlying_qty ? { underlying_qty: request.underlying_qty } : {}),
       commission_rate: request.commission_rate,
+      ...(request.underlying ? { underlying: request.underlying } : {}),
       spot_min: request.spot_min,
       spot_max: request.spot_max,
       spot_points: request.spot_points ?? 121,

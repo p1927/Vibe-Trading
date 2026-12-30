@@ -238,6 +238,8 @@ function BrokerRow({
   const brokerKey = auth.broker;
   const oauthAuthorized = auth.oauth_token_present;
   const sdkReady = isSdkBroker(auth) && isSdkConnectionReady(auth);
+  // "ready" means credentials are there and nothing has been checked: it is not a connection.
+  const sdkConnected = isSdkBroker(auth) && auth.connection_state === "connected";
   const operational = isConnectorOperational(auth);
   const showOAuthOnRamp = isOAuthLiveBroker(auth) && !oauthAuthorized;
   const runnerAlive = broker.runner?.alive ?? false;
@@ -319,7 +321,7 @@ function BrokerRow({
               <ShieldCheck className="h-2.5 w-2.5" />
               {i18n.t("runnerStatus.authorized")}
             </span>
-          ) : sdkReady ? (
+          ) : sdkConnected ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
               <CircleDot className="h-2.5 w-2.5" />
               {i18n.t("runnerStatus.sdkConnected")}
@@ -327,7 +329,7 @@ function BrokerRow({
           ) : (
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
               <CircleSlash className="h-2.5 w-2.5" />
-              {i18n.t("runnerStatus.notConnected")}
+              {i18n.t(sdkReady ? "runtime.readyToVerify" : "runnerStatus.notConnected")}
             </span>
           )}
         </div>
@@ -490,9 +492,9 @@ export const RunnerStatus = memo(function RunnerStatus({
     ));
   const sdkBrokers = visibleBrokers.filter((b) => isSdkBroker(b.auth));
   const oauthBrokers = visibleBrokers.filter((b) => !isSdkBroker(b.auth));
-  const connectedCount = visibleBrokers.filter(
-    (b) => b.auth.oauth_token_present || b.auth.connection_state === "connected",
-  ).length;
+  const connectedCount = visibleBrokers.filter((b) => b.auth.connection_state === "connected").length;
+  // A cached OAuth token file says the broker was authorized once, not that it answers now.
+  const authorizedCount = visibleBrokers.filter((b) => b.auth.oauth_token_present).length;
   const anyRunning = visibleBrokers.some((b) => b.runner?.alive);
 
   useEffect(() => {
@@ -515,8 +517,10 @@ export const RunnerStatus = memo(function RunnerStatus({
       : i18n.t("runnerStatus.sdkConnectedSummary", { name: summaryName }))
     : connectedCount > 0
       ? i18n.t("runnerStatus.connected", { count: connectedCount })
-      : selectedProfile
-        ? i18n.t("runnerStatus.pickConnector")
+      : authorizedCount > 0
+        ? i18n.t("runnerStatus.authorizedCount", { count: authorizedCount })
+        : selectedProfile
+          ? i18n.t("runnerStatus.pickConnector")
         : i18n.t("runnerStatus.noConnector");
 
   return (

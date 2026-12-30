@@ -44,7 +44,7 @@ export function IndexCard({ name, price, change, changePct, sparkline, badge, lo
     <div className="rounded-xl border bg-card p-3">
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-semibold">{name}</p>
-        {badge && (
+        {badge && !error && (
           <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">
             {badge}
           </span>

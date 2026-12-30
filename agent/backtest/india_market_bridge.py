@@ -40,6 +40,9 @@ def is_india_equity(code: str) -> bool:
 
 def is_india_index(code: str) -> bool:
     """Whether ``code`` names an India index (``^NSEI``, ``NIFTY``), which has no traded volume of its own."""
+    from backtest.engines._market_hooks import strip_local_prefix
+
+    code = strip_local_prefix(code)
     if code.startswith("^"):
         return is_india_equity(code)
     if not is_india_equity(code):
@@ -51,7 +54,9 @@ def is_india_index(code: str) -> bool:
 
 def _option_root(underlying: str) -> str:
     """The exchange's option root of a backtest code (``^NSEI`` -> ``NIFTY``)."""
-    root = underlying.upper().removesuffix(".NS").removesuffix(".BO").lstrip("^")
+    from backtest.engines._market_hooks import strip_local_prefix
+
+    root = strip_local_prefix(underlying).upper().removesuffix(".NS").removesuffix(".BO").lstrip("^")
     if root == "BSESN":
         return "SENSEX"
     return {"NSEI": "NIFTY", "NIFTY50": "NIFTY", "NSEBANK": "BANKNIFTY"}.get(root, root)
@@ -86,6 +91,27 @@ def cash_exchange_txn(symbol: str, day) -> float | None:
     try:
         return dated_rates("nse_equity", exchange=venue, symbol=symbol, as_of=day)["exchange_rate"]
     except ValueError:  # before the first cited row: nothing to cite, so the configured rate stands
+        return None
+
+
+def cash_intraday_rates(day) -> dict | None:
+    """STT and stamp rates of an intraday (MIS) cash trade on ``day``, from Trade's charge presets.
+
+    None keeps the delivery schedule: no day, a day before the presets' first cited rate, or a
+    standalone checkout without the Trade stack.
+    """
+    if day is None:
+        return None
+    from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
+
+    if trade_repo_root() is None:
+        return None
+    ensure_trade_stack_path()
+    from trade_integrations.dataflows.broker_charges.calculate import statutory_rates
+
+    try:
+        return statutory_rates("nse_equity", day)["MIS"]
+    except ValueError:  # before the first cited row
         return None
 
 
@@ -160,8 +186,13 @@ def option_fill_price(side: str, theoretical: float) -> float:
     return ask if side == "BUY" else bid
 
 
-def option_exercise_stt(intrinsic: float, units: float, day) -> float:
-    """STT the purchaser pays when an Indian option is exercised, on its intrinsic value."""
+def option_exercise_stt_rate(day) -> float:
+    """STT rate on the intrinsic value of an Indian option exercised on ``day``."""
     from trade_integrations.dataflows.broker_charges.calculate import statutory_rates
 
-    return round(intrinsic * units * statutory_rates("nse_options", day)["stt_exercise_rate"], 2)
+    return statutory_rates("nse_options", day)["stt_exercise_rate"]
+
+
+def option_exercise_stt(intrinsic: float, units: float, day) -> float:
+    """STT the purchaser pays when an Indian option is exercised, on its intrinsic value."""
+    return round(intrinsic * units * option_exercise_stt_rate(day), 2)

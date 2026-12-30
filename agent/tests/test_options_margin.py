@@ -185,6 +185,15 @@ def test_portfolio_forced_exit_waits_for_tradable_close(tmp_path, monkeypatch):
     assert curve.margin_hold.iloc[-1] == 0
 
 
+def test_portfolio_forced_exit_on_an_india_index_needs_no_volume(tmp_path, monkeypatch):
+    bars = (_BARS * 240).assign(volume=0)  # an index feed reports no volume
+    monkeypatch.setattr(_Loader, "fetch", lambda *a: {"^NSEI": bars.copy()})
+    short = dict(_SHORT, strike=24_000, qty=-75)
+    trades, _, _ = _run(tmp_path, [_open("2025-01-01", [short], "^NSEI")], 500_000, _PM)
+    assert trades.side.tolist() == ["sell", "close"]
+    assert trades.iloc[-1].reason == "margin_liquidation"
+
+
 def test_portfolio_margin_offsets_only_matching_underlyings():
     from src.quantlib.option_margin import Exposure, PortfolioMargin, stress_margin
 

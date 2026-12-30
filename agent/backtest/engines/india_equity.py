@@ -25,6 +25,8 @@ broker schedule before relying on absolute cost figures:
     Unless ``in_exchange_txn`` is configured, a bar pays the NSE (``.BO``: BSE) rate of its own day
   - SEBI turnover fee: ₹10/crore = 0.0001% (bilateral)      [in_sebi_fee]
   - Stamp duty: 0.015% on buy only                          [in_stamp_duty]
+  - A short (intraday) pays the MIS rates of Trade's presets instead: STT 0.025% on the sale
+    only, stamp 0.003% on the cover (a configured ``in_stt`` / ``in_stamp_duty`` wins)
   - GST: 18% on (brokerage + exchange txn + SEBI fee)       [in_gst]
   - DP charge: flat on a delivery sale, the preset's plus
     GST; a short (``allow_short``) takes none from demat      [in_dp_charge, GST included]
@@ -33,11 +35,17 @@ The preset is ``broker_charges/presets.json`` (``default_broker``); a checkout w
 
 from __future__ import annotations
 
+import math
+
 import pandas as pd
 
 from backtest.engines.base import BaseEngine, bar_date as _bar_date
 from backtest.engines.china_a import _blocked_by_limit
-from backtest.india_market_bridge import cash_broker_fees, cash_exchange_txn
+from backtest.india_market_bridge import cash_broker_fees, cash_exchange_txn, cash_intraday_rates
+
+# The tick Trade's simulator master gives a cash share (``_equity_row``, D687): NSE's finest.
+# ponytail: higher price bands tick coarser, and the repo holds no dated band table.
+INDIA_CASH_TICK = 0.01
 
 
 class IndiaEquityEngine(BaseEngine):
@@ -100,15 +108,26 @@ class IndiaEquityEngine(BaseEngine):
         """
         is_buy = (direction > 0) if is_open else (direction < 0)
         rates = {key: getattr(self, key) for key in INDIA_FEE_KEYS}
-        if not self._txn_configured:
-            day = self._bar_ts.date() if self._bar_ts is not None else None
-            if (dated := cash_exchange_txn(self._active_symbol, day)) is not None:
-                rates["in_exchange_txn"] = dated
-        return sum(india_fee_components(rates, size * price, is_buy, short=direction < 0).values())
+        day = self._bar_ts.date() if self._bar_ts is not None else None
+        if not self._txn_configured and (dated := cash_exchange_txn(self._active_symbol, day)) is not None:
+            rates["in_exchange_txn"] = dated
+        short = direction < 0  # a short is intraday (MIS), squared off the same session
+        if short and (mis := cash_intraday_rates(day)):
+            if "in_stt" not in self.config:
+                rates["in_stt"] = mis["stt_buy_rate" if is_buy else "stt_sell_rate"]
+            if "in_stamp_duty" not in self.config:
+                rates["in_stamp_duty"] = mis["stamp_buy_rate"]
+        return sum(india_fee_components(rates, size * price, is_buy, short=short).values())
 
     def apply_slippage(self, price: float, direction: int) -> float:
-        """India slippage (configurable)."""
-        return price * (1 + direction * self.slippage_rate)
+        """India slippage (configurable), on the tick grid and never better than the slipped price:
+        a buy rounds up, a sell down."""
+        slipped = price * (1 + direction * self.slippage_rate)
+        if not (math.isfinite(slipped) and slipped > 0):
+            return slipped
+        steps = round(slipped / INDIA_CASH_TICK, 6)  # 100.35 / 0.01 is 10034.999999999998
+        ticks = math.ceil(steps) if direction > 0 else math.floor(steps)
+        return round(max(ticks, 1) * INDIA_CASH_TICK, 2)
 
 
 # ── Helpers ──

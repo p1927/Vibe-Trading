@@ -3471,6 +3471,7 @@
     "running": "실행 중",
     "halted": "정지됨",
     "authorized": "인증됨",
+    "authorizedCount": "{{count}}개 승인됨",
     "sdkConnected": "연결됨",
     "sdkReadOnlyNote": "직접 SDK 커넥터 · 읽기 전용 프로필. 실거래에는 trade 프로필과 커밋된 mandate가 필요합니다.",
     "sdkCredentialsRequired": "이 커넥터의 API 자격 증명을 구성하세요(Runtime 참조).",

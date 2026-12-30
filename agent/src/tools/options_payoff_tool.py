@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import date, timedelta
 from typing import Any, NamedTuple
 
 import numpy as np
 
-from backtest.options_payoff import OptionLeg, _validate_legs, expiry_payoff, scenario_grid
+from backtest.india_market_bridge import is_india_equity, option_exercise_stt_rate, option_order_charges
+from backtest.options_payoff import OptionLeg, _leg_premiums, _validate_legs, expiry_payoff, scenario_grid
 from src.agent.tools import BaseTool
 from src.quantlib.options import INR_RISK_FREE_RATE
 from src.quantlib.units import compare_rates
@@ -96,6 +98,11 @@ class OptionsPayoffTool(BaseTool):
                 "type": "number",
                 "default": 0,
                 "description": "Signed stock units per multiplier (1 = 100 shares at multiplier=100); in P&L and bounds.",
+            },
+            "underlying": {
+                "type": "string",
+                "description": "Underlying code (NIFTY, RELIANCE.NS). An Indian one pays India's published option "
+                "charges and exercise STT instead of commission_rate; set multiplier to its lot size.",
             },
             "price_as_of": {
                 "type": "string",
@@ -256,6 +263,9 @@ class OptionsPayoffTool(BaseTool):
         spot_points = len(display_spots)
         exact_spots = kwargs.get("expiry_spot_values")
         time_to_expiry = expiry_days / 365.0
+        charges = payoff_charges(legs, kwargs)
+        if charges:
+            commission_rate = 0.0
         report = expiry_payoff(
             legs,
             spots,
@@ -266,6 +276,7 @@ class OptionsPayoffTool(BaseTool):
             multiplier=multiplier,
             commission_rate=commission_rate,
             underlying_qty=underlying_qty,
+            **charges,
         )
         scenarios = scenario_grid(
             legs,
@@ -278,6 +289,7 @@ class OptionsPayoffTool(BaseTool):
             multiplier=multiplier,
             commission_rate=commission_rate,
             underlying_qty=underlying_qty,
+            **charges,
         )
         denominator = abs(underlying_qty * multiplier * entry_spot)
         expiry_scenarios = [
@@ -310,7 +322,8 @@ class OptionsPayoffTool(BaseTool):
                 "risk_free_rate": rate,
                 "volatility": volatility,
                 "multiplier": multiplier,
-                "commission_rate": commission_rate,
+                "commission_rate": None if charges else commission_rate,
+                "underlying": kwargs.get("underlying"),
             },
             "calculation_basis": {
                 "entry_spot": entry_spot,
@@ -365,9 +378,51 @@ class OptionsPayoffTool(BaseTool):
                 "European Black-Scholes marks with constant rate and volatility per scenario.",
                 "No dividends, early exercise, assignment, slippage, stock fees, funding, or margin model.",
                 "Scenario P&L is mark-to-market and does not deduct a hypothetical exit commission.",
+                *(
+                    ["India option charges: entry_commission is the entry orders' brokerage and taxes; a long leg "
+                     "pays exercise STT at expiry. A leg closed by an order before expiry is not charged."]
+                    if charges else []
+                ),
             ],
         }
         return payload
+
+
+def payoff_charges(legs: list[OptionLeg], kwargs: dict[str, Any]) -> dict[str, float]:
+    """Cost arguments of the payoff math for an Indian underlying; empty keeps ``commission_rate``.
+
+    One order per leg at the rates of the entry day (``price_as_of``, else the Indian market's today),
+    exercise STT at the rate of the expiry day.
+    """
+    underlying = str(kwargs.get("underlying") or "").strip().upper()
+    if not underlying or not is_india_equity(underlying):
+        return {}
+    day = _entry_day(kwargs.get("price_as_of"))
+    expiry_days = _required_float(kwargs, "expiry_days")
+    multiplier = _optional_float(kwargs, "multiplier", 1.0)
+    premiums = _leg_premiums(
+        legs, _required_float(kwargs, "entry_spot"), expiry_days / 365.0,
+        _optional_float(kwargs, "risk_free_rate", INR_RISK_FREE_RATE), _optional_float(kwargs, "volatility", 0.3),
+    )
+    total = sum(
+        option_order_charges(underlying, "BUY" if leg.qty > 0 else "SELL", float(premium),
+                             abs(leg.qty) * multiplier, day)
+        for leg, premium in zip(legs, premiums, strict=True)
+    )
+    return {
+        "entry_charges": round(total, 2),
+        "exercise_stt_rate": option_exercise_stt_rate(day + timedelta(days=int(expiry_days))),
+    }
+
+
+def _entry_day(price_as_of: Any) -> date:
+    """The day ``price_as_of`` names, else today on the Indian market's (replay-aware) clock."""
+    try:
+        return date.fromisoformat(str(price_as_of)[:10])
+    except ValueError:
+        from trade_integrations.autonomous_agents.replay_clock import current_market_date
+
+        return current_market_date("IN")
 
 
 class _Grid(NamedTuple):

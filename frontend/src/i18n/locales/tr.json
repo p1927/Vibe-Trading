@@ -3417,6 +3417,7 @@
     "running": "Çalışıyor",
     "halted": "durduruldu",
     "authorized": "Yetkilendirilmiş",
+    "authorizedCount": "{{count}} yetkili",
     "sdkConnected": "Bağlı",
     "sdkReadOnlyNote": "Doğrudan SDK bağlantısı · salt okunur profil. Canlı işlem için işlem profili ve onaylanmış işlem yetkisi gerekir.",
     "sdkCredentialsRequired": "Bu bağlantının API kimlik bilgilerini yapılandırın (kurulum için çalışma durumu sayfasına bakın).",

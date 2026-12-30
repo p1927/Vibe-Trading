@@ -183,3 +183,21 @@ it("keeps fractional USD limits in the active mandate", async () => {
   await userEvent.setup().click(screen.getByRole("button", { name: /connector runtime/i }));
   expect(screen.getByText(/\$0\.0125/)).toBeInTheDocument();
 });
+
+it("does not call an unchecked connector or a cached token Connected", async () => {
+  const user = userEvent.setup();
+  render(
+    <RunnerStatus
+      status={status([
+        broker("binance", { configured: true, connection_state: "ready", transport: "broker_sdk" }),
+        broker("ibkr", { oauth_token_present: true, is_live_broker: true, transport: "remote_mcp" }),
+      ])}
+      onRefresh={vi.fn()}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: /connector runtime/i });
+  expect(toggle).toHaveTextContent("1 authorized");
+  await user.click(toggle);
+  expect(screen.getByText(i18n.t("runtime.readyToVerify"))).toBeInTheDocument();
+  expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+});

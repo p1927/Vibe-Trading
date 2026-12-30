@@ -171,12 +171,16 @@ def _entry_costs(
     premiums: np.ndarray,
     multiplier: float,
     commission_rate: float,
+    entry_charges: float | None = None,
 ) -> tuple[float, float, float]:
-    """Return gross premium, commission, and total signed entry cost."""
+    """Return gross premium, commission, and total signed entry cost.
+
+    ``entry_charges`` (the venue's published order charges) replaces the commission fraction.
+    """
     net_premium = float(sum(leg.qty * premium * multiplier for leg, premium in zip(legs, premiums, strict=True)))
     entry_commission = float(
         sum(abs(leg.qty) * premium * multiplier * commission_rate for leg, premium in zip(legs, premiums, strict=True))
-    )
+    ) if entry_charges is None else float(entry_charges)
     return net_premium, entry_commission, net_premium + entry_commission
 
 
@@ -188,11 +192,14 @@ def _payoff_at_spots(
     entry_cost: float,
     underlying_qty: float = 0.0,
     entry_spot: float = 0.0,
+    exercise_stt_rate: float = 0.0,
 ) -> np.ndarray:
     """Calculate expiry P&L at arbitrary non-negative spots."""
     intrinsic = np.zeros(len(spots), dtype=float)
     for leg in legs:
-        intrinsic += leg.qty * _intrinsic(leg.option_type, spots, leg.strike)
+        # the purchaser of an exercised option pays STT on its intrinsic value; a short leg pays none
+        kept = 1.0 - exercise_stt_rate if leg.qty > 0 else 1.0
+        intrinsic += leg.qty * kept * _intrinsic(leg.option_type, spots, leg.strike)
     return (intrinsic + underlying_qty * (spots - entry_spot)) * multiplier - entry_cost
 
 
@@ -283,6 +290,8 @@ def expiry_payoff(
     multiplier: float = 1.0,
     commission_rate: float = 0.001,
     underlying_qty: float = 0.0,
+    entry_charges: float | None = None,
+    exercise_stt_rate: float = 0.0,
 ) -> PayoffReport:
     """Calculate an expiry payoff curve and analytic risk summary.
 
@@ -303,6 +312,8 @@ def expiry_payoff(
         commission_rate: Entry commission as a fraction of gross premium.
         underlying_qty: Signed underlying units per multiplier; 1 with multiplier
             100 means 100 shares. No stock fees, funding or dividends modeled.
+        entry_charges: Published order charges of the entry, replacing ``commission_rate``.
+        exercise_stt_rate: Tax on a long leg's intrinsic value at expiry (India).
 
     Returns:
         Payoff report with the display curve and analytic extrema/breakevens.
@@ -323,7 +334,9 @@ def expiry_payoff(
     )
     display_spots = _validate_grid(spot_grid, name="spot_grid", allow_zero=True)
     premiums = _leg_premiums(legs, entry_spot, time_to_expiry, rate, iv)
-    net_premium, entry_commission, entry_cost = _entry_costs(legs, premiums, multiplier, commission_rate)
+    net_premium, entry_commission, entry_cost = _entry_costs(
+        legs, premiums, multiplier, commission_rate, entry_charges
+    )
 
     payoff = _payoff_at_spots(
         legs,
@@ -332,6 +345,7 @@ def expiry_payoff(
         entry_cost=entry_cost,
         underlying_qty=underlying_qty,
         entry_spot=entry_spot,
+        exercise_stt_rate=exercise_stt_rate,
     )
 
     critical_spots = _critical_points(legs)
@@ -342,13 +356,19 @@ def expiry_payoff(
         entry_cost=entry_cost,
         underlying_qty=underlying_qty,
         entry_spot=entry_spot,
+        exercise_stt_rate=exercise_stt_rate,
     )
     right_slope = float((underlying_qty + sum(leg.qty for leg in legs if leg.option_type == "call")) * multiplier)
     profit_unbounded = right_slope > _BREAKEVEN_TOLERANCE
     loss_unbounded = right_slope < -_BREAKEVEN_TOLERANCE
     max_profit = float("inf") if profit_unbounded else float(np.max(critical_payoff))
     max_loss = float("-inf") if loss_unbounded else float(np.min(critical_payoff))
-    breakevens, breakeven_intervals = _analytic_breakevens(critical_spots, critical_payoff, right_slope)
+    # Unbounded or not follows the contracts alone: exercise STT growing past the outer strike is read
+    # at the strikes (D817), but a breakeven out there is solved on the net slope.
+    long_calls = sum(leg.qty for leg in legs if leg.option_type == "call" and leg.qty > 0)
+    breakevens, breakeven_intervals = _analytic_breakevens(
+        critical_spots, critical_payoff, right_slope - exercise_stt_rate * long_calls * multiplier
+    )
 
     return PayoffReport(
         spot_grid=display_spots,
@@ -377,6 +397,8 @@ def scenario_grid(
     multiplier: float = 1.0,
     commission_rate: float = 0.001,
     underlying_qty: float = 0.0,
+    entry_charges: float | None = None,
+    exercise_stt_rate: float = 0.0,
 ) -> np.ndarray:
     """Calculate pre-expiry mark-to-market P&L over spot and volatility.
 
@@ -396,6 +418,8 @@ def scenario_grid(
         commission_rate: Entry commission as a fraction of gross premium.
         underlying_qty: Signed underlying units per multiplier; 1 with multiplier
             100 means 100 shares. No stock fees, funding or dividends modeled.
+        entry_charges: Published order charges of the entry, replacing ``commission_rate``.
+        exercise_stt_rate: Tax on a long leg's intrinsic value at expiry (India).
 
     Returns:
         Matrix shaped ``(len(iv_values), len(spot_grid))``.
@@ -417,15 +441,17 @@ def scenario_grid(
     spots = _validate_grid(spot_grid, name="spot_grid", allow_zero=True)
     ivs = _validate_grid(iv_values, name="iv_values", allow_zero=False)
     entry_premiums = _leg_premiums(legs, entry_spot, time_to_expiry, rate, entry_iv)
-    _, _, entry_cost = _entry_costs(legs, entry_premiums, multiplier, commission_rate)
+    _, _, entry_cost = _entry_costs(legs, entry_premiums, multiplier, commission_rate, entry_charges)
 
     grid = np.zeros((len(ivs), len(spots)), dtype=float)
     for iv_row, iv_now in enumerate(ivs):
         for spot_col, spot_now in enumerate(spots):
             marked_value = 0.0
             for leg in legs:
+                # at expiry the mark is a settlement: a long leg pays exercise STT on it
+                kept = 1.0 - exercise_stt_rate if leg.qty > 0 and time_to_expiry == 0 else 1.0
                 marked_value += (
-                    leg.qty
+                    leg.qty * kept
                     * bs_price(
                         float(spot_now),
                         leg.strike,

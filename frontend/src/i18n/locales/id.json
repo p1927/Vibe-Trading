@@ -3477,6 +3477,7 @@
     "running": "berjalan",
     "halted": "dihentikan",
     "authorized": "Terotorisasi",
+    "authorizedCount": "{{count}} diotorisasi",
     "sdkConnected": "Terhubung",
     "sdkReadOnlyNote": "Connector SDK langsung · profil read-only. Live trading memerlukan profil trade dan mandat yang sudah di-commit.",
     "sdkCredentialsRequired": "Konfigurasikan kredensial API untuk connector ini (lihat Runtime untuk setup).",

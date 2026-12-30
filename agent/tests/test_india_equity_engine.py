@@ -181,13 +181,12 @@ class TestCommission:
 
     def test_short_round_trip_charges_stamp_duty_on_the_cover_buy(self) -> None:
         engine = _engine(allow_short=True, in_dp_charge=13.5)
-        long_buy = engine.calc_commission(100, 1000.0, 1, is_open=True)
-        long_sell = engine.calc_commission(100, 1000.0, 1, is_open=False)
+        engine._bar_ts = pd.Timestamp("2026-06-01")
         short_sell = engine.calc_commission(100, 1000.0, -1, is_open=True)
         short_cover = engine.calc_commission(100, 1000.0, -1, is_open=False)
-        # Opening a short is a sale and covering it is a purchase.
-        assert short_sell == pytest.approx(long_sell - 13.5, abs=1e-6)  # nothing leaves demat
-        assert short_cover == pytest.approx(long_buy, abs=1e-6)
+        # Opening a short is a sale (intraday STT 0.025% = 25) and covering it is a purchase (stamp 0.003% = 3),
+        # with no delivery DP charge on either.
+        assert short_sell - short_cover == pytest.approx(25.0 - 3.0, abs=1e-6)
 
 
 # ---------------------------------------------------------------------------
