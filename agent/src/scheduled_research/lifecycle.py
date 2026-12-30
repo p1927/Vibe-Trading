@@ -12,6 +12,7 @@ from src.scheduled_research.executor import (
     stale_running_ms_for,
 )
 from src.scheduled_research.job_tier_policy import is_safe_to_auto_resume
+from src.scheduled_research.missed_runs import record_missed_runs
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.store import ScheduledResearchJobStore
 
@@ -52,6 +53,7 @@ def _advance_recovered_job(
         # of a plain "paused" a person would otherwise have to investigate.
         job.paused = True
         job.auto_paused_reason = auto_pause_reason
+    record_missed_runs(job, now_ms)  # before the advance below, which would hide the slots of an outage
     try:
         job.next_run_at = next_due(job.schedule, now_ms, job.timezone)
     except Exception:
