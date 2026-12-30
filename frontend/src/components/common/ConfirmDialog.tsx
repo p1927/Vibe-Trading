@@ -17,7 +17,7 @@ interface ConfirmDialogProps {
   /** Keeps the confirm button disabled until the dialog's content is complete. */
   confirmDisabled?: boolean;
   /** For an action that changes agents, orders or money: off while the server is not answering, because what the
-   * user is confirming is old and a hung server would run it late. Never set it on a halt, stop or exit. */
+   * user is confirming is old and a hung server would run it late. Never set it on a halt, stop or pause. */
   blockWhenServerLost?: boolean;
   initialFocus?: "confirm" | "cancel";
   /** Extra summary content rendered between the description and the action buttons. */

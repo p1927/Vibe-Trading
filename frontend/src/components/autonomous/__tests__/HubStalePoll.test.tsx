@@ -10,7 +10,7 @@ describe("Autonomous hub polling", () => {
     vi.restoreAllMocks();
   });
 
-  it("a slow earlier poll cannot bring back an agent a newer poll no longer has", async () => {
+  it("a slow earlier read cannot bring back an agent a newer read no longer has", async () => {
     vi.useFakeTimers();
     let release: (v: unknown) => void = () => {};
     const old = { agents: [{ id: "a", name: "Deleted agent", status: "running", symbols: [] }] };
@@ -20,7 +20,8 @@ describe("Autonomous hub polling", () => {
       .mockResolvedValue({ agents: [] } as never);
     render(<MemoryRouter><AutonomousAgentHub onCreateAgent={() => {}} /></MemoryRouter>);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_000);
+      window.dispatchEvent(new Event("autonomous-agents-refresh"));
+      await vi.advanceTimersByTimeAsync(5_000);
     });
     await act(async () => {
       release(old);

@@ -8748,6 +8748,8 @@ export interface NextSimulationResponse {
 
 export interface AutonomousAgentProposal {
   type: "autonomous_agent.proposal";
+  /** [label, text] rows: what the system will do, built from the values that arm it. */
+  enforced_terms?: [string, string][];
   proposal_id: string;
   status: string;
   missing_fields?: string[];

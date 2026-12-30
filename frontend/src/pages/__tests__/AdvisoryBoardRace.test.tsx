@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import { AdvisoryBoard } from "../AdvisoryBoard";
 import { api } from "@/lib/api";
+import { useConnectionStore } from "@/stores/connection";
 
 const candidate = (name: string) =>
   ({ name, net_ev_inr: 100, max_loss_inr: -50, base_score: 1, risk_reward_ratio: 2, payoff_samples: [], trajectory_band: [] }) as never;
@@ -15,16 +16,15 @@ const renderBoard = () => render(<MemoryRouter><AdvisoryBoard /></MemoryRouter>)
 describe("AdvisoryBoard live candidates", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("a slow earlier poll never overwrites the newer candidates", async () => {
+  it("a slow earlier read never overwrites the newer candidates", async () => {
     let releaseFirst: (v: unknown) => void = () => {};
     vi.spyOn(api, "getAdvisoryCandidates")
       .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = resolve; }))
       .mockResolvedValue(board("Fresh Spread"));
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }); // only the 60s poll tick is faked
     renderBoard();
     await waitFor(() => expect(api.getAdvisoryCandidates).toHaveBeenCalledTimes(1));
-    act(() => { vi.advanceTimersByTime(60_000); }); // the next poll tick answers while the first is still pending
-    vi.useRealTimers();
+    // the server is back: a second read answers while the first is still pending
+    act(() => useConnectionStore.setState((s) => ({ recoveries: s.recoveries + 1 })));
     expect(await screen.findByText("Fresh Spread")).toBeInTheDocument();
     releaseFirst(board("Stale Spread"));
     await new Promise((r) => setTimeout(r, 20));

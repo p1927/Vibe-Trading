@@ -68,6 +68,7 @@ def test_grants_hide_only_the_hidden_paths_and_list_the_way_to_them(tmp_path):
     (tmp_path / "other").mkdir()
     (tmp_path / "to-auth").symlink_to(root / "auth")
     (tmp_path / "to-other").symlink_to(tmp_path / "other")
+    (tmp_path / "to-token").symlink_to(root / "auth" / "token.json")
 
     read, listed = landlock_grants({root / "auth"}, top=tmp_path)
 
@@ -75,6 +76,7 @@ def test_grants_hide_only_the_hidden_paths_and_list_the_way_to_them(tmp_path):
     assert {str(root / "swarm"), str(root / "sessions.db"), str(tmp_path / "other")} <= set(read)
     assert listed == [str(tmp_path), str(root)], "only the way down to a hidden path is list-only"
     assert str(tmp_path / "to-auth") not in read, "a grant follows a symlink, so one into a hidden path is left out"
+    assert str(tmp_path / "to-token") not in read, "nor one pointing inside a hidden path"
     assert str(tmp_path / "to-other") in read
 
 
