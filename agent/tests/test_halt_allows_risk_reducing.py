@@ -1,5 +1,6 @@
 """The kill switch blocks new risk, never a cancel or a close that is proven to be one (Trade D955)."""
 
+# ruff: noqa: F811 - live_runtime is an imported pytest fixture
 from __future__ import annotations
 
 import json
