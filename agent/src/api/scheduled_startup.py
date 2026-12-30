@@ -156,6 +156,12 @@ def boot_scheduled_research_stack(get_store) -> None:
                 logger.info("ensured Nautilus watch for running India bridge agent(s)")
     except Exception:
         logger.exception("failed to ensure Nautilus watch on startup")
+    try:
+        from trade_integrations.autonomous_agents.proposals import tell_after_boot
+
+        tell_after_boot()
+    except Exception:
+        logger.exception("failed to tell the owner what the restart left unwatched")
     # Global scheduled-research jobs (index/options/hub-calibration/trade-data/
     # hub-capture) default to paused on every boot, the same "always ephemeral,
     # resume via UI" model used for autonomous agents. Jobs were registered
