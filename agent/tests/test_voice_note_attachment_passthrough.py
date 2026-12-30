@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 
+from src.channels.bus.queue import MessageBus  # noqa: E402
 from src.channels.feishu import FeishuChannel  # noqa: E402
 from src.channels.weixin import ITEM_TEXT, ITEM_VOICE, WeixinChannel  # noqa: E402
 
@@ -78,7 +79,7 @@ class TestTelegramVoiceNote:
 class TestFeishuVoiceNote:
     def test_audio_message_is_forwarded_as_an_attachment(self, tmp_path) -> None:
         path = str(tmp_path / "feishu_voice.ogg")
-        channel = FeishuChannel({}, bus=None)
+        channel = FeishuChannel({}, bus=MessageBus())
         channel.is_allowed = lambda sender_id: True
         channel._add_reaction = _noop
         handled = _capture_handle_message(channel)
@@ -157,7 +158,7 @@ class TestMatrixVoiceNote:
 class TestWeixinVoiceNote:
     def test_top_level_voice_item_is_forwarded(self) -> None:
         path = "/tmp/weixin_voice.silk"
-        channel = WeixinChannel({}, bus=None)
+        channel = WeixinChannel({}, bus=MessageBus())
         channel.is_allowed = lambda sender_id: True
         channel._start_typing = _noop
         handled = _capture_handle_message(channel)
@@ -192,7 +193,7 @@ class TestWeixinVoiceNote:
 
     def test_quoted_voice_message_is_forwarded(self) -> None:
         path = "/tmp/weixin_quoted_voice.silk"
-        channel = WeixinChannel({}, bus=None)
+        channel = WeixinChannel({}, bus=MessageBus())
         channel.is_allowed = lambda sender_id: True
         channel._start_typing = _noop
         handled = _capture_handle_message(channel)
