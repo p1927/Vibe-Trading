@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -353,11 +354,17 @@ def execute_basket(
         )
     from nautilus_openalgo_bridge.hub_paths import agent_file_lock, agent_order_lock_path
     from nautilus_openalgo_bridge.intent_queue import entry_expires_at
-    from trade_integrations.risk.manual_operator import MANUAL_OPERATOR_ID
+    from trade_integrations.risk.limits import account_budget_locks
+    from trade_integrations.risk.manual_operator import MANUAL_OPERATOR_ID, only_closes
 
     # One order of a principal at a time from the gate to the booking, as the agents' path does: two baskets sent at
     # once both read "nothing held" and both passed the limits.
-    with agent_file_lock(agent_order_lock_path(agent_id or MANUAL_OPERATOR_ID)):
+    budget = account_budget_locks()
+    if budget and only_closes(orders, execution_mode):
+        budget = []
+    with contextlib.ExitStack() as held_locks:
+        for lock in [*budget, agent_order_lock_path(agent_id or MANUAL_OPERATOR_ID)]:
+            held_locks.enter_context(agent_file_lock(lock))
         _settle_queued_first(host, api_key, orders, agent_id)
         sized: dict[str, float] = {}  # the margin the gate priced: what an edited basket's ledger entry commits
         manual_principal_id = _assert_basket_passes_risk_gate(
