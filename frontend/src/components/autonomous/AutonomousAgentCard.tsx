@@ -1,3 +1,4 @@
+import { formatIst } from "@/lib/istTime";
 import { ResumeHaltButton } from "@/components/common/ResumeHaltButton";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Radio } from "lucide-react";
@@ -52,6 +53,13 @@ function nautilusChip(state: string | undefined, enabled: boolean | undefined): 
     default:
       return "nautilus down";
   }
+}
+
+/** `last_revision_at` is the agent's own clock. A replay stamps the past, so show that time, not an age. */
+function revisionStamp(agent: AutonomousAgentInstance): string {
+  const at = agent.last_revision_at;
+  const skew = Date.parse(agent.last_watch_wall_at ?? "") - Date.parse(agent.last_watch_at ?? "");
+  return skew > 3_600_000 ? `${formatIst(at)} (replay)` : relativeTime(at);
 }
 
 function relativeTime(iso: string | null | undefined): string {
@@ -173,7 +181,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
             <span className="font-medium text-foreground/80">last {lastDecision.decision}</span>
           )}
           <span>watch {relativeTime(agent.last_watch_wall_at ?? agent.last_watch_at)}</span>
-          {agent.last_revision_at && <span>revise {relativeTime(agent.last_revision_at)}</span>}
+          {agent.last_revision_at && <span>revise {revisionStamp(agent)}</span>}
         </div>
 
         <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px]">
