@@ -237,7 +237,7 @@ describe("MultiMarketReplayPanel", () => {
       render(<MultiMarketReplayPanel />);
 
       await waitFor(() =>
-        expect(screen.getByText(/no recorder categories reported/i)).toBeInTheDocument(),
+        expect(screen.getByText(/no recorders are registered/i)).toBeInTheDocument(),
       );
     });
   });

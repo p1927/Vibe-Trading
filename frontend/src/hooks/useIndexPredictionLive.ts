@@ -64,8 +64,11 @@ export function useIndexPredictionLive({
       }
     } catch (e) {
       if (!current()) return;
+      // A crash's detail ("KeyError: …") tells the reader nothing; a refusal's own sentence says what to do.
+      const status = (e as { status?: number } | null)?.status;
+      const crashed = status === 500 || status === 502;
       const msg = e instanceof Error ? e.message : "refresh_failed";
-      setLastReason(msg.length > 80 ? `refresh_failed: ${msg.slice(0, 77)}…` : msg);
+      setLastReason(crashed ? "refresh failed on the server; see the server log" : msg);
     } finally {
       inFlightRef.current.delete(horizonDays);
       setRefreshing(inFlightRef.current.size > 0);

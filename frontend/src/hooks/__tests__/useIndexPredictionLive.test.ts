@@ -41,6 +41,13 @@ describe("useIndexPredictionLive gate", () => {
     expect(result.current.lastReason).toBe("scheduled_poll");
   });
 
+  it("a server crash is said plainly, without its detail", async () => {
+    gate.mockRejectedValue(Object.assign(new Error("KeyError: boom"), { status: 502 }));
+    const { result } = mount();
+    await settle();
+    expect(result.current.lastReason).toBe("refresh failed on the server; see the server log");
+  });
+
   it("a failing gate read is shown and sends no POST", async () => {
     gate.mockRejectedValue(new Error("gate down"));
     const { result } = mount();

@@ -1,6 +1,31 @@
 import { Newspaper, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+// The refresh gate's and light refresh's own codes; anything else is already a sentence.
+const REASON_TEXT: Record<string, string> = {
+  replay_armed: "a replay is running",
+  market_closed: "market closed",
+  simulator_unavailable: "the stock simulator is not answering",
+  refresh_in_flight: "a refresh is already running",
+  unknown: "reason not reported",
+  refreshing: "refreshing",
+  scheduled_poll: "updated",
+  spot_touch: "price updated",
+  material_news: "updated for new headlines",
+  macro_drift: "updated for macro changes",
+  input_gap: "updated for a missing input",
+  overnight_gap: "updated for the overnight gap",
+  forced: "updated",
+  superseded_by_full_run: "a full analysis already replaced it",
+  refresh_failed: "refresh failed",
+};
+
+function reasonText(reason: string): string {
+  const skipped = reason.startsWith("skipped: ");
+  const code = skipped ? reason.slice("skipped: ".length) : reason;
+  return `${skipped ? "skipped, " : ""}${REASON_TEXT[code] ?? code}`;
+}
+
 interface Props {
   /** null = unknown (the read failed or has not landed): shown as n/a, never as 0. */
   materialNewsCount?: number | null;
@@ -46,7 +71,7 @@ export function NewsTriggerPanel({
           {pausedForAnalysis
             ? "Live refresh paused during analysis"
             : `Next refresh in ${countdownSec}s`}
-          {lastReason ? ` · last: ${lastReason.replace(/_/g, " ")}` : ""}
+          {lastReason ? ` · last: ${reasonText(lastReason)}` : ""}
           {mins > 0 ? ` · every ${mins}m` : ""}
         </span>
       </div>

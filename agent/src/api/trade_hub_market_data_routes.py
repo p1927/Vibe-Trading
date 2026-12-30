@@ -227,13 +227,14 @@ def _spot_unavailable_message() -> str:
     a fresh INDmoney token, or the simulator being down (the tile otherwise says nothing useful)."""
     from trade_integrations.stock_simulator.client import StockSimulatorClient, StockSimulatorClientError
 
-    base = "no spot quote available (Timescale empty and OpenAlgo unreachable)"
+    base = "No live price: nothing is recorded yet and OpenAlgo cannot be reached (check it is running)"
     try:
         waiting = StockSimulatorClient().health_check().get("capture_waiting_for_credentials") or []
     except StockSimulatorClientError as exc:
-        return f"{base}; stock_simulator unreachable: {exc}"
+        logger.warning("spot tile: stock simulator unreachable: %s", exc)
+        return f"{base}; the stock simulator is not answering either (restart it)"
     if waiting:
-        return f"{base}; {', '.join(waiting)} capture is waiting for credentials (paste a fresh INDmoney token)"
+        return f"{base}; {', '.join(waiting)} recording is waiting for a login (paste a fresh INDmoney token)"
     return base
 
 

@@ -39,7 +39,7 @@ def _spot(client) -> dict:
 def test_spot_error_names_a_capture_waiting_for_credentials(client, monkeypatch):
     monkeypatch.setattr(StockSimulatorClient, "health_check", lambda self: {"capture_waiting_for_credentials": ["IN"]})
     error = _spot(client)["error"]
-    assert "no spot quote available" in error and "IN capture is waiting for credentials" in error
+    assert "No live price" in error and "IN recording is waiting for a login" in error
 
 
 @pytest.mark.unit
@@ -48,13 +48,14 @@ def test_spot_error_names_an_unreachable_simulator(client, monkeypatch):
         raise StockSimulatorClientError("connection refused")
 
     monkeypatch.setattr(StockSimulatorClient, "health_check", _down)
-    assert "stock_simulator unreachable: connection refused" in _spot(client)["error"]
+    error = _spot(client)["error"]
+    assert "stock simulator is not answering" in error and "connection refused" not in error
 
 
 @pytest.mark.unit
 def test_spot_error_stays_plain_when_the_simulator_reports_no_cause(client, monkeypatch):
     monkeypatch.setattr(StockSimulatorClient, "health_check", lambda self: {"capture_waiting_for_credentials": []})
-    assert _spot(client)["error"] == "no spot quote available (Timescale empty and OpenAlgo unreachable)"
+    assert _spot(client)["error"] == "No live price: nothing is recorded yet and OpenAlgo cannot be reached (check it is running)"
 
 
 @pytest.mark.unit

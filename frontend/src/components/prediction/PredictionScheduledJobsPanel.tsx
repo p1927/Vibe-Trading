@@ -195,7 +195,7 @@ export function PredictionScheduledJobsPanel() {
           )}
         >
           Master scheduler:{" "}
-          {!statusLoaded ? (statusUnknown ? "unknown" : "checking…") : masterEnvOn ? "ENABLED" : "DISABLED"} (VIBE_TRADING_ENABLE_SCHEDULER)
+          {!statusLoaded ? (statusUnknown ? "unknown" : "checking…") : masterEnvOn ? "ENABLED" : "DISABLED"}
         </span>
         <span
           className={cn(
@@ -229,8 +229,8 @@ export function PredictionScheduledJobsPanel() {
 
       {statusLoaded && !masterEnvOn ? (
         <p className="mb-3 text-[11px] text-amber-700 dark:text-amber-400">
-          Master scheduler is disabled in env — jobs are listed but will not run until
-          VIBE_TRADING_ENABLE_SCHEDULER=1 and the API is restarted.
+          Scheduled jobs are turned off on this server: they are listed but will not run. To turn them on, set
+          VIBE_TRADING_ENABLE_SCHEDULER=1 in .env and restart the API.
         </p>
       ) : statusLoaded && masterEnvOn && !executorRunning ? (
         <p className="mb-3 text-[11px] text-amber-700 dark:text-amber-400">
