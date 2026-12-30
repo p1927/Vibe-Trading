@@ -55,6 +55,8 @@ def _run(job: dict[str, Any], key: str, days: int, horizon_days: int | None, eva
         logger.exception("track-scoreboard recompute failed for %s", key)
         job["state"] = "failed"
         job["error"] = redacted_error_detail(exc)
+        if type(exc).__name__ == "PipelineCancelledError":
+            job["cancelled"] = exc.reason
     finally:
         job["finished_at"] = datetime.now(timezone.utc).isoformat()
         _LOCK.release()
@@ -113,6 +115,10 @@ def refresh_and_wait(key: str, days: int = 365, horizon_days: int | None = None,
     if thread is not None:
         thread.join()
     final = current_job() or job
+    if final.get("cancelled"):  # the user's Cancel, not a failure: the executor records it as cancelled
+        from trade_integrations.dataflows.index_research.pipeline_cancel import PipelineCancelledError
+
+        raise PipelineCancelledError(final["cancelled"])
     if final.get("state") != "done":
         raise RuntimeError(f"track-scoreboard recompute for {key} {final.get('state')}: {final.get('error')}")
     return {"status": "ok", "job": final}
