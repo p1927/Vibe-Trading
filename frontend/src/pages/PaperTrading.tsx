@@ -335,6 +335,10 @@ export function PaperTrading() {
               {t("paper.showHidden")}
             </label>
           </div>
+          {/* A read still out is said so; an empty frame looks like an account with nothing in it. */}
+          {!error && (!listed || (selected && account?.id !== selected)) && (
+            <p role="status" className="text-muted-foreground">{t("desk.loading")}</p>
+          )}
           {changed && <p role="alert" className="text-warning">
             {t("projects.changedEvidence")} · {t("projects.paperLinkError")}
           </p>}

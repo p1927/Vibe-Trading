@@ -181,6 +181,7 @@ export function Simulator() {
   const [job, setJob] = useState<RecordingJobSnapshot | null>(null);
   const [logs, setLogs] = useState<PipelineLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  const [stopRequested, setStopRequested] = useState<string | null>(null); // job the server accepted a Stop for
   const [error, setError] = useState<string | null>(null);
   // Background reads (recording status, Auto Record state, constituents) that failed: the badge and
   // toggle below would otherwise keep showing their last/default value as if it were current.
@@ -521,29 +522,27 @@ export function Simulator() {
     }
   };
 
+  // Stop only asks: the worker ends on its own, so the badge stays on the server's status (the poll and the
+  // log stream move it to done). A lost reply is not a refusal; the job is re-read either way.
   const stopRecording = async () => {
     if (!job) return;
-    // Optimistic flip so the UI visibly reacts within one frame —
-    // ``complete_job`` on the server fires within ~1s of Stop and the
-    // SSE ``done`` event will catch up shortly; this just removes the
-    // window where the user wonders whether the click was received.
-    // The recorder worker is now detached from the end-of-session
-    // supplement, so the SSE ``done`` event lands essentially
-    // immediately in practice — this is belt-and-braces UX.
-    const previousStatus = job.status;
-    setJob((prev) => (prev ? { ...prev, status: "done" } : prev));
     setBusy(true);
+    setError(null);
+    setStopRequested(null);
     try {
       await api.stopRecording(job.job_id);
+      setStopRequested(job.job_id);
     } catch (err) {
-      // POST failed (network or 409 because the job already finished).
-      // Roll back to the pre-click status — the SSE stream will
-      // overwrite it with the real state on the next tick either way.
-      setJob((prev) => (prev ? { ...prev, status: previousStatus } : prev));
       setError(err instanceof Error ? err.message : "Failed to stop recording");
     } finally {
       setBusy(false);
     }
+    api
+      .getRecordingJob(job.job_id)
+      .then((res) => {
+        if (res.job) setJob(res.job);
+      })
+      .catch(() => {}); // the 5s poll below keeps reading and reports its own failure
   };
 
   const armReplay = async (range: ReplayRange) => {
@@ -777,6 +776,11 @@ export function Simulator() {
                     : `Next open at ${nextOpenAtLabel.slice(11, 16)} IST`}
                 </span>
               ) : null}
+              {isActive && stopRequested === job?.job_id ? (
+                <span role="status" className="text-[11px] text-muted-foreground">
+                  Stop requested - waiting for the recorder
+                </span>
+              ) : null}
               {isActive ? (
                 <button
                   type="button"
@@ -785,7 +789,7 @@ export function Simulator() {
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/40 bg-background px-3 text-sm text-red-600 hover:bg-red-500/10 disabled:opacity-50"
                 >
                   <Square className="h-3.5 w-3.5" />
-                  Stop
+                  {busy ? "Stopping…" : "Stop"}
                 </button>
               ) : (
                 <button

@@ -525,7 +525,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       {/* A failed poll leaves the last snapshot: not shown as current beside the load error. */}
       <StackHealthStrip health={loadError ? undefined : stackHealth} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <button
           type="button"
           onClick={onCreateAgent}
