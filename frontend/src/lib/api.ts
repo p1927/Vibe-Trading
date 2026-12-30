@@ -634,6 +634,26 @@ export interface UploadResult {
   filename: string;
 }
 
+// One id per message the person means to send (D927). It is kept only while a send got no clear answer,
+// so sending the same words again is that same message and the server starts it once.
+// ponytail: held in this page only; after a reload the thread shows whether the message arrived.
+const unansweredSends = new Map<string, string>();
+
+async function sendMessage(sid: string, content: string): Promise<SendMessageResult> {
+  const key = JSON.stringify([sid, content]);
+  // randomUUID is missing on a page served over plain http from another machine.
+  const id = unansweredSends.get(key) ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  unansweredSends.set(key, id);
+  try {
+    const sent = await request<SendMessageResult>(`/sessions/${encodeURIComponent(sid)}/messages`, { method: "POST", body: JSON.stringify({ content, client_message_id: id }) });
+    unansweredSends.delete(key);
+    return sent;
+  } catch (error) {
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) unansweredSends.delete(key);
+    throw error;
+  }
+}
+
 async function uploadFile(file: File, signal?: AbortSignal): Promise<UploadResult> {
   const form = new FormData();
   form.append("file", file);
@@ -2028,7 +2048,7 @@ export const api = {
       { method: "POST" },
     ),
   /** Start a turn, or queue the message behind the running one (HTTP 202, `status: "queued"`). */
-  sendMessage: (sid: string, content: string) => request<SendMessageResult>(`/sessions/${encodeURIComponent(sid)}/messages`, { method: "POST", body: JSON.stringify({ content }) }),
+  sendMessage,
   backgroundTasks: (sid: string) => request<{ tasks: BackgroundTask[] }>(`/sessions/${encodeURIComponent(sid)}/background`),
   stopBackground: (sid: string, id: string) => request(`/sessions/${encodeURIComponent(sid)}/background/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   cancelSession: (sid: string) => request<CancelSessionResult>(`/sessions/${encodeURIComponent(sid)}/cancel`, { method: "POST" }),
@@ -8491,6 +8511,10 @@ export interface AutonomousAgentExecutionContext {
 }
 
 export interface AutonomousAgentRuntime {
+  /** [label, text] rows: what the agent is held to (the same rows its approval card showed). */
+  enforced_terms?: [string, string][];
+  /** Whether its stops are armed now, read from the handoff and the watcher. */
+  stops?: { state: "flat" | "armed" | "not_armed"; headline: string; rows: [string, string][] };
   mandate_summary?: AutonomousAgentMandateSummary;
   alert_rules_summary?: Record<string, unknown>;
   bootstrap_status?: "pending" | "running" | "done" | "failed" | null;
@@ -8728,6 +8752,8 @@ export interface NextSimulationResponse {
 
 export interface AutonomousAgentProposal {
   type: "autonomous_agent.proposal";
+  /** [label, text] rows: what the system will do, built from the values that arm it. */
+  enforced_terms?: [string, string][];
   proposal_id: string;
   status: string;
   missing_fields?: string[];
@@ -9005,12 +9031,15 @@ export interface LiveRunnerResponse {
 
 /** A turn that started (HTTP 200). */
 export interface SentMessage {
+  /** The server had this client id already: nothing was started. */
+  replayed?: boolean;
   message_id: string;
   attempt_id: string;
 }
 
 /** A message accepted while a turn runs; it joins that turn or starts the next (HTTP 202). */
 export interface QueuedMessage {
+  replayed?: boolean;
   status: "queued";
   input_id: string;
   attempt_id: string | null;

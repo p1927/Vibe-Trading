@@ -92,6 +92,21 @@ interface Props {
   onDelete?: () => void;
 }
 
+function TermRows({ title, rows }: { title: string; rows?: [string, string][] }) {
+  if (!rows?.length) return null;
+  return (
+    <div>
+      <p className="font-medium text-foreground/80">{title}</p>
+      {rows.map(([label, text]) => (
+        <p key={label + text}>
+          <span className="text-muted-foreground">{label}: </span>
+          {text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete }: Props) {
   const serverLost = useServerLost();
   const [expanded, setExpanded] = useState(false);
@@ -133,8 +148,9 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
     (Array.isArray(agent.infra_pending) && agent.infra_pending.length > 0);
 
   const planRejected = agent.bootstrap_status === "plan_rejected";
-  // Green means "running and able to act": a rejected, queued or blocked agent is not.
-  const notTrading = planRejected || isBootstrapping || bootstrapFailed || Boolean(agent.trading_halted);
+  const watchDead = schedState === "stale" || (runtime?.nautilus_watch_enabled !== false && nautilusState === "stale");
+  // Green means "running and able to act": a rejected, queued, blocked or unwatched agent is not.
+  const notTrading = watchDead || planRejected || isBootstrapping || bootstrapFailed || Boolean(agent.trading_halted);
 
   return (
     <div
@@ -307,8 +323,21 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
       </button>
       )}
 
+      {!isDraft && runtime?.stops && (
+        <p
+          className={cn(
+            "mt-1.5 text-[11px] font-medium",
+            runtime.stops.state === "not_armed" ? "text-red-600" : runtime.stops.state === "armed" ? "text-emerald-700" : "text-muted-foreground",
+          )}
+        >
+          {runtime.stops.headline}
+        </p>
+      )}
+
       {expanded && !isDraft && (
         <div className="mt-2 space-y-2 border-t border-border/60 pt-2 text-[11px]">
+          <TermRows title={runtime?.stops?.state === "armed" ? "Armed now" : "Written stops"} rows={runtime?.stops?.rows} />
+          <TermRows title="Agreed terms" rows={runtime?.enforced_terms} />
           {agent.trading_halted && (
             <p className="text-red-600/90">
               <span className="font-medium">Trading halted: </span>

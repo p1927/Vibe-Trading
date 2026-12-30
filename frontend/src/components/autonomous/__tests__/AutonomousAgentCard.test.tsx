@@ -66,3 +66,25 @@ describe("AutonomousAgentCard — last HOLD decision display", () => {
     expect(screen.queryByText(/Next check:/)).not.toBeInTheDocument();
   });
 });
+
+describe("AutonomousAgentCard — status dot", () => {
+  it.each([
+    [{ scheduler_health: "ok", nautilus_state: "node_on" }, false],
+    [{ scheduler_health: "stale", nautilus_state: "node_on" }, true],
+    [{ scheduler_health: "ok", nautilus_state: "stale" }, true],
+    [{ scheduler_health: "ok", nautilus_state: "stale", nautilus_watch_enabled: false }, false],
+  ])("a running agent with %j is amber: %s", (runtime, amber) => {
+    const { container } = render(<AutonomousAgentCard agent={baseAgent({ runtime } as never)} onOpen={() => {}} />);
+    expect(container.querySelector(".rounded-full.h-2")!.classList.contains("bg-amber-500")).toBe(amber);
+  });
+});
+
+it("says when a held position's stops are not active", () => {
+  render(
+    <AutonomousAgentCard
+      agent={{ id: "a", name: "n", status: "running", symbols: ["NIFTY"], runtime: { stops: { state: "not_armed", headline: "STOPS NOT ACTIVE", rows: [] } } } as never}
+      onOpen={() => {}}
+    />,
+  );
+  expect(screen.getByText("STOPS NOT ACTIVE")).toBeInTheDocument();
+});

@@ -8,13 +8,15 @@ from functools import partial
 
 import asyncio
 import copy
+import json
 import logging
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
 
+from src.core.seen_ids import SeenIds
 from src.kernel import events as vocabulary
 from src.session import service_hooks
 from src.session.attempts import AttemptRunner
@@ -33,6 +35,7 @@ from src.session.models import (
 from src.session.pending_inputs import (
     PENDING_INPUTS_FILENAME,
     PendingInput,
+    PendingInputLimitError,
     PendingInputQueue,
 )
 from src.session.recovery import recover_interrupted_attempts, recover_pending_inputs
@@ -79,6 +82,8 @@ class SessionService:
         self._inflight: set[str] = set()
         self._inflight_lock = threading.Lock()
         self._search_index = get_shared_index()
+        self._client_ids = SeenIds(store.base_dir / ".client_message_ids.json")
+        self._sending: Dict[str, "asyncio.Future"] = {}
         self._background_handles: Dict[str, Any] = {}
         self._wake_timers: dict[str, asyncio.TimerHandle] = {}
         self._runtimes = SessionRuntimes(store.thread_log)
@@ -465,6 +470,7 @@ class SessionService:
         queue_if_busy: bool = False,
         turn_kind: Optional[str] = None,
         guard_retry: bool = False,
+        client_message_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Start a user turn or enqueue its message durably when busy.
 
@@ -479,6 +485,8 @@ class SessionService:
                 parsed from ``content``); None for a chat turn (D220).
 
             guard_retry: the message is a resend guard's re-prompt (see ``Attempt.guard_retry``).
+            client_message_id: The sender's id for this message. A re-send with it gets the first
+                reply marked ``replayed`` and starts nothing.
 
         Returns:
             A message and attempt receipt, a queued receipt with a 1-based position, or just the
@@ -490,6 +498,11 @@ class SessionService:
                 down.
             PendingInputLimitError: If the durable queue is full.
         """
+        if client_message_id:
+            return await self._send_once(session_id, client_message_id, partial(
+                self.send_message, session_id, content, role, include_shell_tools=include_shell_tools,
+                queue_if_busy=queue_if_busy, turn_kind=turn_kind, guard_retry=guard_retry,
+            ))
         session = self.store.get_session(session_id)
         if not session:
             raise ValueError(f"Session {session_id} not found")
@@ -545,6 +558,40 @@ class SessionService:
         finally:
             if not handed_off:
                 self._release_session(session_id)
+
+    async def _send_once(
+        self, session_id: str, client_message_id: str, send: Callable[[], Awaitable[Dict[str, Any]]]
+    ) -> Dict[str, Any]:
+        """Run ``send`` once per client id. A refusal releases the id; an unknown outcome keeps it."""
+        key = json.dumps([session_id, client_message_id])
+        running = self._sending.get(key)
+        if running is not None:
+            return {**await asyncio.shield(running), "replayed": True}
+        if key in self._client_ids:
+            reply = self._client_ids.get(key)
+            if reply is None:
+                raise SessionBusyError(
+                    "This message may already have been received. Check the conversation before sending it again.")
+            return {**reply, "replayed": True}
+        self._client_ids.add(key)
+        future = self._sending[key] = asyncio.get_running_loop().create_future()
+        try:
+            reply = await send()
+        except BaseException as exc:
+            if isinstance(exc, (ValueError, SessionBusyError, PendingInputLimitError)):
+                self._client_ids.discard(key)
+            if isinstance(exc, Exception):
+                future.set_exception(exc)
+                future.exception()  # a waiter is optional
+            else:
+                future.cancel()
+            raise
+        else:
+            self._client_ids.add(key, reply)
+            future.set_result(reply)
+            return reply
+        finally:
+            del self._sending[key]
 
     def _announce_message(self, session_id: str, message_id: str, role: str, content: str) -> None:
         self.event_bus.emit(session_id, "message.received", {

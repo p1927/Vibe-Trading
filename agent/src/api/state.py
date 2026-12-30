@@ -113,8 +113,9 @@ def _build_channel_runtime(service):
     from src.channels.config import load_channels_config
     from src.channels.manager import ChannelManager
     from src.channels.runtime import ChannelRuntime
+    from src.config.paths import get_data_dir
 
-    bus = MessageBus()
+    bus = MessageBus(get_data_dir() / "channels" / "inbound_seen.json")
     config = load_channels_config()
     manager = ChannelManager(config, bus, session_service=service)
     global_operators, channel_operators = ChannelRuntime.operators_from_config(config)

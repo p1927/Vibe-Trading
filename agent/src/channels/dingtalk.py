@@ -151,6 +151,8 @@ class VibeTradingDingTalkHandler(CallbackHandler):
                     sender_name,
                     conversation_type,
                     conversation_id,
+                    message_id=chatbot_msg.message_id
+                    or getattr(getattr(message, "headers", None), "message_id", None),
                 )
             )
             self.channel._background_tasks.add(task)
@@ -707,6 +709,7 @@ class DingTalkChannel(BaseChannel):
         sender_name: str,
         conversation_type: str | None = None,
         conversation_id: str | None = None,
+        message_id: str | None = None,
     ) -> None:
         """Handle incoming message (called by VibeTradingDingTalkHandler).
 
@@ -725,6 +728,7 @@ class DingTalkChannel(BaseChannel):
                 chat_id=chat_id,
                 content=str(content),
                 metadata={
+                    "dedupe_id": message_id,
                     "sender_name": sender_name,
                     "platform": "dingtalk",
                     "conversation_type": conversation_type,

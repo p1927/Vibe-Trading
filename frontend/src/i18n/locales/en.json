@@ -2663,6 +2663,7 @@
     "uploadFailed": "Upload failed: {{error}}",
     "messageTooLong": "Message exceeds {{limit}} characters including attachments and team instructions. Shorten it before sending.",
     "failedToSend": "Failed to send message, please retry.",
+    "alreadyReceived": "That message was already received, so it was not sent again. Send it once more to repeat it.",
     "failedToContinue": "Failed to continue goal, please retry.",
     "runtimeBadge": "RUNTIME",
     "activeResearchGoal": "Active research goal",

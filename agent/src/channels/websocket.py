@@ -160,6 +160,17 @@ def _parse_inbound_payload(raw: str) -> str | None:
     return text
 
 
+def _legacy_frame_id(raw: str) -> str | None:
+    """The client's own id for a legacy JSON frame; plain text has none."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    return next((data[key] for key in ("turn_id", "message_id") if isinstance(data.get(key), str)), None)
+
+
 # Accept UUIDs and short scoped keys like "unified:default". Keeps the capability
 # namespace small enough to rule out path traversal / quote injection tricks.
 _CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_:-]{1,64}$")
@@ -577,7 +588,8 @@ class WebSocketChannel(BaseChannel):
                     sender_id=client_id,
                     chat_id=default_chat_id,
                     content=content,
-                    metadata={"remote": getattr(connection, "remote_address", None)},
+                    metadata={"remote": getattr(connection, "remote_address", None),
+                              "dedupe_id": _legacy_frame_id(raw)},
                     is_dm=False,
                 )
         except Exception as e:
@@ -762,6 +774,9 @@ class WebSocketChannel(BaseChannel):
             mcp_presets = normalize_mentions(envelope.get("mcp_presets"))
             if mcp_presets:
                 metadata["mcp_presets"] = mcp_presets
+            # A client that resends a turn keeps its turn_id; the bus delivers it once.
+            if isinstance(envelope.get("turn_id"), str):
+                metadata["dedupe_id"] = envelope["turn_id"]
             metadata[WORKSPACE_SCOPE_METADATA_KEY] = scope.metadata()
             self._workspaces.persist_scope(cid, scope)
             await self._handle_message(

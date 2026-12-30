@@ -12,15 +12,20 @@ from __future__ import annotations
 
 import asyncio
 
+from src.channels.bus.queue import MessageBus
 from src.channels.mochat import MochatChannel, MochatConfig
 
 
-class _FakeBus:
+class _FakeBus(MessageBus):
     def __init__(self) -> None:
+        super().__init__()
         self.published: list = []
 
     async def publish_inbound(self, msg) -> None:
         self.published.append(msg)
+
+    def was_delivered(self, *ids) -> bool:
+        return False
 
 
 def _make_channel() -> tuple[MochatChannel, _FakeBus]:

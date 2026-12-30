@@ -2663,6 +2663,7 @@
     "uploadFailed": "Falha no upload: {{error}}",
     "messageTooLong": "A mensagem excede {{limit}} caracteres, incluindo informações dos anexos e instruções da equipe. Reduza-a antes de enviar.",
     "failedToSend": "Falha ao enviar mensagem, tente novamente.",
+    "alreadyReceived": "Essa mensagem já tinha sido recebida e não foi enviada de novo. Envie mais uma vez para repeti-la.",
     "failedToContinue": "Falha ao continuar a meta. Tente novamente.",
     "runtimeBadge": "RUNTIME",
     "activeResearchGoal": "Objetivo de pesquisa ativa",
