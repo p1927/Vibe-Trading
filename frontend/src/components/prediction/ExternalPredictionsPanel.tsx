@@ -1,7 +1,7 @@
 import { istTodayIso, formatIst } from "@/lib/istTime";
 import { useCallback, useState } from "react";
 import { Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { ExternalPredictionCard } from "@/components/prediction/ExternalPredictionCard";
+import { ExternalPredictionCard, fmtDate } from "@/components/prediction/ExternalPredictionCard";
 import { ExternalPredictionIssueCard } from "@/components/prediction/ExternalPredictionIssueCard";
 import { ExternalPredictionsComparisonChart } from "@/components/charts/ExternalPredictionsComparisonChart";
 import { ExternalPredictionsRefreshLogPanel } from "@/components/prediction/ExternalPredictionsRefreshLogPanel";
@@ -518,7 +518,7 @@ export function ExternalPredictionsPanel({
           </p>
         ) : (
           <p className="mt-2 text-[11px] text-muted-foreground">
-            {summary.longHorizon.length || summary.undated.length
+            {summary.longHorizon.length || summary.undated.length || summary.passed.length
               ? `No street target at the ${horizonDays}d horizon.`
               : notRead
                 ? "Stored street views could not be read."
@@ -531,6 +531,14 @@ export function ExternalPredictionsPanel({
           <p className="mt-1 text-[11px] text-muted-foreground" data-testid="long-horizon-targets">
             Long-horizon targets (not in range):{" "}
             {summary.longHorizon.map((x) => `${sourceMap.get(x.sourceId)?.display_name ?? x.sourceId} ${fmtLevel(x.mid)}`).join(", ")}
+          </p>
+        ) : null}
+        {summary.passed.length ? (
+          <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400" data-testid="passed-targets">
+            Target date passed (not counted):{" "}
+            {summary.passed
+              .map((x) => `${sourceMap.get(x.sourceId)?.display_name ?? x.sourceId} ${fmtLevel(x.mid)} (${fmtDate(x.targetDate)})`)
+              .join(", ")}
           </p>
         ) : null}
         {summary.undated.length ? (

@@ -48,9 +48,12 @@ def _run(job: dict[str, Any], key: str, days: int, horizon_days: int | None, eva
             run_track_walk_forward,
         )
 
-        run_track_walk_forward(ticker=key, days=days, horizon_days=horizon_days, eval_step=eval_step)
-        run_strategy_walk_forward(ticker=key, days=days, horizon_days=horizon_days)
-        job["state"] = "done"
+        track = run_track_walk_forward(ticker=key, days=days, horizon_days=horizon_days, eval_step=eval_step)
+        strategy = run_strategy_walk_forward(ticker=key, days=days, horizon_days=horizon_days)
+        # a walk-forward that could not run answers {"status": "error"} instead of raising
+        errors = [str(r.get("message")) for r in (track, strategy) if isinstance(r, dict) and r.get("status") == "error"]
+        job["state"] = "failed" if errors else "done"
+        job["error"] = "; ".join(dict.fromkeys(errors)) or None
     except Exception as exc:  # the job's state is the only place a background failure can surface
         logger.exception("track-scoreboard recompute failed for %s", key)
         job["state"] = "failed"
