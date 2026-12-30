@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.engines._market_hooks import _detect_market
-from backtest.india_market_bridge import option_exercise_stt, option_order_charges
+from backtest.india_market_bridge import option_exercise_stt, option_fill_price, option_order_charges
 from backtest.engines.base import evaluation_start_index
 from backtest.loaders.base import is_intraday_interval
 from backtest.metric_keys import validate_metric_keys
@@ -260,7 +260,7 @@ def run_options_backtest(
     cost_multiplier = config.get("execution_cost_multiplier", 1.0)
     commission = config.get("commission", 0.001) * cost_multiplier
     if config.get("extra_slippage_bps", 0):
-        raise ValueError("Options simulations do not model option execution slippage; use zero extra_slippage_bps")
+        raise ValueError("Options orders fill at the one-tick book and take no extra_slippage_bps; use zero")
     options_cfg = config.get("options_config", {})
     # One rate prices the whole run: the INR rate when every underlying is Indian, else the US one.
     india = bool(codes) and all(_detect_market(code) == "india_equity" for code in codes)
@@ -376,6 +376,10 @@ def run_options_backtest(
             return option_order_charges(code, side, price, units, ts.date()) * cost_multiplier
         return price * units * commission
 
+    def fill_price(side: str, theoretical: float) -> float:
+        """An Indian order crosses the book; other markets' options have no book model and fill at the premium."""
+        return option_fill_price(side, theoretical) if india else theoretical
+
     def exercise_fee(intrinsic: float, quantity: float, ts: pd.Timestamp) -> float:
         """Exercise STT of a long Indian option; a writer pays none."""
         if not india or quantity <= 0 or intrinsic <= 0:
@@ -390,6 +394,7 @@ def run_options_backtest(
             return
         closed = magnitude if pos.qty > 0 else -magnitude
         remaining = pos.qty - closed
+        price = fill_price("SELL" if closed > 0 else "BUY", price)
         gross = price * closed * contract_multiplier
         cash += gross - order_fee(pos.underlying_code, "SELL" if closed > 0 else "BUY", price, closed, ts)
         record = dict(
@@ -576,6 +581,7 @@ def run_options_backtest(
 
                 if action == "open":
                     # Open: long pays premium, short receives premium
+                    opt_price = fill_price("BUY" if qty > 0 else "SELL", opt_price)
                     abs_cost = opt_price * abs(qty) * contract_multiplier
                     fee = order_fee(underlying, "BUY" if qty > 0 else "SELL", opt_price, qty, ts)
                     if margin_enabled and not portfolio:
