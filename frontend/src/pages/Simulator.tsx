@@ -105,6 +105,20 @@ function statusBadge(status: string | undefined, stoppedReason?: string | null) 
   );
 }
 
+// The recorder's own `stopped_reason` codes (session_recorder.py).
+const STOPPED_REASON_TEXT: Record<string, string> = {
+  auth_error: "INDmoney login failed",
+  instrument_error: "could not look up the instruments to record",
+  no_instruments: "no instruments to record",
+  market_closed: "market closed",
+  manual_stop: "stopped by you",
+  should_stop: "stopped by you",
+  max_cycles: "cycle limit reached",
+  wait_timeout: "gave up waiting for the market to open",
+  spool_error: "could not save the recorded data",
+  unknown: "reason not reported",
+};
+
 function logLevelColor(level: string | undefined): string {
   const l = (level || "info").toLowerCase();
   if (l === "error") return "text-red-500";
@@ -879,8 +893,8 @@ export function Simulator() {
               ) : null}
               {job.status === "done" && job.result ? (
                 <p className="text-sm text-muted-foreground">
-                  Stopped: {job.result.stopped_reason} · {job.result.cycles} cycles
-                  {job.result.errors?.length ? ` · ${job.result.errors.length} errors` : ""}
+                  Stopped: {STOPPED_REASON_TEXT[job.result.stopped_reason ?? ""] ?? job.result.stopped_reason} · {job.result.cycles} cycles
+                  {job.result.errors?.length ? ` · errors: ${job.result.errors.length} (see Recording logs)` : ""}
                 </p>
               ) : null}
             </div>
