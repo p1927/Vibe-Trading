@@ -9324,6 +9324,11 @@ export interface AgentDecisionQualityMetrics {
   win_rate: number | null;
   confidence_brier: number | null;
   confidence_sample_count: number | null;
+  /** Brier score of always saying how often these decisions were good. */
+  confidence_brier_constant?: number | null;
+  /** Decisions behind the regret figures, and how many of the scored windows share no time. */
+  regret_count?: number;
+  independent_calls?: number | null;
   reliability_bins?: unknown[];
   by_decision_kind?: Record<string, number>;
   /** Market track (the calls scored against the market's own drift), one row per decision over all horizons. */
@@ -9333,6 +9338,12 @@ export interface AgentDecisionQualityMetrics {
   market_alpha?: number | null;
   /** false until there are enough decisions and the market moved both ways: do not read as skill. */
   market_readable?: boolean;
+  market_track?: {
+    independent_calls?: number | null;
+    direction_ci_low?: number | null;
+    direction_ci_high?: number | null;
+    baseline_hit_rate?: number | null;
+  };
 }
 
 export interface AgentDecisionQualityResponse {
@@ -9421,6 +9432,12 @@ export interface AgentBoardTrackPerformance {
   win_rate: number | null;
   expectancy: number | null;
   net_pnl: number;
+  /** The rate these average wins and losses need to make nothing; null until there is a win and a loss. */
+  breakeven_win_rate?: number | null;
+  /** Trade windows that share no day, and the 95% interval of the win rate on that many; null when unknown. */
+  independent_calls?: number | null;
+  win_rate_ci_low?: number | null;
+  win_rate_ci_high?: number | null;
 }
 
 export interface AgentBoardStrategySnapshot {
@@ -9519,6 +9536,12 @@ export interface ModelVersionTimelinePerformance {
   gross_profit: number;
   gross_loss: number;
   net_pnl: number;
+  /** The rate these average wins and losses need to make nothing; null until there is a win and a loss. */
+  breakeven_win_rate?: number | null;
+  /** Trade windows that share no day, and the 95% interval of the win rate on that many; null when unknown. */
+  independent_calls?: number | null;
+  win_rate_ci_low?: number | null;
+  win_rate_ci_high?: number | null;
 }
 
 export interface ModelVersionTimelineEntry {
@@ -9576,13 +9599,24 @@ export interface ApplyWeightProposalResponse {
   proposal: PendingWeightProposal;
 }
 
+export interface RetrainDirectionEvidence {
+  rate: number;
+  /** How often the market rose on those calls (the one-side baseline). */
+  up_rate: number | null;
+  rows: number | null;
+  independent_calls: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+}
+
 export interface RetrainProposalDiff {
   previous_mae: number | null;
   candidate_mae: number;
   previous_r2_walk_forward: number | null;
   candidate_r2_walk_forward: number | null;
-  previous_direction_hit_rate_oos: number | null;
-  candidate_direction_hit_rate_oos: number | null;
+  /** Each model's own walk-forward direction hits; null when the model did not record them. */
+  previous_direction: RetrainDirectionEvidence | null;
+  candidate_direction: RetrainDirectionEvidence | null;
   features_added: string[];
   features_removed: string[];
   horizon_name: string;

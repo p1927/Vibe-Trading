@@ -166,3 +166,18 @@ def test_nifty_news_reads_the_hub_not_a_us_vendor(client, monkeypatch):
     assert [(a["title"], a["source"], a["published"]) for a in data["articles"]] == [
         ("RBI holds rates", "Mint", "2026-12-29T04:00:00+00:00"), ("Day only", "rss", None)]
     market._news.cache_clear()
+
+
+def test_hub_news_is_not_cached_across_a_replay_arm(client, monkeypatch):
+    """J-NEWS-001: arming or seeking a replay changes what the hub may show at once."""
+    from trade_integrations.dataflows.news_hub_bridge import replay_gate
+
+    story = dict(title="Live story", url="https://example.in/live", source="rss")
+    hub = [[story], []]  # before the replay is armed, and after
+    market._news.cache_clear()
+    monkeypatch.setattr(market, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(replay_gate, "current_headlines", lambda **_: hub.pop(0))
+    url = "/api/market/news?symbol=NIFTY"
+    assert [a["title"] for a in client.get(url).json()["articles"]] == ["Live story"]
+    assert client.get(url).json()["articles"] == []
+    market._news.cache_clear()
