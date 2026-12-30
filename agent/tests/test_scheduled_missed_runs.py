@@ -192,3 +192,27 @@ def test_stopped_collectors_are_raised_without_the_executor(tmp_path, monkeypatc
     monkeypatch.setenv("STACK_PROFILE", "dev")  # dev collects nothing: nothing is missing there
     tell_stopped_collectors(store, now + 2 * _DAY)
     assert len(events) == 1
+
+
+def test_the_watchdog_retries_owed_phone_alerts(monkeypatch) -> None:
+    """A retry is otherwise tried only when some process reports something: after a restart, maybe never."""
+    from src.trade import job_watchdog
+
+    called: list[bool] = []
+    monkeypatch.setattr(
+        "trade_integrations.observability.issues.resend_unsent_phone_alerts", lambda: called.append(True)
+    )
+    monkeypatch.setattr(job_watchdog, "reconcile_all_job_stores", lambda: 0)
+    for name in ("check_stop_watch", "send_day_reports", "check_collectors", "_hydrate_all"):
+        monkeypatch.setattr(job_watchdog, name, lambda: None)
+
+    class _OnePass:
+        def __init__(self) -> None:
+            self.passes = iter([False, True])
+
+        def wait(self, _seconds) -> bool:
+            return next(self.passes)
+
+    monkeypatch.setattr(job_watchdog, "_watchdog_stop", _OnePass())
+    job_watchdog._watchdog_loop(60)
+    assert called == [True]
