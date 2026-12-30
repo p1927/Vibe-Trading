@@ -40,6 +40,14 @@ def is_news_scenario_session(session_config: dict[str, Any] | None) -> bool:
     return kind == SESSION_KIND_NEWS_SCENARIO
 
 
+def bound_symbols(session_config: dict[str, Any] | None) -> list[str] | None:
+    """The instrument the server bound this news-scenario session to, else None. The identity gate takes it as
+    settled: left to the model, every pipeline tool was refused until a symbol search happened to succeed."""
+    if not is_news_scenario_session(session_config):
+        return None
+    return [str(session_config.get("pipeline_ticker") or "NIFTY")]
+
+
 def is_news_scenario_pipeline_tool(tool_name: str) -> bool:
     """True when tool_name is an allowed news-scenario MCP pipeline tool."""
     name = str(tool_name or "")
