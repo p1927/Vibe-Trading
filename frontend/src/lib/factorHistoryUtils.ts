@@ -110,3 +110,23 @@ export function niftyCloseAt(wide: IndexFactorHistoryPoint[], index: number): nu
   const v = row[NIFTY_CLOSE_FACTOR];
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
+
+/** Each series' own last reading date ("Brent 2026-12-29 · USD/INR no data"): one stopped feed must not hide behind
+ * the date of a series that is still arriving. */
+export function lastReadingDates(
+  series: IndexFactorHistoryPoint[],
+  factors: readonly string[],
+  labels: Record<string, string>,
+): string {
+  const rows = isLongFactorSeries(series) ? pivotFactorHistoryWide(series) : series;
+  return factors
+    .map((factor) => {
+      const points =
+        factor === NIFTY_CLOSE_FACTOR
+          ? niftyCloseSeries(rows).map((r) => ({ date: r.date, value: r.close }))
+          : factorSeriesValues(rows, factor);
+      const last = points.filter((p) => p.value != null).map((p) => p.date).sort().pop();
+      return `${factor === NIFTY_CLOSE_FACTOR ? "Nifty 50" : labels[factor] || factor} ${last?.slice(0, 10) ?? "no data"}`;
+    })
+    .join(" · ");
+}
