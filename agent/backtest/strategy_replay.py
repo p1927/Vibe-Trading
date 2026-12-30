@@ -186,7 +186,10 @@ def _audit(event, args):
             Path(args[0]).parent.suffix == ".egg-info" and Path(args[0]).name == "entry_points.txt"
         )
     ):
-        caller = frame.f_back and frame.f_back.f_back
+        # pathlib opens through one or two frames of its own, more from Python 3.13.
+        caller = frame
+        while caller and caller.f_globals.get("__name__", "").partition(".")[0] == "pathlib":
+            caller = caller.f_back
         if caller and caller.f_globals.get("__name__") == "importlib.metadata" and caller.f_code.co_name == "read_text":
             return
     if (
