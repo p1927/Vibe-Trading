@@ -399,6 +399,10 @@ class WebSocketChannel(BaseChannel):
     def _loopback_bind(self) -> bool:
         return bool(self.config.unix_socket_path) or _is_loopback_bind_host(self.config.host)
 
+    def is_named_sender(self, sender_id: str) -> bool:
+        """The handshake (token, or loopback and same-origin) is what names a websocket client."""
+        return True
+
     def _foreign_page(self, request: Any) -> bool:
         """A DNS-rebinding or cross-site page: it reaches a loopback bind under a foreign Host or Origin."""
         if self.config.unix_socket_path:

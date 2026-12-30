@@ -710,6 +710,10 @@ class SlackChannel(BaseChannel):
         # _on_block_action call _is_allowed before handing off to BaseChannel.
         return True
 
+    def is_named_sender(self, sender_id: str) -> bool:
+        """``dm.allow_from`` names a sender as well as ``allow_from``."""
+        return super().is_named_sender(sender_id) or (sender_id != "*" and sender_id in self.config.dm.allow_from)
+
     @staticmethod
     def _infer_channel_type(chat_id: str) -> str:
         if chat_id.startswith("D"):

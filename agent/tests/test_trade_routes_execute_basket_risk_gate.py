@@ -457,3 +457,31 @@ def test_a_sent_or_refused_basket_leaves_no_send_record(env) -> None:
 
     _run(env, widget=_widget(), orders=[dict(ORDER)])
     assert waiting_records("manual_operator") == []
+
+
+@pytest.mark.unit
+def test_a_close_that_stopped_being_one_is_not_sent_without_the_account_lock(env, monkeypatch) -> None:
+    """Judged a close before the locks, then flattened: the gate read an opening order and it was sent unlocked."""
+    monkeypatch.setenv("ACCOUNT_MAX_BUDGET_INR", "10000000")
+    monkeypatch.setattr("trade_integrations.risk.capital.account_committed_capital_inr", lambda *a, **k: 0.0)
+    monkeypatch.setattr("trade_integrations.risk.manual_operator.only_closes", lambda orders, mode: True)
+    _refused(env, 409)
+
+
+@pytest.mark.unit
+def test_a_409d_close_is_not_remembered_as_sent(env, monkeypatch) -> None:
+    """The refused order was recorded as a close in flight, so the person's retry was refused as a close for 30s."""
+    from trade_integrations.risk import manual_operator
+
+    sell = {**ORDER, "action": "SELL"}
+    rows = [{"symbol": sell["symbol"], "exchange": "NFO", "product": "NRML", "quantity": 75}]
+    recent: dict = {}
+    monkeypatch.setenv("ACCOUNT_MAX_BUDGET_INR", "10000000")
+    monkeypatch.setattr("trade_integrations.risk.capital.account_committed_capital_inr", lambda *a, **k: 0.0)
+    monkeypatch.setattr(manual_operator, "_recent_closes", recent)
+    monkeypatch.setattr(manual_operator, "only_closes", lambda orders, mode: True)
+    # the second read proves nothing (the order book did not answer)
+    monkeypatch.setattr(manual_operator, "_closed_legs", lambda orders, mode: (None, "the order book cannot be read", rows))
+    monkeypatch.setattr(manual_operator, "_mark_held_positions", lambda *a, **k: None)
+    _refused(env, 409, orders=[sell])
+    assert recent == {}

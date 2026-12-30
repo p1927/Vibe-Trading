@@ -218,8 +218,9 @@ def _assert_basket_passes_risk_gate(
     sized: dict[str, float] | None = None,
     *,
     execution_mode: str,
+    must_close: bool = False,
 ) -> str:
-    """Refuse (HTTP 403/503) unless the one risk gate permits ``orders`` (D453); returns the principal
+    """Refuse (HTTP 403/409/503) unless the one risk gate permits ``orders`` (D453); returns the principal
     id the ledger books them under. Fail closed: margin or lot size that cannot be read is a refusal."""
     from nautilus_openalgo_bridge.openalgo_client import BridgeOpenAlgoClient
     from nautilus_openalgo_bridge.preflight import _margin_positions_from_orders
@@ -251,10 +252,12 @@ def _assert_basket_passes_risk_gate(
         sized["margin_inr"] = float(margin)
     try:
         return assert_manual_order_permitted(
-            orders, margin_inr=float(margin), widget_id=widget_id, lot_size_lookup=client.lot_size, freeze_qty_lookup=client.freeze_qty, agent=agent, execution_mode=execution_mode
+            orders, margin_inr=float(margin), widget_id=widget_id, lot_size_lookup=client.lot_size, freeze_qty_lookup=client.freeze_qty, agent=agent, execution_mode=execution_mode,
+            must_close=must_close,
         )
     except MandateViolation as exc:
-        raise HTTPException(status_code=403, detail=f"Order refused by the risk gate ({exc.code}): {exc}") from exc
+        status = 409 if exc.code == "position_changed" else 403
+        raise HTTPException(status_code=status, detail=f"Order refused by the risk gate ({exc.code}): {exc}") from exc
     except Exception as exc:
         logger.warning("risk gate check failed for widget %s: %s", widget_id, exc)
         raise HTTPException(status_code=503, detail=f"Risk gate unavailable: {redacted_error_detail(exc)}") from exc
@@ -360,7 +363,8 @@ def execute_basket(
     # One order of a principal at a time from the gate to the booking, as the agents' path does: two baskets sent at
     # once both read "nothing held" and both passed the limits.
     budget = account_budget_locks()
-    if budget and only_closes(orders, execution_mode):
+    lock_skipped = bool(budget) and only_closes(orders, execution_mode)
+    if lock_skipped:
         budget = []
     with contextlib.ExitStack() as held_locks:
         for lock in [*budget, agent_order_lock_path(agent_id or MANUAL_OPERATOR_ID)]:
@@ -368,7 +372,10 @@ def execute_basket(
         _settle_queued_first(host, api_key, orders, agent_id)
         sized: dict[str, float] = {}  # the margin the gate priced: what an edited basket's ledger entry commits
         manual_principal_id = _assert_basket_passes_risk_gate(
-            host, api_key, orders, widget, body.widget_id, agent_id, sized=sized, execution_mode=execution_mode
+            host, api_key, orders, widget, body.widget_id, agent_id, sized=sized, execution_mode=execution_mode,
+            # The gate reads the book again: a position flattened meanwhile makes this an opening order, which may
+            # not be judged without the account lock another order may be passing under.
+            must_close=lock_skipped,
         )
         margin_inr = sized.get("margin_inr")
 

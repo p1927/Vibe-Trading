@@ -6,7 +6,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar
 
-from src.channels.bus.events import DeliveryReceipt, InboundMessage, OutboundMessage
+from src.channels.bus.events import GUEST_SENDER_META_KEY, DeliveryReceipt, InboundMessage, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.pairing import (
     PAIRING_CODE_META_KEY,
@@ -250,6 +250,18 @@ class BaseChannel(ABC):
             return True
         return False
 
+    def is_named_sender(self, sender_id: str) -> bool:
+        """Whether the owner named this sender (an allow list entry or a pairing approval).
+
+        A sender let in only by a wildcard or an open policy is a guest: its turns run in a
+        separate read-only session (``channels/runtime.py``).
+        """
+        if isinstance(self.config, dict):
+            allow_list = self.config.get("allow_from") or self.config.get("allowFrom") or []
+        else:
+            allow_list = getattr(self.config, "allow_from", None) or []
+        return (str(sender_id) != "*" and str(sender_id) in allow_list) or is_approved(self.name, str(sender_id))
+
     async def _handle_message(
         self,
         sender_id: str,
@@ -287,6 +299,8 @@ class BaseChannel(ABC):
         meta = metadata or {}
         if self.supports_streaming:
             meta = {**meta, "_wants_stream": True}
+        # Written here, after any client-supplied metadata, so a client cannot clear it.
+        meta = {**meta, GUEST_SENDER_META_KEY: not self.is_named_sender(sender_id)}
 
         msg = InboundMessage(
             channel=self.name,

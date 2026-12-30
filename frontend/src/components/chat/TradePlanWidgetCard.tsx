@@ -51,6 +51,7 @@ import { liveStrategyWarning, orderModeNotice, useExecutionMode } from "@/hooks/
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { announceBasketResult } from "@/lib/basketResult";
 import { NewsInfluence } from "@/components/prediction/NewsInfluence";
+import { MODEL_ESTIMATE_NOTE } from "@/lib/modelEstimateNote";
 
 const PayoffChart = lazy(() =>
   import("@/components/charts/PayoffChart").then((m) => ({ default: m.PayoffChart })),
@@ -1023,6 +1024,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
               {isScenarioOverride ? `Scenario: ${displayRec.name}` : `Recommended: ${displayRec.name}`}
               {displayRec.score != null ? ` (score ${displayRec.score})` : ""}
             </div>
+            <p className="text-[10px] text-muted-foreground">{MODEL_ESTIMATE_NOTE}</p>
             {isScenarioOverride && agentPick && (
               <p className="text-[10px] text-amber-700 dark:text-amber-400">
                 Agent recommended <span className="font-mono">{agentPick}</span> — you selected this alternative.

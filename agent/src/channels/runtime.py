@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from src.core.atomic_write import write_json_atomic
-from src.channels.bus.events import InboundMessage, OutboundMessage
+from src.channels.bus.events import GUEST_SENDER_META_KEY, InboundMessage, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.manager import ChannelManager
 from src.channels.pairing import PAIRING_COMMAND_META_KEY, handle_pairing_command
@@ -176,7 +176,7 @@ class ChannelRuntime:
                 return
 
             if self._is_new_session_command(msg.content):
-                old_id = self.reset_session(msg.session_key)
+                old_id = self.reset_session(self._session_key(msg))
                 if old_id:
                     reply = "✅ Session reset. Your next message will start a new conversation."
                 else:
@@ -196,7 +196,8 @@ class ChannelRuntime:
                 return
 
             session_id = self._session_for(msg)
-            if await self._handle_scheduled_confirmation(msg, session_id):
+            # A guest confirms nothing: a confirm commits a schedule.
+            if not msg.metadata.get(GUEST_SENDER_META_KEY) and await self._handle_scheduled_confirmation(msg, session_id):
                 return
             result = await self.session_service.send_message(
                 session_id,
@@ -363,14 +364,20 @@ class ChannelRuntime:
         )
         return True
 
+    @staticmethod
+    def _session_key(msg: InboundMessage) -> str:
+        """A guest never shares a session with a named sender of the same chat."""
+        return f"guest|{msg.session_key}" if msg.metadata.get(GUEST_SENDER_META_KEY) else msg.session_key
+
     def _session_for(self, msg: InboundMessage) -> str:
-        key = msg.session_key
+        key = self._session_key(msg)
         existing = self._session_map.get(key)
         if existing:
             return existing
         session = self.session_service.create_session(
             title=f"{msg.channel}:{msg.chat_id}",
-            config={"channel": msg.channel, "channel_chat_id": msg.chat_id},
+            config={"channel": msg.channel, "channel_chat_id": msg.chat_id,
+                    **({"channel_guest": True} if msg.metadata.get(GUEST_SENDER_META_KEY) else {})},
         )
         session_id = _session_id(session)
         self._session_map[key] = session_id
