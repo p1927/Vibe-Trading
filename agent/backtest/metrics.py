@@ -84,9 +84,11 @@ def effective_bars_per_year(index: Any, default: int = 252) -> int:
     are annualised identically.
 
     Args:
-        index: Datetime-like index of the series being annualised.
-        default: Returned when the span cannot be measured (empty index, or an
-            index whose difference carries no ``days``).
+        index: Datetime-like index of the series being annualised, or one of
+            date strings (the offset-less session labels price loaders return).
+        default: Returned when the span cannot be measured (empty index,
+            unparseable labels, or an index whose difference carries no
+            ``days``).
 
     Returns:
         Effective bars per year. A span shorter than one calendar day counts as
@@ -96,8 +98,12 @@ def effective_bars_per_year(index: Any, default: int = 252) -> int:
     if n == 0:
         return default
     try:
-        diff = index[-1] - index[0]
-    except (IndexError, TypeError):
+        first, last = index[0], index[-1]
+        if isinstance(first, str):
+            # str - str raises, which used to read as "no span" and give ``default``.
+            first, last = pd.Timestamp(first), pd.Timestamp(last)
+        diff = last - first
+    except (IndexError, TypeError, ValueError):
         return default
     # ``diff.days`` truncates the fractional day off the span, which turns the
     # denominator into whole calendar days elapsed rather than the calendar
