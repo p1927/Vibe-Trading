@@ -40,30 +40,13 @@ def test_every_mutating_route_has_an_auth_dependency() -> None:
     assert not open_routes, f"mutating routes without auth: {sorted(open_routes)}"
 
 
-# Read routes that are open by convention (no auth dependency). Frozen: a new unauthenticated
-# GET fails the test below instead of silently exposing a route. Whether these reads (agent P&L,
-# board, memory, positions) need auth is a maintainer decision
-# (backlog 2026-10-13-review-vibe-api-dead-and-gaps item 6); until then this list only shrinks.
+# Read routes that are open on purpose. A new unauthenticated GET fails the test below; this list only shrinks.
 _OPEN_READS = {
     # probes and docs (docs/redoc authorise inline)
     "/live", "/health", "/ready", "/api", "/docs", "/redoc",
     # OpenBB discovery manifest, static metadata only, public by design (src/openbb_bridge/routes.py).
     # Registered only with the `openbb` extra, which CI installs.
     "/agents.json",
-    "/watches", "/watches/live",
-    "/autonomous-agents", "/autonomous-agents/stack-health", "/autonomous-agents/proposals/latest",
-    "/autonomous-agents/drafts", "/autonomous-agents/commit", "/autonomous-agents/{agent_id}",
-    "/autonomous-agents/{agent_id}/pnl-history", "/autonomous-agents/{agent_id}/exit-evaluations",
-    "/autonomous-agents/{agent_id}/simulation",
-    "/board/agent/{agent_id}/summary", "/board/agent/{agent_id}/wealth-curve",
-    "/board/agent/{agent_id}/hindsight", "/board/agent/{agent_id}/hindsight-curves",
-    "/board/agent/{agent_id}/decision-quality", "/board/agent/{agent_id}/decisions",
-    "/board/model-version-timeline", "/board/weight-proposals", "/board/weight-proposals/applied",
-    "/board/retrain-proposals", "/board/retrain-proposals/applied", "/board/learning-activity",
-    "/board/advisory/candidates", "/board/advisory/candidate-detail", "/board/advisory/forecast",
-    "/board/positions/{agent_id}",
-    "/memory/entries", "/memory/entries/{entry_id}", "/memory/entries/{entry_id}/history",
-    "/memory/entries/{entry_id}/diff",
 }
 
 
@@ -88,3 +71,23 @@ def test_keyed_server_rejects_unauthenticated_proposal_apply(monkeypatch) -> Non
         ("delete", "/watches/x"),
     ]:
         assert getattr(client, method)(path).status_code == 401, path
+
+
+_ACCOUNT_READS = [
+    "/watches", "/watches/live", "/autonomous-agents", "/autonomous-agents/x", "/board/weight-proposals",
+    "/board/positions/x", "/memory/entries", "/memory/entries/x",
+]
+
+
+def test_keyed_server_rejects_unauthenticated_account_reads(monkeypatch) -> None:
+    monkeypatch.setenv("API_AUTH_KEY", "secret")
+    client = TestClient(api_server.app, client=("127.0.0.1", 50000))
+    for path in _ACCOUNT_READS:
+        assert client.get(path).status_code == 401, path
+
+
+def test_keyless_server_serves_account_reads_to_loopback_only(monkeypatch) -> None:
+    monkeypatch.delenv("API_AUTH_KEY", raising=False)
+    remote = TestClient(api_server.app, client=("203.0.113.9", 50000))
+    for path in _ACCOUNT_READS:
+        assert remote.get(path).status_code == 403, path

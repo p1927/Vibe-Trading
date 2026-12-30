@@ -14,11 +14,14 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from src.api.security import require_local_or_auth
 
 logger = logging.getLogger(__name__)
 
-positions_router = APIRouter(prefix="/board/positions", tags=["board"])
+# Router-wide: reads expose the account too (D938).
+positions_router = APIRouter(prefix="/board/positions", tags=["board"], dependencies=[Depends(require_local_or_auth)])
 
 
 @positions_router.get("/{agent_id}")

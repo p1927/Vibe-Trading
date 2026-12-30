@@ -32,7 +32,8 @@ from pydantic import BaseModel
 
 from src.api.security import require_local_or_auth
 
-board_router = APIRouter(prefix="/board", tags=["board"])
+# Router-wide: reads expose the account too (D938).
+board_router = APIRouter(prefix="/board", tags=["board"], dependencies=[Depends(require_local_or_auth)])
 
 
 class RejectWeightProposalRequest(BaseModel):

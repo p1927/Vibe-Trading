@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 from src.api.security import require_local_or_auth
 from src.trade.hub_bridge import ensure_trade_stack_path
 
-watch_router = APIRouter(prefix="/watches", tags=["watches"])
+# Router-wide: reads expose the account too (D938).
+watch_router = APIRouter(prefix="/watches", tags=["watches"], dependencies=[Depends(require_local_or_auth)])
 
 try:
     ensure_trade_stack_path()
