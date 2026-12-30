@@ -92,8 +92,14 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       : null;
   const walkForwardLine =
     walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS (macro model only, not the full headline) · ${evalCount} eval rows` : null;
+  // The headline's own replayed score, only for the horizon it was measured at; says what it could not replay.
+  const headlineWf = accuracy.headline_walk_forward;
+  const headlineWfLine =
+    headlineWf?.direction_hit_rate != null && headlineWf.horizon_days === targetDays
+      ? `Headline walk-forward: ${Math.round(headlineWf.direction_hit_rate * 100)}% of ${headlineWf.direction_calls} directional calls${headlineWf.hybrid_eval_count != null ? ` (stock-by-stock part on ${headlineWf.hybrid_eval_count} of ${headlineWf.eval_count} days)` : ""}; agent debate and overnight gap not scored`
+      : null;
   const accuracySub =
-    [walkForwardLine, ledgerLine].filter(Boolean).join(" · ") || "Forecasts need horizon to mature; calibration runs nightly";
+    [headlineWfLine, walkForwardLine, ledgerLine].filter(Boolean).join(" · ") || "Forecasts need horizon to mature; calibration runs nightly";
 
   // Only worth a line when label-only headlines are in the pool: then the one hit rate mixes two kinds of number.
   const byBasis = accuracy.by_headline_basis ?? {};

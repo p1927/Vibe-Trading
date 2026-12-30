@@ -5437,6 +5437,14 @@ export interface SectorBreadth {
 }
 
 export interface IndexAccuracy {
+  /** The headline's own walk-forward score (track `headline_legacy`, D764); absent or null without a current board. */
+  headline_walk_forward?: {
+    direction_hit_rate?: number | null;
+    direction_calls?: number;
+    eval_count: number;
+    hybrid_eval_count?: number | null;
+    horizon_days?: number | null;
+  } | null;
   // every number but the walk-forward one: live headline forecasts settled, one per IST issue day and horizon
   sample_count?: number;
   mae_pct?: number | null;
