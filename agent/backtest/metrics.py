@@ -252,6 +252,11 @@ def buy_and_hold_return(close: Any) -> Optional[float]:
     return last / first - 1.0
 
 
+def after_charges(trade: TradeRecord) -> float:
+    """What the trade made: ``pnl`` is gross of its entry and exit commission."""
+    return trade.pnl - trade.commission
+
+
 def win_rate_and_stats(trades: List[TradeRecord]) -> Dict[str, Optional[float]]:
     """Win rate and P&L statistics from completed trades.
 
@@ -273,8 +278,8 @@ def win_rate_and_stats(trades: List[TradeRecord]) -> Dict[str, Optional[float]]:
             "profit_factor": 0.0,
         }
 
-    wins = [t.pnl for t in trades if t.pnl > 0]
-    losses = [t.pnl for t in trades if t.pnl < 0]
+    wins = [p for p in map(after_charges, trades) if p > 0]
+    losses = [p for p in map(after_charges, trades) if p < 0]
 
     win_rate = len(wins) / len(trades)
 
@@ -292,7 +297,7 @@ def win_rate_and_stats(trades: List[TradeRecord]) -> Dict[str, Optional[float]]:
     max_consec = 0
     cur_consec = 0
     for t in trades:
-        if t.pnl < 0:
+        if after_charges(t) < 0:
             cur_consec += 1
             max_consec = max(max_consec, cur_consec)
         else:
@@ -329,7 +334,7 @@ def by_symbol_stats(trades: List[TradeRecord]) -> Dict[str, Dict[str, Any]]:
 
     result = {}
     for sym, sym_trades in groups.items():
-        pnls = [t.pnl for t in sym_trades]
+        pnls = [after_charges(t) for t in sym_trades]
         wins = [p for p in pnls if p > 0]
         result[sym] = {
             "count": len(sym_trades),
@@ -355,7 +360,7 @@ def by_exit_reason_stats(trades: List[TradeRecord]) -> Dict[str, Dict[str, Any]]
 
     result = {}
     for reason, reason_trades in groups.items():
-        pnls = [t.pnl for t in reason_trades]
+        pnls = [after_charges(t) for t in reason_trades]
         result[reason] = {
             "count": len(reason_trades),
             "total_pnl": round(sum(pnls), 2),

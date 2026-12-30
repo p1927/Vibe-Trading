@@ -179,7 +179,7 @@ class OptionPosition:
 
     def __init__(self, option_type: str, strike: float, expiry: str,
                  qty: int, entry_price: float, entry_date: str,
-                 underlying_code: str, *, calendar_tz: Any = None):
+                 underlying_code: str, *, calendar_tz: Any = None, entry_fee: float = 0.0):
         self.option_type = normalise_option_type(option_type)
         self.strike = strike
         self.expiry = pd.Timestamp(expiry)
@@ -188,6 +188,7 @@ class OptionPosition:
         self.entry_date = entry_date
         self.underlying_code = underlying_code
         self.calendar_tz = calendar_tz
+        self.entry_fee = entry_fee  # charges of the units still open
 
     def time_to_expiry(self, current_date: pd.Timestamp) -> float:
         """Calculate time remaining to expiry in years.
@@ -415,12 +416,14 @@ def run_options_backtest(
         remaining = pos.qty - closed
         price = fill_price(pos.underlying_code, "SELL" if closed > 0 else "BUY", price)
         gross = price * closed * contract_multiplier
-        cash += gross - order_fee(pos.underlying_code, "SELL" if closed > 0 else "BUY", price, closed, ts)
+        exit_fee = order_fee(pos.underlying_code, "SELL" if closed > 0 else "BUY", price, closed, ts)
+        entry_fee = pos.entry_fee * magnitude / abs(pos.qty)
+        cash += gross - exit_fee
         record = dict(
             timestamp=date_str, code=pos.underlying_code, option_type=pos.option_type,
             strike=pos.strike, expiry=expiry, side="close", price=round(price, 4), qty=closed,
             pnl=round((price - pos.entry_price) * closed * contract_multiplier, 4),
-            entry_date=pos.entry_date,
+            entry_date=pos.entry_date, charges=round(entry_fee + exit_fee, 4),
         )
         if reason:
             record["reason"] = reason
@@ -431,6 +434,7 @@ def run_options_backtest(
             positions[positions.index(pos)] = OptionPosition(
                 pos.option_type, pos.strike, pos.expiry, remaining, pos.entry_price,
                 pos.entry_date, pos.underlying_code, calendar_tz=pos.calendar_tz,
+                entry_fee=pos.entry_fee - entry_fee,
             )
 
     def risk(ts):
@@ -495,7 +499,8 @@ def run_options_backtest(
                 if intrinsic > 0 and intrinsic > continuation * 1.02:
                     # Early exercise is optimal
                     settlement = intrinsic * pos.qty * contract_multiplier
-                    cash += settlement - exercise_fee(pos.underlying_code, intrinsic, pos.qty, ts)
+                    stt = exercise_fee(pos.underlying_code, intrinsic, pos.qty, ts)
+                    cash += settlement - stt
                     pnl = (intrinsic - pos.entry_price) * pos.qty * contract_multiplier
                     trade_records.append({
                         "timestamp": date_str,
@@ -507,6 +512,7 @@ def run_options_backtest(
                         "price": round(intrinsic, 4),
                         "qty": pos.qty,
                         "pnl": round(pnl, 4),
+                        "charges": round(pos.entry_fee + stt, 4),
                         "entry_date": pos.entry_date,
                     })
                     positions.remove(pos)
@@ -667,6 +673,7 @@ def run_options_backtest(
                         entry_date=date_str,
                         underlying_code=underlying,
                         calendar_tz=calendar_tz,
+                        entry_fee=fee,
                     ))
 
                     trade_records.append({
@@ -712,7 +719,8 @@ def run_options_backtest(
 
             # Expiry: recover intrinsic value (entry_price already deducted at open)
             settlement = intrinsic * pos.qty * contract_multiplier
-            cash += settlement - exercise_fee(pos.underlying_code, intrinsic, pos.qty, ts)
+            stt = exercise_fee(pos.underlying_code, intrinsic, pos.qty, ts)
+            cash += settlement - stt
             pnl = (intrinsic - pos.entry_price) * pos.qty * contract_multiplier
 
             side = "exercise" if intrinsic > 0 else "expire"
@@ -726,6 +734,7 @@ def run_options_backtest(
                 "price": round(intrinsic, 4),
                 "qty": pos.qty,
                 "pnl": round(pnl, 4),
+                "charges": round(pos.entry_fee + stt, 4),
                 "entry_date": pos.entry_date,
             })
             positions.remove(pos)
@@ -817,7 +826,7 @@ def run_options_backtest(
     equity_df.to_csv(out / "equity.csv", index=False)
 
     trade_cols = ["timestamp", "code", "option_type", "strike", "expiry",
-                  "side", "price", "qty", "pnl", "entry_date", "reason"]
+                  "side", "price", "qty", "pnl", "charges", "entry_date", "reason"]
     pd.DataFrame(trade_records or [], columns=trade_cols).to_csv(
         out / "trades.csv", index=False)
 
@@ -1127,7 +1136,7 @@ def _calc_options_metrics(
             ignored_pnl_records += 1
             continue
         try:
-            val = float(raw_pnl)
+            val = float(raw_pnl) - float(t.get("charges") or 0.0)  # pnl is gross; a win pays its charges
         except (TypeError, ValueError):
             ignored_pnl_records += 1
             continue
