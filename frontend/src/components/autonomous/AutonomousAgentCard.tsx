@@ -89,6 +89,7 @@ interface Props {
   agent: AutonomousAgentInstance;
   onOpen: () => void;
   onPause?: () => void;
+  onStop?: () => void;
   onResume?: () => void;
   onDelete?: () => void;
   onClosePositions?: () => void;
@@ -109,7 +110,7 @@ function TermRows({ title, rows }: { title: string; rows?: [string, string][] })
   );
 }
 
-export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete, onClosePositions }: Props) {
+export function AutonomousAgentCard({ agent, onOpen, onPause, onStop, onResume, onDelete, onClosePositions }: Props) {
   const serverLost = useServerLost();
   const [expanded, setExpanded] = useState(false);
   const runtime = agent.runtime;
@@ -378,6 +379,11 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
             {agent.status === "running" && onPause && (
               <button type="button" onClick={onPause} className="rounded border px-2 py-0.5 hover:bg-muted">
                 Pause
+              </button>
+            )}
+            {onStop && (agent.status === "running" || agent.status === "paused") && (
+              <button type="button" onClick={onStop} disabled={serverLost} className="rounded border px-2 py-0.5 hover:bg-muted disabled:opacity-40">
+                Stop for good
               </button>
             )}
             {(agent.status === "paused" || agent.trading_halted) && agent.status !== "stopped" && onResume && (

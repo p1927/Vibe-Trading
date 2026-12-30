@@ -158,9 +158,16 @@ def option_order_charges(underlying: str, side: str, premium: float, units: floa
     bse_index = next((name for name in ("BANKEX", "SENSEX") if name in code), "SENSEX" if "BSESN" in code else None)
     exchange = "BFO" if bse_index or code.endswith(".BO") else "NFO"
     root = _option_root(code)
+    from trade_integrations.stock_simulator.lot_sizes import LotSizeUnavailable, lot_size
+
+    try:
+        lot = lot_size(bse_index or root, day)  # sizes the slices a large order is sent as
+    except LotSizeUnavailable:
+        lot = None
     leg = {
         "symbol": bse_index or code,
         "exchange": exchange,
+        "lot_size": lot,
         # above this the order is sent, and billed, as several
         "freeze_qty": seed_freeze_quantity(bse_index or root, exchange, day),
         "side": side,

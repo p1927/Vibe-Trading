@@ -38,7 +38,8 @@ describe("ConnectionBanner", () => {
     const { container } = render(<ConnectionBanner status="reconnecting" retryAttempt={1} />);
     const banner = container.firstChild as HTMLElement;
     expect(banner.className).toMatch(/warning/);
-    expect(banner).toHaveClass("absolute");
+    expect(banner).toHaveClass("absolute", "pointer-events-none"); // over the page, and never in the way of a click
+    expect(banner).not.toHaveClass("inset-x-0");
   });
 
   it("switches to the terminal state after five reconnect attempts", () => {

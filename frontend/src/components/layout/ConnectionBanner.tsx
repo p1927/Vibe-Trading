@@ -41,7 +41,9 @@ export function ConnectionBanner({ status, retryAttempt }: Props) {
 
   return (
     <div
-      className="absolute inset-x-0 top-0 z-30 flex min-h-8 items-center gap-2 border-b border-warning/30 bg-warning/15 px-4 py-2 text-xs text-warning"
+      // Over the page, so nothing jumps when the stream drops; a centred pill, so the header's corner buttons
+      // ("Back to agents") stay visible. Clicks pass through until there is a button of its own to press.
+      className={`absolute start-1/2 top-1 z-30 flex min-h-8 max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-full border border-warning/30 bg-background px-4 py-1.5 text-xs text-warning shadow-sm rtl:translate-x-1/2 ${terminal ? "" : "pointer-events-none"}`}
       role="status"
     >
       {!terminal ? (
@@ -56,7 +58,7 @@ export function ConnectionBanner({ status, retryAttempt }: Props) {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="ms-auto rounded-md border border-warning/40 px-2 py-0.5 font-medium transition-colors hover:bg-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning/40"
+            className="rounded-md border border-warning/40 px-2 py-0.5 font-medium transition-colors hover:bg-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning/40"
           >
             {t('connection.reload' as never)}
           </button>

@@ -396,6 +396,27 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     }
   };
 
+  const handleStop = async (agent: AutonomousAgentInstance) => {
+    const ok = await confirm({
+      title: "Stop agent for good?",
+      description: `“${agent.name}” places no new order and cannot be resumed; its history is kept. Stop does NOT close positions: anything it holds stays open, with its stop-loss exits still watched. Unfilled entry orders are withdrawn or cancelled. To close what it holds, use “Close positions”.`,
+      confirmLabel: "Stop agent",
+      tone: "destructive",
+      blockWhenServerLost: true,
+    });
+    if (!ok) return;
+    await once(agent.id, async () => {
+      try {
+        const result = await api.stopAutonomousAgent(agent.id);
+        if (result.notice) toast.info(result.notice);
+        await load();
+      } catch (err) {
+        toast.error(errorText(err, "Stop failed"));
+        await load(); // the write may have been applied
+      }
+    });
+  };
+
   const confirmFlattenDelete = async (agent: AutonomousAgentInstance, title: string, confirmLabel: string, description: string) =>
     (await confirm({ title, description: `${description} ${closingOrdersNotice([agent])}`, confirmLabel, tone: "destructive", blockWhenServerLost: true })) &&
     (await confirm({
@@ -673,6 +694,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
                     )
                 : undefined
             }
+            onStop={() => void handleStop(agent)}
             onDelete={() => void handleDelete(agent)}
             onClosePositions={() => void handleClosePositions(agent)}
           />
