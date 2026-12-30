@@ -167,6 +167,17 @@ def clear_halt(broker: str | None = None, *, expected: tuple[int, ...] | None = 
     return True
 
 
+def _sentinel_present(path: Path) -> bool:
+    """Whether anything is at ``path``. Only a missing sentinel is "not tripped": one that cannot be inspected
+    raises, so the gate denies (``Path.exists`` answers False for a symlink loop, and on Python 3.14 for any
+    ``OSError``)."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def halt_flag_set(broker: str | None = None) -> bool:
     """Return whether live trading is halted — a pure filesystem check.
 
@@ -186,13 +197,16 @@ def halt_flag_set(broker: str | None = None) -> bool:
 
     Returns:
         ``True`` if live trading is halted (globally, or for ``broker``).
+
+    Raises:
+        OSError: If a sentinel cannot be inspected: the answer is unknown, never "not halted".
     """
-    if halt_path().exists():
+    if _sentinel_present(halt_path()):
         return True
     if broker is None:
         return False
     try:
-        return broker_halt_path(broker).exists()
+        return _sentinel_present(broker_halt_path(broker))
     except ValueError:
         # An unresolvable broker key can never be safely traded — fail closed.
         return True
@@ -211,7 +225,7 @@ def read_halt(broker: str | None = None) -> dict[str, Any] | None:
         effect (existence is authoritative), only its attribution is unreadable.
     """
     path = broker_halt_path(broker) if broker is not None else halt_path()
-    if not path.exists():
+    if not _sentinel_present(path):
         return None
     try:
         raw = path.read_text(encoding="utf-8")

@@ -176,3 +176,19 @@ describe("computeStreetSummary: a passed target date", () => {
     expect(s.passed).toEqual([{ sourceId: "old", mid: 25600, targetDate: "2020-01-31" }]);
   });
 });
+
+describe("computeStreetSummary: the header spot says which day it is from", () => {
+  const rec = (source_id: string, spot_at_fetch: number, as_of: string) =>
+    ({ source_id, spot_at_fetch, as_of, fetch_status: "ok", target: { mid: 1 } }) as unknown as ExternalPredictionRecord;
+  const snap = (extra: object) =>
+    ({ predictions: [rec("old", 22000, "2026-09-01"), rec("new", 23500, "2026-10-12")], sources: [], ...extra }) as unknown as ExternalPredictionSnapshot;
+
+  it("uses the internal forecast's spot with its date", () => {
+    const s = computeStreetSummary(snap({ internal_forecast: { spot: 24000, as_of: "2026-10-13" } }), 14);
+    expect([s.spot, s.spotAsOf]).toEqual([24000, "2026-10-13"]);
+  });
+  it("falls back to the newest fetch spot, dated, never the first record's", () => {
+    const s = computeStreetSummary(snap({}), 14);
+    expect([s.spot, s.spotAsOf]).toEqual([23500, "2026-10-12"]);
+  });
+});

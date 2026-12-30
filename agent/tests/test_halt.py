@@ -157,3 +157,29 @@ def test_action_exception_propagates(live_runtime: Path) -> None:
     halt.register_halt_action(boom, broker="robinhood")
     with pytest.raises(RuntimeError, match="flatten failed"):
         halt.on_halt_action("robinhood")
+
+
+@pytest.mark.parametrize("damage", ["symlink_loop", "file_in_place_of_broker_dir"])
+def test_uninspectable_sentinel_is_never_not_halted(live_runtime: Path, damage: str) -> None:
+    if damage == "symlink_loop":
+        path = halt.halt_path()
+        path.parent.mkdir(parents=True)
+        path.symlink_to(path.name)
+        assert halt.halt_flag_set("robinhood") is True
+        assert halt.read_halt() == {}
+    else:
+        broker_dir = halt.broker_halt_path("robinhood").parent
+        broker_dir.parent.mkdir(parents=True)
+        broker_dir.write_text("x")
+        with pytest.raises(OSError):
+            halt.halt_flag_set("robinhood")
+
+
+def test_corrupt_pending_inputs_are_kept_aside(tmp_path: Path) -> None:
+    from src.session.pending_inputs import PendingInputQueue
+
+    path = tmp_path / "s1.json"
+    path.write_text('{"inputs": [{"cont')
+    queue = PendingInputQueue(lambda _sid: path)
+    assert queue._read("s1") == []
+    assert [p.read_text() for p in tmp_path.glob("s1.json.corrupt-*")] == ['{"inputs": [{"cont']

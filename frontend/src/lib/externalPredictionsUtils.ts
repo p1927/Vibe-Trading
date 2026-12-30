@@ -16,6 +16,7 @@ export interface StreetSummaryStats {
   /** Target date already behind us: not counted. */
   passed: Array<{ sourceId: string; mid: number; targetDate: string }>;
   spot: number | null;
+  spotAsOf: string | null;
   fetchedAt: string | null;
 }
 
@@ -306,10 +307,13 @@ export function computeStreetSummary(
   const mids = withMid.filter((x) => x.record.horizon_fit === true).map((x) => x.mid).sort((a, b) => a - b);
   const longHorizon = listed((r) => r.horizon_fit === false);
   const undated = listed((r) => r.horizon_fit !== true && r.horizon_fit !== false);
-  const spot =
-    snapshot?.internal_forecast?.spot ??
-    visible.find((p) => p.spot_at_fetch != null)?.spot_at_fetch ??
-    null;
+  // the internal forecast's spot, else the newest fetch's: either can be days old, so it carries its own day
+  const internal = snapshot?.internal_forecast;
+  const fetched = visible
+    .filter((p) => p.spot_at_fetch != null && p.as_of)
+    .sort((a, b) => b.as_of!.localeCompare(a.as_of!))[0];
+  const spot = internal?.spot ?? fetched?.spot_at_fetch ?? null;
+  const spotAsOf = internal?.spot != null ? internal.as_of : fetched?.as_of;
   return {
     horizonDays,
     watchlistCount: snapshot?.sources?.filter((s) => s.watchlisted).length ?? 0,
@@ -321,6 +325,7 @@ export function computeStreetSummary(
     undated,
     passed,
     spot: typeof spot === "number" ? spot : null,
+    spotAsOf: typeof spotAsOf === "string" && spotAsOf ? spotAsOf : null,
     fetchedAt: snapshotDisplayUpdatedAt(snapshot),
   };
 }

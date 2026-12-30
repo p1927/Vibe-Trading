@@ -498,7 +498,7 @@ export function ExternalPredictionsPanel({
             <h2 className="text-sm font-semibold">Street forecast summary</h2>
             <p className="text-[11px] text-muted-foreground">
               {notRead ? "Street views not loaded" : `${summary.countedCount} of ${summary.watchlistCount} sources state a ${horizonDays}d target`}
-              {summary.spot != null ? ` · NIFTY spot ${fmtLevel(summary.spot)}` : ""}
+              {summary.spot != null ? ` · NIFTY spot ${fmtLevel(summary.spot)}${summary.spotAsOf ? ` (as of ${fmtDate(summary.spotAsOf)})` : ""}` : ""}
             </p>
           </div>
           <p className="text-[11px] text-muted-foreground">
