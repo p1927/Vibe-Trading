@@ -1482,6 +1482,8 @@ def _dispatch_connector(args: common.argparse.Namespace) -> int:
         return _dispatch_live_connector(args.profile, sub)
     if sub == "status":
         return cmd_connector_status(args.profile)
+    if sub == "pending":
+        return live.cmd_live_pending(args.broker)
     if sub == "runner-settings":
         return cmd_connector_runner_settings(args.profile, args.file)
     common.console.print("[red]connector requires a subcommand.[/red] Try: vibe-trading connector list")

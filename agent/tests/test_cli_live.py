@@ -18,6 +18,7 @@ import cli.commands.live as _cmd_live
 
 import cli.commands.common as _cmd_common
 import cli.commands.execution as _cmd_execution
+import cli.commands.connectors as _cmd_connectors
 
 from types import SimpleNamespace
 import json
@@ -955,3 +956,103 @@ def test_future_consent_status_is_read_only(live_root, capsys):
     cmd_live_status("robinhood")
     output = capsys.readouterr().out.lower()
     assert "clock" in output and "active" not in output
+
+
+# ---------------------------------------------------------------------------
+# `connector pending`: a person records the broker's answer for an unresolved order
+# ---------------------------------------------------------------------------
+
+
+def _marker(broker: str = "dhan", **kwargs):
+    from src.live import pending_action
+
+    return pending_action.reserve_pending_order(
+        broker,
+        {"symbol": "NIFTY", "side": "buy", "quantity": 75, "order_type": "market", "time_in_force": "day"},
+        pre_position_qty=None,
+        **kwargs,
+    )
+
+
+def _resolve(answer: str, broker: str = "dhan", *, tty: bool = True) -> int:
+    with patch.object(_cmd_common.sys.stdin, "isatty", return_value=tty), patch.object(
+        _cmd_common.sys.stdout, "isatty", return_value=tty
+    ), patch("builtins.input", return_value=answer):
+        return _cmd_live.cmd_live_pending(broker)
+
+
+def _audit_text(root: Path) -> str:
+    return "".join(p.read_text() for p in (root / "live").glob("*.jsonl"))
+
+
+@pytest.mark.parametrize("answer", ["", "unknown", "yes", "y", "PLACED?"])
+def test_pending_marker_stays_without_the_brokers_answer(live_root: Path, answer: str) -> None:
+    _marker()
+    assert _resolve(answer) != 0
+    assert (live_root / "live" / "dhan" / "pending_action.json").exists()
+
+
+@pytest.mark.parametrize("answer", ["placed", "not-placed"])
+def test_pending_marker_is_removed_on_a_stated_answer_and_audited(live_root: Path, answer: str) -> None:
+    _marker()
+    assert _resolve(answer) == 0
+    assert not (live_root / "live" / "dhan" / "pending_action.json").exists()
+    assert "pending_action_resolved_by_person" in _audit_text(live_root)
+
+
+def test_pending_marker_is_never_removed_without_a_terminal(live_root: Path) -> None:
+    _marker()
+    assert _resolve("placed", tty=False) != 0
+    assert (live_root / "live" / "dhan" / "pending_action.json").exists()
+
+
+def test_pending_marker_stays_while_a_submission_holds_the_order_lock(live_root: Path) -> None:
+    from src.live.daily_count import daily_order_lock
+
+    _marker()
+    with daily_order_lock("dhan"):
+        assert _resolve("not-placed") != 0
+    assert (live_root / "live" / "dhan" / "pending_action.json").exists()
+
+
+def test_pending_marker_stays_when_it_cannot_be_audited_or_read(live_root: Path) -> None:
+    _marker()
+    path = live_root / "live" / "dhan" / "pending_action.json"
+    with patch("src.live.audit.write_live_action", side_effect=OSError("disk full")):
+        assert _resolve("placed") != 0
+    assert path.exists()
+    path.write_text("{")
+    assert _resolve("not-placed") != 0
+    assert path.exists()
+
+
+def test_placed_alpaca_order_counts_once_and_known_evidence_cannot_be_denied(live_root: Path) -> None:
+    from src.live import pending_action
+    from src.live.daily_count import read_daily_count
+
+    action = _marker("alpaca", account_digest="a" * 64)
+    assert _resolve("placed", "alpaca") == 0
+    assert read_daily_count("alpaca") == 1
+
+    action = _marker("alpaca", account_digest="a" * 64)
+    pending_action.transition_to_revalidation(
+        action,
+        {
+            "broker_order_id": "o1", "client_order_id": action.client_order_id, "symbol": "NIFTY",
+            "side": "buy", "order_type": "market", "time_in_force": "day", "quantity": 75, "notional": None,
+            "limit_price": None, "filled_qty": 0, "order_status": "open",
+            "submitted_at": "2026-12-30T04:00:00+00:00",
+        },
+    )
+    assert _resolve("not-placed", "alpaca") != 0
+    assert pending_action.load_pending_action("alpaca") is not None
+
+
+def test_connector_pending_is_a_subcommand_and_lists_markers(live_root: Path, capsys) -> None:
+    _marker()
+    from cli.commands.parser import build_parser
+
+    args = build_parser().parse_args(["connector", "pending"])
+    assert _cmd_connectors._dispatch_connector(args) == 0
+    assert "dhan" in capsys.readouterr().out
+    assert (live_root / "live" / "dhan" / "pending_action.json").exists()
