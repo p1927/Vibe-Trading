@@ -302,8 +302,10 @@ def get_index_prediction_news_impact(
                 include_rejected=include_rejected, market=market_for_ticker(key),
             )
         else:
+            # the panel shows what is moving the index now: the hub, not the copy stored with the last forecast
             report = news_hub_bridge.resolve_news_impact(
-                ticker=key, doc=doc, limit=12, horizon_days=horizon_days, market=market_for_ticker(key)
+                ticker=key, limit=12, horizon_days=horizon_days, market=market_for_ticker(key),
+                force_rebuild=True, include_rejected=include_rejected,
             )
         status = str((report or {}).get("status") or "ok")
         return IndexNewsImpactResponse(status=status, ticker=key, report=report)

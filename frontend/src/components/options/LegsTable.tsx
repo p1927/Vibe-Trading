@@ -13,7 +13,8 @@ export function LegsTable({ legs }: { legs: SelectorCandidate["legs"] }) {
           <th className="py-0.5 pr-2 font-medium">{t("options.india.selector.side", { defaultValue: "Side" })}</th>
           <th className="py-0.5 pr-2 font-medium">{t("options.india.selector.type", { defaultValue: "Type" })}</th>
           <th className="py-0.5 pr-2 font-medium">{t("options.india.selector.strike", { defaultValue: "Strike" })}</th>
-          <th className="py-0.5 font-medium">{t("options.india.selector.qty", { defaultValue: "Qty" })}</th>
+          <th className="py-0.5 pr-2 font-medium">{t("options.india.selector.qty", { defaultValue: "Qty" })}</th>
+          <th className="py-0.5 font-medium">{t("options.india.selector.premium", { defaultValue: "Premium" })}</th>
         </tr>
       </thead>
       <tbody>
@@ -26,7 +27,12 @@ export function LegsTable({ legs }: { legs: SelectorCandidate["legs"] }) {
               {/* only a calendar spread's legs carry their own expiry, and it is what tells them apart */}
               {leg.expiry ? <span className="ml-1">({String(leg.expiry)})</span> : null}
             </td>
-            <td className="py-0.5">{leg.quantity ?? leg.lots ?? "–"}</td>
+            <td className="py-0.5 pr-2">{leg.quantity ?? leg.lots ?? "–"}</td>
+            <td className="py-0.5">
+              {formatNumber(leg.price, { maximumFractionDigits: 2 })}
+              {/* which quote it is: what a market order pays (ask) or receives (bid), else the last trade */}
+              {leg.price_source ? <span className="ml-1">({leg.price_source === "ltp" ? "last trade" : String(leg.price_source)})</span> : null}
+            </td>
           </tr>
         ))}
       </tbody>

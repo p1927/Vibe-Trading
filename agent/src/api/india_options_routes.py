@@ -308,6 +308,8 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             return JSONResponse(status_code=502, content={"ok": False, "error": redacted_error_detail(exc)})
 
         data = chain_envelope["data"]
+        if data.get("stale"):  # probabilities priced off an old session's premiums would read as today's
+            return JSONResponse(status_code=502, content={"ok": False, "error": data["stale_reason"]})
         expiration_epoch = data.get("expiration")
         if expiration_epoch is None:
             return JSONResponse(
@@ -558,6 +560,7 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             # Who served the chain: this route reads the simulator's chain, not a vendor the caller picks.
             "chain_source": chain_snapshot.get("source") or stage.vendor,
             "simulated": chain_snapshot.get("simulated"),
+            "price_note": chain_snapshot.get("price_note"),
             "target_profit": target_profit,
             "rank_by": rank_by,
             "distribution_type": "physical",
