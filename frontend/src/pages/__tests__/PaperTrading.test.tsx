@@ -651,3 +651,16 @@ test("switching accounts persists the new selection without carrying over report
   expect(screen.getByTestId("paper-query")).toHaveTextContent("?account=" + target.id);
   expect(paperApi.write).not.toHaveBeenCalled();
 });
+
+test("India is offered for a saved account only, with an NSE symbol as the example", async () => {
+  renderPage();
+  await screen.findByText(account.id);
+  fireEvent.click(screen.getByText("paper.snapshot"));
+  expect(screen.queryByRole("option", { name: "paper.in" })).toBeNull(); // the server refuses it
+  fireEvent.click(screen.getByRole("button", { name: "paper.newAccount" }));
+  fireEvent.change(screen.getByLabelText("paper.market"), { target: { value: "in" } });
+  fireEvent.click(screen.getByRole("button", { name: /paper.addPosition/ }));
+  expect(screen.getByPlaceholderText("RELIANCE.NS")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "paper.previewOnly" }));
+  expect(screen.getByLabelText("paper.market")).toHaveValue("cn_a");
+});
