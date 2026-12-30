@@ -22,7 +22,7 @@ class _Tool:
 
 def _registry() -> ToolRegistry:
     registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
-    for name in ("bash", "background_run", "cancel_background", "get_quote"):
+    for name in ("bash", "background_run", "cancel_background", "backtest", "run_desk", "get_quote"):
         registry.register(_Tool(name))
     return registry
 
@@ -30,7 +30,7 @@ def _registry() -> ToolRegistry:
 @pytest.mark.parametrize("config", [_AGENT, {**_AGENT, "turn_kind": "research"}], ids=["chat turn", "scheduled turn"])
 def test_an_agent_session_turn_has_no_shell(config) -> None:
     names = set(filter_registry_for_autonomous_agent(_registry(), config)._tools)
-    assert not names & {"bash", "background_run", "cancel_background"}
+    assert not names & {"bash", "background_run", "cancel_background", "backtest", "run_desk"}  # no code either
 
 
 def test_another_session_keeps_the_shell_the_operator_enabled() -> None:
