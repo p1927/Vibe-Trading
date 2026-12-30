@@ -783,6 +783,25 @@ describe("Scheduled page loud states", () => {
     await waitFor(() => expect(screen.queryByTestId("executor-banner")).toBeNull());
   });
 
+  it("refreshes the scheduler status line as soon as the executor is resumed", async () => {
+    let running = false;
+    mocked.getSchedulerStatus.mockImplementation(async () => ({ enabled: true, running }));
+    mocked.resumeScheduler.mockImplementation(async () => {
+      running = true;
+      return { status: "ok", running };
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ total: 0, tasks: [], research: { enabled: true, running, executable: running } }), {
+        headers: { "Content-Type": "application/json" },
+      }));
+    renderScheduled("/scheduled");
+    expect(await screen.findByText("Scheduler enabled but stopped")).toBeVisible();
+    fireEvent.click(await screen.findByTestId("executor-resume"));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /^Resume/ }));
+    await waitFor(() => expect(screen.queryByText("Scheduler enabled but stopped")).toBeNull());
+    fetchSpy.mockRestore();
+  });
+
   it("does not resume the executor when the confirmation is declined", async () => {
     mocked.getSchedulerStatus.mockResolvedValue({ enabled: true, running: false });
     renderScheduled();
