@@ -1186,7 +1186,7 @@ def _no_index_research_message(key: str) -> str:
     if replay_at is not None and load_index_research_json(key, latest=True) is not None:
         until = "the replay is over" if armed_replay_as_of(market_for_ticker(key)) else "the market opens"
         return f"No forecast existed at {ist_label(replay_at)}, the replayed instant. Later ones are hidden until {until}."
-    return "No index research yet: press Run analysis to create the first forecast."
+    return "No index research yet: tick 'Refresh all 50 constituents', then press Run analysis to create the first forecast."
 
 
 @trade_router.get("/index-prediction", response_model=IndexPredictionResponse)
