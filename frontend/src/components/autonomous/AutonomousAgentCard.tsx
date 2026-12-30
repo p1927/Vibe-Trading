@@ -340,6 +340,12 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
         </p>
       )}
 
+      {!isDraft && runtime?.problems?.map((problem) => (
+        <p key={problem} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+          {problem}
+        </p>
+      ))}
+
       {expanded && !isDraft && (
         <div className="mt-2 space-y-2 border-t border-border/60 pt-2 text-[11px]">
           <TermRows title={runtime?.stops?.state === "armed" ? "Armed now" : "Written stops"} rows={runtime?.stops?.rows} />

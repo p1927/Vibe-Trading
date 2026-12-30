@@ -99,3 +99,9 @@ it("shows legs the agent holds that its position count leaves out", () => {
   render(<AutonomousAgentCard agent={baseAgent({ runtime } as never)} onOpen={() => {}} />);
   expect(screen.getByText(/2 leg\(s\) held, not booked yet/)).toBeTruthy();
 });
+
+it("says what went wrong, not only how many problems there are", () => {
+  const runtime = { problems: ["Your agent: 2 of 4 ENTER legs did not go through."] };
+  render(<AutonomousAgentCard agent={baseAgent({ runtime } as never)} onOpen={() => {}} />);
+  expect(screen.getByText(/2 of 4 ENTER legs did not go through/)).toBeTruthy();
+});
