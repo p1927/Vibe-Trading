@@ -8433,6 +8433,9 @@ export interface AutonomousAgentRuntime {
   last_revision_at?: string | null;
   last_bridge_alert_at?: string | null;
   open_positions?: number | null;
+  /** `null`: unreadable, not zero. */
+  unconfirmed_orders?: number | null;
+  open_problems?: number | null;
   execution_context?: AutonomousAgentExecutionContext | null;
   analyze_mode?: boolean | null;
   watch_strategy?: string | null;
