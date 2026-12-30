@@ -1,4 +1,4 @@
-"""A web chat message sent again with its client id starts one turn (Trade D926)."""
+"""A web chat message sent again with its client id starts one turn (Trade D927)."""
 
 from __future__ import annotations
 

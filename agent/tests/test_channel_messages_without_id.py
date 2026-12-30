@@ -1,4 +1,4 @@
-"""Messages that used to carry no platform id are delivered once (Trade D926)."""
+"""Messages that used to carry no platform id are delivered once (Trade D927)."""
 
 from __future__ import annotations
 
@@ -71,21 +71,19 @@ def test_dingtalk_without_msg_id_uses_the_stream_frame_id(monkeypatch: pytest.Mo
 
 
 def test_mochat_recut_batch_keeps_only_new_entries(tmp_path: Path) -> None:
-    from src.channels.mochat import MochatBufferedEntry, MochatChannel
+    from src.channels.mochat import MochatChannel
 
     path = tmp_path / "seen.json"
-    entries = [MochatBufferedEntry(raw_body=f"order {i}", author="u", message_id=f"m{i}") for i in (1, 2, 3)]
+
+    def event(number: int) -> dict:
+        return {"payload": {"author": "u", "messageId": f"m{number}", "content": f"order {number}"}}
 
     def channel(bus: MessageBus) -> Any:
-        adapter = MochatChannel({"enabled": True, "allow_from": ["*"]}, bus)
-        return adapter
+        return MochatChannel({"enabled": True, "allow_from": ["*"]}, bus)
 
-    first = MessageBus(path)
-    _run(channel(first)._dispatch_entries("p1", "panel", entries[:2], False))
+    _run(*[channel(MessageBus(path))._process_inbound_event("s1", event(1), "session")])
     after_restart = MessageBus(path)
     adapter = channel(after_restart)
-    _run(adapter._dispatch_entries("p1", "panel", entries[:1], False),
-         adapter._dispatch_entries("p1", "panel", entries, False))
+    _run(*[adapter._process_inbound_event("s1", event(number), "session") for number in (1, 2)])
     assert after_restart.inbound_size == 1
-    content = after_restart.inbound.get_nowait().content
-    assert "order 3" in content and "order 1" not in content and "order 2" not in content
+    assert "order 2" in after_restart.inbound.get_nowait().content

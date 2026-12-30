@@ -46,10 +46,6 @@ class MessageBus:
             return
         await self.inbound.put(msg)
 
-    def was_delivered(self, channel: str, chat_id: str, message_id: str) -> bool:
-        """Whether this platform id already reached the agent (for adapters that batch messages)."""
-        return json.dumps([channel, chat_id, str(message_id)]) in self._seen
-
     def delivered_before(self, channel: str, scope: str, message_id: str, *, record: bool = True) -> bool:
         """Whether this platform id was already taken; an adapter asks before its own side effects
         (downloads, reactions, acks, pairing codes). ``record=False`` only looks."""
@@ -62,20 +58,18 @@ class MessageBus:
         return False
 
     def _is_redelivery(self, msg: InboundMessage) -> bool:
-        ids = msg.metadata.get("dedupe_ids")  # a batch: dropped only when every part was delivered
-        if not ids:
-            for name in _INBOUND_ID_KEYS:
-                value = msg.metadata.get(name)
-                if value is not None and value != "" and not isinstance(value, bool):
-                    ids = [value]
-                    break
-            else:
-                return False
-        new = [value for value in ids if not self.was_delivered(msg.channel, msg.chat_id, value)]
+        for name in _INBOUND_ID_KEYS:
+            value = msg.metadata.get(name)
+            if value is not None and value != "" and not isinstance(value, bool):
+                break
+        else:
+            return False
+        key = json.dumps([msg.channel, msg.chat_id, str(value)])
+        if key in self._seen:
+            return True
         # Recorded before the agent runs: a turn cut short may already have sent its order.
-        for value in new:
-            self._seen.add(json.dumps([msg.channel, msg.chat_id, str(value)]))
-        return not new
+        self._seen.add(key)
+        return False
 
     async def consume_inbound(self) -> InboundMessage:
         """Consume the next inbound message (blocks until available)."""

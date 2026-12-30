@@ -788,9 +788,6 @@ class MochatChannel(BaseChannel):
             await self._dispatch_entries(target_id, target_kind, entries, reason == "mention")
 
     async def _dispatch_entries(self, target_id: str, target_kind: str, entries: list[MochatBufferedEntry], was_mentioned: bool) -> None:
-        # A replay can cut the batch differently: keep only what the agent has not had.
-        entries = [e for e in entries
-                   if not (e.message_id and self.bus.was_delivered(self.name, target_id, e.message_id))]
         if not entries:
             return
         last = entries[-1]
@@ -800,7 +797,6 @@ class MochatChannel(BaseChannel):
             sender_id=last.author, chat_id=target_id, content=body,
             metadata={
                 "message_id": last.message_id, "timestamp": last.timestamp,
-                "dedupe_ids": [e.message_id for e in entries if e.message_id],
                 "is_group": is_group, "group_id": last.group_id,
                 "sender_name": last.sender_name, "sender_username": last.sender_username,
                 "target_kind": target_kind, "was_mentioned": was_mentioned,
