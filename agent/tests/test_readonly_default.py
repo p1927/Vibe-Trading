@@ -262,7 +262,7 @@ def test_lookalike_host_is_not_a_live_broker() -> None:
 # --- M1: registration-time halt omits order tools (defense-in-depth) ----------
 
 
-def test_halt_omits_order_tools_at_registration(live_runtime: Path) -> None:
+def test_halt_omits_new_order_tools_but_keeps_cancel_at_registration(live_runtime: Path) -> None:
     from src.live.halt import trip_halt
 
     _commit_mandate(live_runtime)
@@ -275,13 +275,12 @@ def test_halt_omits_order_tools_at_registration(live_runtime: Path) -> None:
     tools = _assemble(enabled)
     names = {t._spec.remote_name for t in tools}
 
-    # Order tools are not even present in the assembled list.
+    # New-order tools are not even present; the cancel stays, behind the guard.
     assert "place_equity_order" not in names
-    assert "cancel_equity_order" not in names
-    assert not any(isinstance(t, LiveOrderGuardTool) for t in tools)
+    assert [t._spec.remote_name for t in tools if isinstance(t, LiveOrderGuardTool)] == ["cancel_equity_order"]
     # Read tools survive a halt.
     assert "get_portfolio" in names
-    assert all(t.is_readonly for t in tools)
+    assert all(t.is_readonly for t in tools if not isinstance(t, LiveOrderGuardTool))
 
 
 # --- H7: headless / no-token live channel is skipped, TTY registers ----------
