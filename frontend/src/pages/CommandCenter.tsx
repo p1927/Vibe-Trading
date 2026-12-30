@@ -356,7 +356,7 @@ function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, st
               )}
             >
               {fmtInr(totalPnl)}{totalPnl == null ? " (a group has no observed P&L)" : ""}
-              {totalPnl != null && skipped.length > 0 ? ` (excludes ${skipped.length} position${skipped.length > 1 ? "s" : ""})` : ""}
+              {totalPnl != null && skipped.length > 0 ? ` (excludes positions on ${[...new Set(skipped.map((row) => row.underlying))].join(", ")})` : ""}
             </span>
           ) : null}
           <Link

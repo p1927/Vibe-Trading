@@ -144,10 +144,14 @@ describe("CommandCenter page", () => {
     act(() =>
       sse.handlers.positions({
         groups: [{ underlying: "NIFTY", expiry_days: 3, trajectory: [{ pnl_inr: 10 }], pnl_forecast_band: [] }],
-        skipped: [{ symbol: "A", reason: "no quote" }, { symbol: "B", reason: "no quote" }],
+        skipped: [
+          { underlying: "BANKNIFTY", reason: "greeks lookup failed for A" },
+          { underlying: "BANKNIFTY", reason: "greeks lookup failed for B" },
+          { underlying: "RELIANCE", reason: "no quote" },
+        ],
       }),
     );
-    expect(screen.getByText(/excludes 2 positions/)).toBeInTheDocument();
+    expect(screen.getByText(/excludes positions on BANKNIFTY, RELIANCE\)/)).toBeInTheDocument();
   });
 
   it("switching agent drops the previous agent's positions until the new agent's frame arrives", async () => {
