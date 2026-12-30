@@ -102,6 +102,8 @@ export function Prediction() {
   const [newsSelectedOutcomeId, setNewsSelectedOutcomeId] = useState<string | null>(null);
   const [recentScenarios, setRecentScenarios] = useState<Array<Record<string, unknown>>>([]);
   const newsSessionBootstrappingRef = useRef(false);
+  const [newsSessionFailed, setNewsSessionFailed] = useState(false);
+  const [newsSessionAttempt, setNewsSessionAttempt] = useState(0);
 
   const [horizonDays, setHorizonDays] = useState(14);
   const [pollMs, setPollMs] = useState(() => {
@@ -255,7 +257,7 @@ export function Prediction() {
         setNewsScenarioWidget(scenarioDocToWidget(res.scenario as Record<string, unknown>));
       }
     } catch (e) {
-      setNewsSessionError(e instanceof Error ? e.message : "Failed to load scenario");
+      setNewsSessionError(e instanceof Error ? `Could not load that scenario: ${e.message}` : "Could not load that scenario");
     }
   }, []);
 
@@ -293,7 +295,7 @@ export function Prediction() {
       try {
         await api.patchNewsScenarioSession(sid, { date_range: range });
       } catch (e) {
-        setNewsSessionError(e instanceof Error ? e.message : "Failed to update date range");
+        setNewsSessionError(e instanceof Error ? `Date range not saved: ${e.message}` : "Date range not saved");
       }
     },
     [pipelineStale, searchParams],
@@ -308,7 +310,7 @@ export function Prediction() {
       try {
         await api.patchNewsScenarioSession(sid, { selected_outcome_id: outcomeId });
       } catch (e) {
-        setNewsSessionError(e instanceof Error ? e.message : "Failed to update outcome selection");
+        setNewsSessionError(e instanceof Error ? `Outcome selection not saved: ${e.message}` : "Outcome selection not saved");
       }
     },
     [pipelineStale, searchParams],
@@ -362,6 +364,7 @@ export function Prediction() {
     const bootstrap = async () => {
       newsSessionBootstrappingRef.current = true;
       setNewsSessionError(null);
+      setNewsSessionFailed(false);
       try {
         const res = await api.createNewsScenarioSession({
           ticker: "NIFTY",
@@ -382,14 +385,15 @@ export function Prediction() {
           );
         }
       } catch (e) {
-        setNewsSessionError(e instanceof Error ? e.message : "News scenario session failed");
+        setNewsSessionFailed(true);
+        setNewsSessionError(e instanceof Error ? `Advisor session failed: ${e.message}` : "Advisor session failed");
       } finally {
         newsSessionBootstrappingRef.current = false;
       }
     };
 
     void bootstrap();
-  }, [predictionMode, artifact?.as_of, horizonDays, urlNewsSessionId, setSearchParams, pipelineStale]);
+  }, [predictionMode, artifact?.as_of, horizonDays, urlNewsSessionId, setSearchParams, pipelineStale, newsSessionAttempt]);
 
   // Every loader below is keyed on the horizon: a slow answer for the previous horizon must not
   // overwrite the current one (a 14d backtest shown under a 30d header), nor stay up while or if the new one fails.
@@ -820,7 +824,16 @@ export function Prediction() {
             {newsSessionError ? (
               <div className="flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                {newsSessionError}
+                <span className="min-w-0 flex-1 break-words">{newsSessionError}</span>
+                {newsSessionFailed ? (
+                  <button
+                    type="button"
+                    onClick={() => setNewsSessionAttempt((n) => n + 1)}
+                    className="shrink-0 rounded-md border border-red-500/40 px-2.5 py-1 text-[11px] font-semibold"
+                  >
+                    Retry
+                  </button>
+                ) : null}
               </div>
             ) : null}
             <section className="space-y-3">

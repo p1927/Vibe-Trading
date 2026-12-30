@@ -6766,6 +6766,8 @@ export interface ForecastEngineRunSummary {
 export interface ForecastEngineRunListResponse {
   status: string;
   runs?: ForecastEngineRunSummary[];
+  /** Why no runs are listed (an armed replay withholds them). */
+  message?: string;
 }
 
 export interface ConstituentHistoryPoint {
@@ -7699,6 +7701,7 @@ export interface IndexTrackPromotion {
   raw_promoted_combiners?: string[];
   bootstrap_ci?: Record<string, IndexTrackBootstrapCi>;
   quant_direction_hit_rate?: number;
+  quant_view_hit_rate?: number | null;
   quant_mae_pct?: number | null;
   headline_direction_bootstrap_ci?: IndexDirectionBootstrapCI | null;
   verdicts?: Record<string, IndexTrackPromotionVerdict>;

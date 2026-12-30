@@ -26,6 +26,7 @@ WRITER_ALLOWED = {
     "data_gateway/bar_artifact.py": (1, "streams CSV rows to a temp file and publishes it with os.link (never overwrites)"),
     "data_gateway/cache.py": (1, "the glob that prunes temp files left by a kill"),
     "data_gateway/history_store.py": (3, "streams a size-limited gzip chunk to a temp file, hashes it, then renames inside the DB transaction"),
+    "core/sqlite_store.py": (1, "a new store built aside, then published with os.link (never overwrites)"),
     "desk/definitions.py": (2, "dir_fd + O_NOFOLLOW write inside an already-opened directory, which the shared writer cannot do"),
     "desk/ledger.py": (2, "unique temp + fsync + replace; the upstream crash test injects at json.dump inside this writer"),
     "desk/script_execution.py": (1, "the name of the sandbox's private '.tmp' directory, not a temp file"),

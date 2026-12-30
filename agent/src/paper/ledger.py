@@ -11,6 +11,7 @@ import sqlite3
 from time import monotonic, sleep
 from uuid import uuid4
 
+from src.core.sqlite_store import ensure_sqlite_store
 from src.notifications.contracts import JOURNAL
 from src.research_lab.provenance import evidence_json
 
@@ -608,6 +609,7 @@ class Ledger:
         Yields:
             Ledger with an open connection.
         """
+        ensure_sqlite_store(path)
         connection = sqlite3.connect(path)
         try:
             yield cls(connection)

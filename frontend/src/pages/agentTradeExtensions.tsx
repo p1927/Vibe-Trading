@@ -606,8 +606,12 @@ export function useAgentTradeExtensions({ props, sessionId, urlSessionId, urlAge
     connectors,
     connectorCheck,
     refreshConnectors,
-    blockedReason: newsScenarioMode && pipelineStale
-      ? "Restart the advisor session to use the refreshed Analysis snapshot."
-      : null,
+    blockedReason: !newsScenarioMode
+      ? null
+      : pipelineStale
+        ? "Restart the advisor session to use the refreshed Analysis snapshot."
+        : !urlSessionId
+          ? "No advisor session yet. A message sent now would go to an ordinary chat."
+          : null,
   };
 }
