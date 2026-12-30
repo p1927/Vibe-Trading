@@ -3477,6 +3477,7 @@
     "running": "läuft",
     "halted": "angehalten",
     "authorized": "Autorisiert",
+    "authorizedCount": "{{count}} autorisiert",
     "sdkConnected": "Verbunden",
     "sdkReadOnlyNote": "Direkter SDK-Connector · schreibgeschütztes Profil. Live-Trading erfordert das Trade-Profil und ein committed Mandat.",
     "sdkCredentialsRequired": "API-Anmeldeinformationen für diesen Connector konfigurieren (siehe Runtime für Einrichtung).",

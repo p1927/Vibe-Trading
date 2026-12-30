@@ -1230,3 +1230,15 @@ describe("ChannelSettings start with a channel that did not load", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
+
+it("drops a Running state it can no longer re-read, and keeps Stop available", async () => {
+  apiMock.getChannelStatus.mockResolvedValueOnce(channelStatus({ running: true })).mockRejectedValue(new Error("boom"));
+  apiMock.getChannelsConfig.mockResolvedValue(channelsConfig());
+  render(<ChannelSettings />);
+  const refresh = await screen.findByRole("button", { name: i18n.t("settings.channels.refresh") });
+  await screen.findByRole("table");
+  fireEvent.click(refresh);
+  await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
+  expect(screen.queryByText(i18n.t("settings.channels.running"))).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: i18n.t("settings.channels.stop") })).toBeEnabled();
+});

@@ -3471,6 +3471,7 @@
     "running": "قيد التشغيل",
     "halted": "موقوف",
     "authorized": "مُصادَق",
+    "authorizedCount": "{{count}} مصرّح به",
     "sdkConnected": "متصل",
     "sdkReadOnlyNote": "موصل SDK مباشر · ملف قراءة فقط. التداول المباشر يتطلب ملف trade و mandate مُلتزَم.",
     "sdkCredentialsRequired": "قم بتكوين بيانات اعتماد API لهذا الموصل (راجع Runtime).",

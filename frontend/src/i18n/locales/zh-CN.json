@@ -3471,6 +3471,7 @@
     "running": "运行中",
     "halted": "已停止",
     "authorized": "已授权",
+    "authorizedCount": "已授权 {{count}} 个",
     "sdkConnected": "已连接",
     "sdkReadOnlyNote": "直连 SDK 连接器 · 只读配置文件。实盘交易需要 trade 配置文件和已提交的授权。",
     "sdkCredentialsRequired": "请为此连接器配置 API 凭证（参见 Runtime 页面）。",

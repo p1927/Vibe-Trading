@@ -3471,6 +3471,7 @@
     "running": "実行中",
     "halted": "停止中",
     "authorized": "認可済み",
+    "authorizedCount": "認可済み {{count}} 件",
     "sdkConnected": "接続済み",
     "sdkReadOnlyNote": "直接 SDK コネクタ · 読み取り専用プロファイル。実取引には trade プロファイルとコミット済みマンデートが必要です。",
     "sdkCredentialsRequired": "このコネクタの API 認証情報を設定してください（Runtime を参照）。",

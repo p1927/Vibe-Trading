@@ -51,6 +51,8 @@ function useFeed(open: boolean) {
         if (!document.hidden) {
           const path = offset ? `${base}?offset=${offset}` : base;
           const next = await request<Feed>(path, { signal: controller.signal });
+          // A reply without the feed's lists is a failed read, not an empty feed (and it crashed the page).
+          if (![next?.items, next?.targets, next?.rules, next?.host?.errors].every(Array.isArray)) throw new Error("feed");
           if (!controller.signal.aborted) {
             if (offset && !next.items.length) {
               setOffset(Math.max(0, offset - pageSize));
@@ -142,9 +144,9 @@ function History({ model, limit, labels }: { model: Model; limit?: number; label
   const closedReview = (item: Item) => item.source === "inbox" && item.kind === "review" && !item.result_available;
   return <div className="space-y-2 text-xs">
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-      <span className={data.host.online ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}>
+      {!model.error && <span className={data.host.online ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}>
         {t(data.host.online ? "notices.online" : "notices.offline")}
-      </span>
+      </span>}
       <span>{t("notices.pending")} · {data.pending}</span>
       {!!data.host.last_pass && <span>{t("setup.last")} · {when(data.host.last_pass)}</span>}
       {data.oldest && <span>{t("notices.oldest")} · {when(data.oldest)}</span>}

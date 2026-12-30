@@ -433,7 +433,9 @@ export function SimulatorLiveIndexPanel({
   }, [spot]);
 
   const positive = (change ?? 0) >= 0;
-  const badge = modeBadge(isReplayArmed, spot?.source, sessionOpen, lastSessionDay);
+  // A failed re-read leaves the last price on screen: it is old, whatever source once gave it.
+  const frozen = !isReplayArmed && spot != null && Boolean(spotError || error);
+  const badge = frozen ? { label: "NOT UPDATING", live: false } : modeBadge(isReplayArmed, spot?.source, sessionOpen, lastSessionDay);
 
   return (
     <div className="rounded-xl border bg-card p-4 shadow-sm">
@@ -453,6 +455,8 @@ export function SimulatorLiveIndexPanel({
                 ? "Replaying a recorded session through the simulator clock."
                 : badge.live
                 ? "Live quote from the broker (OpenAlgo)."
+                : frozen
+                ? "The last price read. It could not be re-read."
                 : sessionOpen === false
                 ? "The market is closed right now — no live tape to show."
                 : "Recently recorded ticks from TimescaleDB, not a live broker tape."
@@ -490,9 +494,10 @@ export function SimulatorLiveIndexPanel({
           </span>
         )}
       </div>
-      {!loading && !spot && spotError && !isReplayArmed && (
+      {!loading && spotError && !isReplayArmed && (
         <p className="mt-1 text-xs text-destructive" data-testid="live-spot-unavailable">
           {spotError}
+          {spot ? " - the price shown is old." : ""}
         </p>
       )}
       {loading && !spot && (

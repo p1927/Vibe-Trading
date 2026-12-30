@@ -3477,6 +3477,7 @@
     "running": "en ejecución",
     "halted": "detenido",
     "authorized": "Autorizado",
+    "authorizedCount": "{{count}} autorizados",
     "sdkConnected": "Conectado",
     "sdkReadOnlyNote": "Conector SDK directo · perfil de solo lectura. El trading en vivo requiere el perfil de trading y un mandato confirmado.",
     "sdkCredentialsRequired": "Configura las credenciales de la API para este conector (ver Runtime para la configuración).",

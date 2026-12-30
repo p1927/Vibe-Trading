@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Activity } from "lucide-react";
 import { toast } from "sonner";
 import {
+  errorText,
   api,
   type AgentAudit,
   type AgentDebateArtifact,
@@ -347,6 +348,8 @@ export function useAgentTradeExtensions({ props, sessionId, urlSessionId, urlAge
       return payload;
     } catch (error) {
       console.warn("Failed to load trading connectors", error);
+      // The last good check is not current: drop its "ready" rather than keep it green.
+      setConnectorCheck((last) => last && { status: "unknown", error: errorText(error, "request failed") });
       return null;
     }
   }, []);
