@@ -13,6 +13,7 @@ import {
   type ModelVersionTimelineEntry,
   type PendingWeightProposal,
   type RetrainProposal,
+  type RetrainProposalDiff,
   type LearningActivityEntry,
 } from "@/lib/api";
 import { LedgerMissesSummary } from "@/components/prediction/LedgerMissesPanel";
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { formatIst } from "@/lib/istTime";
 import { formatFractionPercent } from "@/lib/formatters";
+import { evidenceText, oneSideRate } from "@/lib/ledgerAccuracy";
 
 const CANDIDATE_COLORS = ["#3b82f6", "#8b5cf6", "#f59e0b", "#14b8a6", "#ec4899", "#6366f1"];
 
@@ -60,6 +62,31 @@ function StatCard({ label, value, tone }: { label: string; value: string; tone?:
       </div>
     </div>
   );
+}
+
+/** What stands behind a trade win rate: separate windows, the range, and the rate that would break even. */
+function winRateEvidence(p: {
+  independent_calls?: number | null;
+  win_rate_ci_low?: number | null;
+  win_rate_ci_high?: number | null;
+  breakeven_win_rate?: number | null;
+}): string {
+  const breakeven = p.breakeven_win_rate ?? null;
+  return [
+    evidenceText(p.independent_calls, p.win_rate_ci_low, p.win_rate_ci_high, breakeven),
+    breakeven == null ? "" : `breaks even at ${formatFractionPercent(breakeven)}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
+/** A model's own walk-forward direction hits, with their baseline and sample. */
+function directionText(d: RetrainProposalDiff["candidate_direction"]): string {
+  if (!d) return "—";
+  const behind = [evidenceText(d.independent_calls, d.ci_low, d.ci_high), d.up_rate == null ? "" : `one side ${oneSideRate(d.up_rate)}`]
+    .filter(Boolean)
+    .join("; ");
+  return `${(d.rate * 100).toFixed(0)}%${behind ? ` (${behind})` : ""}`;
 }
 
 function toneFor(v: number | null | undefined): "up" | "down" | "neutral" {
@@ -599,14 +626,9 @@ export function AgentBoard() {
                       {p.diff.previous_mae != null ? p.diff.previous_mae.toFixed(4) : "—"} →{" "}
                       {p.diff.candidate_mae.toFixed(4)}
                     </td>
-                    <td className="px-3 py-2">
-                      {p.diff.previous_direction_hit_rate_oos != null
-                        ? `${(p.diff.previous_direction_hit_rate_oos * 100).toFixed(0)}%`
-                        : "—"}{" "}
-                      →{" "}
-                      {p.diff.candidate_direction_hit_rate_oos != null
-                        ? `${(p.diff.candidate_direction_hit_rate_oos * 100).toFixed(0)}%`
-                        : "—"}
+                    <td className="min-w-[14rem] px-3 py-2 text-xs">
+                      <div>Live: {directionText(p.diff.previous_direction)}</div>
+                      <div>Candidate: {directionText(p.diff.candidate_direction)}</div>
                     </td>
                     <td className="px-3 py-2 max-w-xs text-xs text-muted-foreground">
                       {p.diff.features_added.length === 0 && p.diff.features_removed.length === 0
@@ -781,7 +803,10 @@ export function AgentBoard() {
                       <tr key={name} className="border-b last:border-0">
                         <td className="px-3 py-2 font-medium">{name}</td>
                         <td className="px-3 py-2">{perf.trade_count}</td>
-                        <td className="px-3 py-2">{formatFractionPercent(perf.win_rate)}</td>
+                        <td className="px-3 py-2">
+                          {formatFractionPercent(perf.win_rate)}
+                          <div className="min-w-[14rem] text-[11px] text-muted-foreground">{winRateEvidence(perf)}</div>
+                        </td>
                         <td className="px-3 py-2">{fmtInr(perf.expectancy)}</td>
                         <td className="px-3 py-2">{perf.trade_count > 0 ? fmtInr(perf.net_pnl) : "—"}</td>
                       </tr>
@@ -789,6 +814,10 @@ export function AgentBoard() {
                   </tbody>
                 </table>
               </div>
+              <p className="text-[11px] text-muted-foreground">
+                Both tracks are before charges and count closed trades only; open positions are not in them. The shadow
+                track has only the trades a recommendation could be priced for.
+              </p>
             </section>
           ) : null}
 
@@ -929,7 +958,7 @@ export function AgentBoard() {
                     }
                   />
                   <StatCard
-                    label="Regret-free rate"
+                    label={`Regret-free rate${decisionQuality.regret_count != null ? ` (${decisionQuality.regret_count} priced)` : ""}`}
                     value={formatFractionPercent(decisionQuality.regret_free_rate)}
                   />
                   <StatCard
@@ -941,6 +970,14 @@ export function AgentBoard() {
                     }
                   />
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {decisionQuality.confidence_brier_constant != null
+                    ? `Lower Brier is better; always saying how often these were good scores ${decisionQuality.confidence_brier_constant.toFixed(3)}. `
+                    : ""}
+                  {decisionQuality.independent_calls != null
+                    ? `${decisionQuality.decisions_scored} scored decisions cover ${evidenceText(decisionQuality.independent_calls)}: the rest saw the same move.`
+                    : ""}
+                </p>
                 {decisionQuality.market_decisions ? (
                   <>
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -955,10 +992,19 @@ export function AgentBoard() {
                       />
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      {decisionQuality.market_decisions} decisions scored against the market.
+                      {decisionQuality.market_decisions} decisions scored against the market
+                      {decisionQuality.market_track?.independent_calls != null
+                        ? `; hit rate on ${evidenceText(
+                            decisionQuality.market_track.independent_calls,
+                            decisionQuality.market_track.direction_ci_low,
+                            decisionQuality.market_track.direction_ci_high,
+                            decisionQuality.market_track.baseline_hit_rate ?? null,
+                          )}`
+                        : ""}
+                      .
                       {decisionQuality.market_readable
                         ? ""
-                        : " Too few decisions, or a one-way market so far: do not read this as skill yet."}
+                        : " Too few separate decision windows, or a one-way market so far: do not read this as skill yet."}
                     </p>
                   </>
                 ) : null}
@@ -1072,6 +1118,12 @@ export function AgentBoard() {
                         </td>
                         <td className="px-3 py-2">
                           {formatFractionPercent(entry.performance_before.win_rate)} ({entry.performance_before.trade_count} trades) → {formatFractionPercent(entry.performance_after.win_rate)} ({entry.performance_after.trade_count} trades)
+                          <div className="min-w-[14rem] text-[11px] text-muted-foreground">
+                            Before: {winRateEvidence(entry.performance_before) || "no sample"}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            After: {winRateEvidence(entry.performance_after) || "no sample"}
+                          </div>
                         </td>
                         <td className="px-3 py-2">
                           {fmtInr(entry.performance_before.trade_count ? entry.performance_before.net_pnl : null)} →{" "}

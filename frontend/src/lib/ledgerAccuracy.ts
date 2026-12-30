@@ -3,12 +3,20 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 /**
  * What stands behind a direction rate: forecasts over overlapping days repeat one outcome, so the count that matters is
  * how many of their windows share no session, with the 95% interval on that many. "" when the server gave none.
+ * `chance` is the rate that would mean nothing (a coin flip for a direction, break-even for a win rate); null when
+ * there is no such rate to compare with.
  */
-export function evidenceText(windows: number | null | undefined, low?: number | null, high?: number | null): string {
+export function evidenceText(
+  windows: number | null | undefined,
+  low?: number | null,
+  high?: number | null,
+  chance: number | null = 0.5,
+): string {
   if (windows == null) return "";
   const count = `${windows} separate window${windows === 1 ? "" : "s"}`;
   if (low == null || high == null) return count;
-  return `${count}, 95% range ${pct(low)}–${pct(high)}${low <= 0.5 && high >= 0.5 ? ", could be chance" : ""}`;
+  const unsure = chance != null && low <= chance && high >= chance;
+  return `${count}, 95% range ${pct(low)}–${pct(high)}${unsure ? ", could be chance" : ""}`;
 }
 
 /** What always calling the commoner side scores on the same rows. */
