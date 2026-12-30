@@ -773,13 +773,13 @@ export function AgentBoard() {
           <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
             <StatCard
               label="P&L after charges"
-              value={fmtInr(summary?.performance?.agent_actual.net_after_charges)}
-              tone={toneFor(summary?.performance?.agent_actual.net_after_charges)}
+              value={fmtInr(summary?.performance?.agent_actual.trade_count ? summary.performance.agent_actual.net_pnl : undefined)}
+              tone={toneFor(summary?.performance?.agent_actual.trade_count ? summary.performance.agent_actual.net_pnl : undefined)}
             />
             <StatCard
               label="Before charges"
-              value={fmtInr(summary?.performance?.agent_actual.trade_count ? summary.performance.agent_actual.net_pnl : summary?.pnl_summary.agent_actual_total_pnl_inr)}
-              tone={toneFor(summary?.performance?.agent_actual.trade_count ? summary.performance.agent_actual.net_pnl : summary?.pnl_summary.agent_actual_total_pnl_inr)}
+              value={fmtInr(summary?.performance?.agent_actual.gross_pnl ?? summary?.pnl_summary.agent_actual_total_pnl_inr)}
+              tone={toneFor(summary?.performance?.agent_actual.gross_pnl ?? summary?.pnl_summary.agent_actual_total_pnl_inr)}
             />
             <StatCard
               label="Shadow P&L"
@@ -808,14 +808,15 @@ export function AgentBoard() {
                       <th className="px-3 py-2">Trades</th>
                       <th className="px-3 py-2">Win rate</th>
                       <th className="px-3 py-2">Expectancy / trade</th>
-                      <th className="px-3 py-2">Gross P&amp;L</th>
+                      <th className="px-3 py-2">P&amp;L</th>
+                      <th className="px-3 py-2">Max drawdown</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(
                       [
-                        ["Agent actual", summary.performance.agent_actual],
-                        ["Shadow", summary.performance.shadow],
+                        ["Agent actual (after charges)", summary.performance.agent_actual],
+                        ["Shadow (before charges)", summary.performance.shadow],
                       ] as const
                     ).map(([name, perf]) => (
                       <tr key={name} className="border-b last:border-0">
@@ -827,14 +828,16 @@ export function AgentBoard() {
                         </td>
                         <td className="px-3 py-2">{fmtInr(perf.expectancy)}</td>
                         <td className="px-3 py-2">{perf.trade_count > 0 ? fmtInr(perf.net_pnl) : "—"}</td>
+                        <td className="px-3 py-2">{fmtInr(perf.max_drawdown)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Both tracks are before charges and count closed trades only; open positions are not in them. The shadow
-                track has only the trades a recommendation could be priced for.
+                Closed trades only; open positions are not in them. Max drawdown is the largest fall of the running total
+                from its peak, trade by trade. The shadow track has no charges and only the trades a recommendation could
+                be priced for.
               </p>
             </section>
           ) : null}
@@ -887,7 +890,7 @@ export function AgentBoard() {
           ) : null}
 
           <section className="space-y-2">
-            <h2 className="text-sm font-medium text-muted-foreground">Wealth curve</h2>
+            <h2 className="text-sm font-medium text-muted-foreground">Wealth curve (before charges)</h2>
             {carriedForwardActual > 0 ? (
               <p className="text-xs text-muted-foreground">
                 {carriedForwardActual} of {wealthPoints.length} points show the previous &quot;Agent actual&quot; value

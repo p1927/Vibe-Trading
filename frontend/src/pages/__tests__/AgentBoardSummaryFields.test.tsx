@@ -44,14 +44,14 @@ describe("AgentBoard draws the board routes' summary and market-track fields", (
     expect(screen.getByText(/do not read this as skill yet/)).toBeTruthy();
   });
 
-  it("draws a proposal with no number, an empty window as unknown and the shadow table as gross", async () => {
+  it("draws a proposal with no number, an empty window as unknown and each track on its own charges basis", async () => {
     const perf = { trade_count: 4, win_rate: 0.75, expectancy: 12, net_pnl: 48 };
     const stub = (name: keyof typeof api, value: unknown) => vi.spyOn(api, name as never).mockResolvedValue(value as never);
     stub("listAutonomousAgents", { agents: [{ id: "a", name: "Agent a" }] });
     stub("getAgentBoardSummary", {
       pnl_summary: {},
       alignment: {},
-      performance: { shadow: perf, agent_actual: { ...perf, win_rate: 0.25 } },
+      performance: { shadow: perf, agent_actual: { ...perf, win_rate: 0.25, net_pnl: 31, gross_pnl: 48, max_drawdown: 17 } },
       strategy_review_state: { last_decision: "hold_thesis", auto_tuned: true },
       strategy_evolution: [
         { snapshot_at: "2026-10-15T04:00:00Z", decision: "enter", rationale: "older thesis", confidence: 60 },
@@ -79,6 +79,10 @@ describe("AgentBoard draws the board routes' summary and market-track fields", (
 
     const row = (await screen.findByText("guidance")).closest("tr")!;
     expect(row.textContent).not.toContain("₹0");
-    expect(screen.getByText("Gross P&L")).toBeTruthy();
+    const actual = screen.getByText("Agent actual (after charges)").closest("tr")!;
+    expect(actual.textContent).toContain("₹31");
+    expect(actual.textContent).toContain("₹17");
+    expect(screen.getByText("Shadow (before charges)")).toBeTruthy();
+    expect(screen.getByText("Before charges").parentElement!.textContent).toContain("₹48");
   });
 });
