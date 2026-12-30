@@ -137,7 +137,7 @@ export function FactorImpactWorkbench({
     events,
     factorNews,
     cascadeDownstream,
-    fetchedAt,
+    contextAsOf,
     loading: contextLoading,
     error: contextError,
   } =usePlaygroundContext(artifact.ticker || "NIFTY", artifact.as_of);
@@ -515,8 +515,10 @@ export function FactorImpactWorkbench({
           <p className="text-[11px] text-red-600 dark:text-red-400">
             Headlines/events failed to load ({contextError}) - the lists below are unavailable, not empty.
           </p>
-        ) : fetchedAt != null ? (
-          <p className="text-[10px] text-muted-foreground">Headlines and events fetched {formatIst(fetchedAt)}</p>
+        ) : contextAsOf ? (
+          <p className="text-[10px] text-muted-foreground">
+            Headlines and events from the analysis run of {formatIst(contextAsOf)}
+          </p>
         ) : null}
         <div className="space-y-3">
         {linkedNews.length > 0 ? (

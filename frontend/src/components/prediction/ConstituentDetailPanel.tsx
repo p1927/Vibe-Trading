@@ -42,7 +42,6 @@ function renderEvents(signal: ConstituentSignal) {
 
 export function ConstituentDetailPanel({ signal }: Props) {
   const factors = signal.factors ?? [];
-  const weightRaw = signal.weight ? (signal.weight <= 1 ? signal.weight : signal.weight / 100) : undefined;
 
   return (
     <div className="space-y-4 text-[11px]">
@@ -69,9 +68,9 @@ export function ConstituentDetailPanel({ signal }: Props) {
 
       <div>
         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Sentiment & contribution trend
+          Sentiment trend
         </p>
-        <ConstituentHistoryPanel symbol={signal.symbol || ""} weight={weightRaw} days={365} />
+        <ConstituentHistoryPanel symbol={signal.symbol || ""} days={365} />
       </div>
 
       {renderEvents(signal)}

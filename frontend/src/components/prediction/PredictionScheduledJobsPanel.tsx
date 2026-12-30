@@ -12,6 +12,11 @@ import {
   type IndexPredictionNewsPipelineHealth,
 } from "@/lib/api";
 
+/** A cron line is a wall-clock time: say whose. A job with no timezone is read in UTC (scheduled_research.models). */
+function cronZone(tz: string | null | undefined): string {
+  return tz === "Asia/Kolkata" ? "IST" : (tz ?? "UTC");
+}
+
 function fmtNextRun(ms: number | undefined): string {
   return formatIst(ms);
 }
@@ -264,7 +269,7 @@ export function PredictionScheduledJobsPanel() {
                       failed || staleRunning ? "text-red-600 dark:text-red-400" : "text-muted-foreground",
                     )}
                   >
-                    {job.schedule} · {paused ? "no next run" : `next ${fmtNextRun(job.next_run_at)}`} · {statusLabel}
+                    {job.schedule} {cronZone(job.timezone)} · {paused ? "no next run" : `next ${fmtNextRun(job.next_run_at)}`} · {statusLabel}
                     {paused ? (job.auto_paused_reason ? " — auto-paused (restart)" : " — paused") : ""}
                     {failed ? (paused ? " — resume it in the Scheduler to retry" : " — click Run now to retry") : ""}
                     {staleRunning ? " — stuck RUNNING; reload API or wait for stale recovery" : ""}

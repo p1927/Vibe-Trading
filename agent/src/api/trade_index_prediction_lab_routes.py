@@ -92,7 +92,6 @@ def get_index_playground_context(
         from trade_integrations.context.hub import load_index_research_json
         from trade_integrations.dataflows.index_research.playground_context import (
             doc_as_of_iso,
-            load_playground_context,
             resolve_playground_context,
         )
         from src.trade.hub_bridge import ensure_trade_stack_path
@@ -107,13 +106,7 @@ def get_index_playground_context(
                 message="Run index analysis first",
             )
 
-        doc_as_of = doc_as_of_iso(doc)[:19]
-        if not refresh:
-            cached = load_playground_context(key)
-            if cached and str(cached.get("as_of") or "")[:19] == doc_as_of:
-                return IndexPlaygroundContextResponse(status="ok", ticker=key, context=cached)
-
-        flight_key = f"playground:{key}:{doc_as_of}:refresh={int(refresh)}"
+        flight_key = f"playground:{key}:{doc_as_of_iso(doc)[:19]}:refresh={int(refresh)}"
         ctx = run_single_flight(
             flight_key,
             lambda: resolve_playground_context(doc, ticker=key, refresh=refresh),

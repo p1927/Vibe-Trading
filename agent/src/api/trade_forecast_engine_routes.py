@@ -64,6 +64,19 @@ def get_forecast_engine_latest(
 
         recipe_name = (recipe or DEFAULT_RECIPE_NAME).strip()
         artifact = read_latest_forecast(key, recipe_name)
+        freshness = None
+        if artifact is not None:
+            from trade_integrations.dataflows.index_research.history_panel import panel_freshness
+            from trade_integrations.dataflows.index_research.predictor import replay_instant
+
+            # the replay clock while replaying: a forecast from later data is look-ahead, never shown
+            as_of_instant = replay_instant()
+            freshness = panel_freshness(artifact.as_of, now=as_of_instant)
+            if as_of_instant is not None and freshness["panel_last_date"] > freshness["last_completed_session"]:
+                return ForecastEngineArtifactResponse(
+                    status="ok", available=False, ticker=key, recipe_name=recipe_name,
+                    message="the stored forecast uses data from after the replayed date",
+                )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -90,6 +103,8 @@ def get_forecast_engine_latest(
         quantiles_pct=artifact.quantiles_pct,
         dataset=artifact.dataset,
         covariate_keys=artifact.covariate_keys,
+        stale=freshness["stale"],
+        stale_sessions=freshness["stale_sessions"],
     )
 
 
@@ -122,7 +137,11 @@ def get_forecast_engine_evaluation(
         return ForecastEngineEvaluationResponse(
             status="ok", available=False, ticker=key, recipe_name=recipe_name, message="no evaluation yet"
         )
+    return _evaluation_response(artifact)
 
+
+def _evaluation_response(artifact: Any) -> ForecastEngineEvaluationResponse:
+    """The one mapping of an `EvaluationArtifact` to the wire, for the latest evaluation and a named run."""
     return ForecastEngineEvaluationResponse(
         status="ok",
         available=True,
@@ -137,7 +156,7 @@ def get_forecast_engine_evaluation(
         mean_pinball_loss=artifact.mean_pinball_loss,
         mean_naive_pinball_loss=artifact.mean_naive_pinball_loss,
         passes_gate=artifact.passes_gate,
-        gate_lower_bound=artifact.gate_lower_bound,
+        gate_upper_bound=artifact.gate_upper_bound,
         observations=artifact.observations,
     )
 
@@ -308,21 +327,4 @@ def get_forecast_engine_run_detail(
         return ForecastEngineEvaluationResponse(
             status="ok", available=False, ticker=key, recipe_name=recipe_name, message="run not found"
         )
-
-    return ForecastEngineEvaluationResponse(
-        status="ok",
-        available=True,
-        ticker=artifact.ticker,
-        recipe_name=artifact.recipe_name,
-        recipe_version=artifact.recipe_version,
-        engine_checkpoint=artifact.engine_checkpoint,
-        horizon_days=artifact.horizon_days,
-        generated_at=artifact.generated_at,
-        n_observations=artifact.n_observations,
-        n_skipped_gaps=artifact.n_skipped_gaps,
-        mean_pinball_loss=artifact.mean_pinball_loss,
-        mean_naive_pinball_loss=artifact.mean_naive_pinball_loss,
-        passes_gate=artifact.passes_gate,
-        gate_lower_bound=artifact.gate_lower_bound,
-        observations=artifact.observations,
-    )
+    return _evaluation_response(artifact)

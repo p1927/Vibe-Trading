@@ -3021,9 +3021,8 @@ export const api = {
     request<DayAttributionResponse>(
       `/trade/index-prediction/day-attribution?date=${encodeURIComponent(date)}&days=${days}`,
     ),
-  getConstituentHistory: (symbol: string, days = 90, weight?: number) => {
+  getConstituentHistory: (symbol: string, days = 90) => {
     const params = new URLSearchParams({ symbol, days: String(days) });
-    if (weight != null && Number.isFinite(weight)) params.set("weight", String(weight));
     return request<ConstituentHistoryResponse>(
       `/trade/index-prediction/constituent-history?${params}`,
     );
@@ -6611,6 +6610,9 @@ export interface ForecastEngineArtifactResponse {
   expected_return_pct?: number;
   // p10/p50/p90 pct-return quantiles, docs/add/forecast_engine.md's ForecastTrack convention.
   quantiles_pct?: Record<string, number>;
+  /** Completed NSE sessions after `as_of`; `stale` once more than one is missing. */
+  stale?: boolean;
+  stale_sessions?: number;
   dataset?: IndexFactorHistoryPoint[];
   covariate_keys?: string[];
   message?: string;
@@ -6656,7 +6658,7 @@ export interface ForecastEngineEvaluationResponse {
   mean_pinball_loss?: number;
   mean_naive_pinball_loss?: number;
   passes_gate?: boolean;
-  gate_lower_bound?: number;
+  gate_upper_bound?: number;
   observations?: ForecastEngineEvaluationObservation[];
   message?: string;
 }
@@ -6715,6 +6717,7 @@ export interface ForecastEngineRunSummary {
   n_observations?: number | null;
   passes_gate?: boolean | null;
   mean_pinball_loss?: number | null;
+  error?: string | null;
 }
 
 export interface ForecastEngineRunListResponse {
@@ -6725,7 +6728,6 @@ export interface ForecastEngineRunListResponse {
 export interface ConstituentHistoryPoint {
   date: string;
   sentiment_score?: number | null;
-  contribution_proxy_pct?: number | null;
   return_7d_pct?: number | null;
   close?: number | null;
   source?: string;
@@ -6918,6 +6920,7 @@ export interface IndexPredictionJob {
   label?: string;
   description?: string;
   schedule?: string;
+  timezone?: string | null;
   status?: string;
   paused?: boolean;
   auto_paused_reason?: string | null;

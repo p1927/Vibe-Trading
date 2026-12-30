@@ -499,6 +499,9 @@ class ForecastEngineArtifactResponse(BaseModel):
     quantiles_pct: Dict[str, float] = Field(default_factory=dict)
     dataset: List[Dict[str, Any]] = Field(default_factory=list)
     covariate_keys: List[str] = Field(default_factory=list)
+    # completed NSE sessions after `as_of` (history_panel.panel_freshness, the one staleness rule)
+    stale: bool = False
+    stale_sessions: int = 0
     message: str = ""
 
 
@@ -531,7 +534,7 @@ class ForecastEngineEvaluationResponse(BaseModel):
     mean_pinball_loss: float = 0.0
     mean_naive_pinball_loss: float = 0.0
     passes_gate: bool = False
-    gate_lower_bound: float = 0.0
+    gate_upper_bound: float = 0.0
     observations: List[Dict[str, Any]] = Field(default_factory=list)
     message: str = ""
 
@@ -584,6 +587,7 @@ class ForecastEngineRunSummary(BaseModel):
     n_observations: int | None = None
     passes_gate: bool | None = None
     mean_pinball_loss: float | None = None
+    error: str | None = None  # the run's file could not be read: nothing else is known about it
 
 
 class ForecastEngineRunListResponse(BaseModel):
@@ -1754,7 +1758,6 @@ from .trade_forecast_engine_routes import (  # noqa: E402,F401
 def get_constituent_history(
     symbol: str,
     days: int = 90,
-    weight: float | None = None,
     _auth: None = Depends(require_local_or_auth),
 ) -> ConstituentHistoryResponse:
     """Return archived company research trend for one Nifty constituent."""
@@ -1768,7 +1771,7 @@ def get_constituent_history(
         from src.trade.hub_bridge import ensure_trade_stack_path
 
         ensure_trade_stack_path()
-        payload = build_constituent_history_series(key, days=max(7, min(days, 365)), weight=weight)
+        payload = build_constituent_history_series(key, days=max(7, min(days, 365)))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:

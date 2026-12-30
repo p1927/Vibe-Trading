@@ -44,7 +44,7 @@ JOB_DESCRIPTIONS: dict[str, str] = {
     "index_prediction_post_close": "Weekly flows, backtest, counterfactual, and data audit refresh.",
     "hub_news_entity": "Drains staging refs into distilled events; maintenance mode compacts and repairs.",
     "hub_news_ingest": "Fetches RSS, SearXNG, and watcher headlines into the staging queue.",
-    "news_quality_eval": "Scores news enrichment quality against the golden dataset via MLflow + DeepEval (default nightly, 02:00 UTC).",
+    "news_quality_eval": "Scores news enrichment quality against the golden dataset via MLflow + DeepEval (default nightly, 02:00 IST).",
 }
 
 logger = logging.getLogger(__name__)
@@ -181,6 +181,7 @@ def _serialize_job(job: ScheduledResearchJob) -> dict[str, Any]:
         "id": job.id,
         "prompt": job.prompt,
         "schedule": job.schedule,
+        "timezone": job.timezone,  # the zone the cron is read in; None = UTC
         "status": job.status.value,
         "paused": paused,
         "auto_paused_reason": job.auto_paused_reason,

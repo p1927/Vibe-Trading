@@ -306,7 +306,7 @@ export function computeStreetSummary(
     countedCount: mids.length,
     targetMin: mids.length ? mids[0] : null,
     targetMax: mids.length ? mids[mids.length - 1] : null,
-    targetMedian: mids.length ? mids[Math.floor(mids.length / 2)] : null,
+    targetMedian: mids.length ? (mids[(mids.length - 1) >> 1] + mids[mids.length >> 1]) / 2 : null,
     longHorizon,
     undated,
     spot: typeof spot === "number" ? spot : null,
