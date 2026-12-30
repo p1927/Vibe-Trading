@@ -32,6 +32,7 @@ def _patch_walk_forward(monkeypatch, *, fail=False, gate=None):
     monkeypatch.setattr(scoreboard_mod, "load_scoreboard", lambda ticker: None)
     monkeypatch.setattr(wf, "run_track_walk_forward", _track)
     monkeypatch.setattr(wf, "run_strategy_walk_forward", lambda **kw: calls.append(("strategy", kw["ticker"], kw["days"])))
+    monkeypatch.setattr(wf, "run_factor_group_walk_forward", lambda **kw: calls.append((kw["group"], kw["ticker"], kw["days"])))
     return calls
 
 
@@ -50,7 +51,7 @@ def test_job_runs_the_shared_walk_forward_and_records_done(monkeypatch):
     calls = _patch_walk_forward(monkeypatch)
     summary = index_jobs.run_index_track_scoreboard_job({"ticker": "NIFTY", "days": 365})
     assert summary["status"] == "ok" and summary["job"]["state"] == "done"
-    assert calls == [("track", "NIFTY", 730), ("strategy", "NIFTY", 730)]
+    assert calls == [(name, "NIFTY", 730) for name in ("track", "strategy", "technical_levels", "candlestick")]
 
 
 @pytest.mark.unit
