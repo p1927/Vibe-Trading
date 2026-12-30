@@ -492,6 +492,7 @@ class MemoryStore:
             MemoryRefused: If the content looks like a secret, or an agent write
                 would replace a note the user owns.
         """
+        self._refuse_replay_write()
         name = name.replace("\n", " ").strip()
         if not name or not content.strip():
             raise ValueError("name and content are required")
@@ -583,6 +584,11 @@ class MemoryStore:
         self._commit([note.path, dest], f"archive: {note.name}")
         return dest
 
+    def _refuse_replay_write(self) -> None:
+        """A simulation agent reads the standing notes only; it never changes what the user's live sessions recall."""
+        if self.rules_only:
+            raise MemoryRefused("This is a replay: a simulation agent cannot change the user's memory.")
+
     def forget(self, note: Note, *, by_user: bool = False) -> None:
         """Delete a note and rebuild the index.
 
@@ -593,6 +599,7 @@ class MemoryStore:
         Raises:
             MemoryRefused: If the model asks to delete a note the user owns.
         """
+        self._refuse_replay_write()
         if note.user_owned and not by_user:
             raise MemoryRefused(
                 f"'{note.name}' was written by the user; ask them to remove it "

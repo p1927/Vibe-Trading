@@ -136,3 +136,21 @@ def test_nse_equity_exchange_charge_is_the_rate_of_the_fill_day(day: str, rate: 
 
     terms = fees.effective_terms(fees.snapshot("engine", "in", {}), "in", date.fromisoformat(day), "RELIANCE.NS")
     assert float(terms["in_exchange_txn"]) == pytest.approx(rate)
+
+
+def test_option_orders_are_sliced_at_the_freeze_limit_of_the_trade_day(monkeypatch):
+    from datetime import date
+
+    from trade_integrations.dataflows.broker_charges import calculate
+    from trade_integrations.stock_simulator.lot_sizes import freeze_quantity
+
+    seen: list[int] = []
+    monkeypatch.setattr(calculate, "calculate_leg_charges",
+                        lambda leg, **_kw: seen.append(leg["freeze_qty"]) or {"total_charges": 0.0})
+    from backtest.india_market_bridge import option_order_charges
+
+    day = date(2026, 10, 6)  # NIFTY's raised limit, cut again in November
+
+    option_order_charges("^NSEI", "BUY", 100.0, 65, day)
+
+    assert seen == [freeze_quantity("NIFTY", "NFO", day)] != [freeze_quantity("NIFTY", "NFO", date(2026, 12, 30))]
