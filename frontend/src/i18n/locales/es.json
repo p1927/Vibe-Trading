@@ -6255,6 +6255,7 @@
     "off": "inactivo",
     "lastWorker": "Último worker: {{processed}} procesados",
     "workerErrors": " · {{n}} errores",
+    "pipelineStatusFailed": "No se pudo leer el estado del flujo de noticias, así que un vaciado atascado no aparecería aquí: {{error}}",
     "drainStalled": "El procesamiento de noticias está atascado para {{tickers}}: {{deferred}} elementos aplazados, nada guardado. Última ejecución {{at}}.",
     "cardVerified": "Noticias verificadas (recuentos)",
     "recordsN": "{{n}} registros",

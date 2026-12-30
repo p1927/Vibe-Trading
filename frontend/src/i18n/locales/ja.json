@@ -6255,6 +6255,7 @@
     "off": "オフ",
     "lastWorker": "直近のワーカー: {{processed}} 件処理",
     "workerErrors": " · エラー {{n}} 件",
+    "pipelineStatusFailed": "ニュースパイプラインの状態を読み取れないため、処理の停滞はここに表示されません: {{error}}",
     "drainStalled": "{{tickers}} のニュース処理が停止しています：{{deferred}} 件を延期、保存はありません。前回の実行 {{at}}。",
     "cardVerified": "検証済みニュース(件数)",
     "recordsN": "{{n}} 件",

@@ -65,8 +65,9 @@ it("shows news times on the Indian clock in any browser zone", async () => {
     }] });
     render(<MemoryRouter><Headlines hidden={false}/></MemoryRouter>);
     const time = (await screen.findByText("Late")).parentElement!.querySelector("time")!;
-    expect(time).toHaveTextContent(/^00:15$/);
+    expect(time).toHaveTextContent(/^00:15 IST$/);
     expect(time.getAttribute("title")).toContain("12/30/2026");
+    expect(time.getAttribute("title")).toContain("IST");
   } finally {
     vi.useRealTimers();
     if (zone === undefined) delete process.env.TZ;
