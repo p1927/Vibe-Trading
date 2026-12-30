@@ -1,6 +1,6 @@
 """Regression from the real Seed Paper request: whole-share sales past a soft goal."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from contextlib import closing
 from decimal import Decimal
 
@@ -17,6 +17,10 @@ from src.projects.thesis_case import write
 
 @pytest.fixture
 def request_case(tmp_path, monkeypatch):
+    # The plan days below straddle the 2026 year end, so the snapshot's day is the recorded request's,
+    # not today's: from 2026-12-30 on they would no longer be "future sessions".
+    for module in ("src.paper.calendar", "src.portfolio.review_flow_account"):
+        monkeypatch.setattr(f"{module}.local_day", lambda market, at: date(2026, 12, 29))
     monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
     path = tmp_path / "paper" / "paper.db"
     path.parent.mkdir()
