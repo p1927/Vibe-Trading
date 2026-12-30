@@ -81,6 +81,20 @@ describe("CommandCenter page", () => {
     expect(await screen.findByText("No autonomous agents exist yet.")).toBeInTheDocument();
   });
 
+  it("a frame without its data keeps the last figures and says the leg could not be read", async () => {
+    await renderForAlpha();
+    act(() => sse.handlers.positions({ groups: [], skipped: [{ underlying: "BANKNIFTY", reason: "kept row" }] }));
+    for (const bad of [null, {}, { raw: "<html>" }]) {
+      act(() => sse.handlers.positions(bad as unknown as Record<string, unknown>));
+      act(() => sse.handlers.prediction(bad as unknown as Record<string, unknown>));
+      act(() => sse.handlers.news(bad as unknown as Record<string, unknown>));
+    }
+    expect(screen.getByText(/kept row/)).toBeInTheDocument();
+    for (const leg of ["positions", "prediction", "news"]) {
+      expect(screen.getByText(`${leg}: the server sent a reply that could not be read`)).toBeInTheDocument();
+    }
+  });
+
   it("one leg recovering does not hide another leg's error", async () => {
     await renderForAlpha();
     act(() => sse.handlers.prediction_error({ message: "prediction down" }));

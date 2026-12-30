@@ -186,17 +186,21 @@ function useCommandCenterStream(agentId: string) {
 
   useEffect(() => {
     onStatusChange(setStatus);
+    // A frame without its data (null, `{}`, not JSON) is no news: the last figures stay, and the leg says why.
+    const unreadable = (leg: string) => setLeg(leg, "the server sent a reply that could not be read");
     connect(api.commandCenterStreamUrl(agentId, "NIFTY"), {
       positions: (data) => {
+        if (!Array.isArray(data?.groups) || !Array.isArray(data.skipped)) return unreadable("positions");
         setLastFrameAt(new Date());
         setLeg("positions", null);
         setPositions({
-          groups: (data.groups as LivePositionGroup[]) ?? [],
-          skipped: (data.skipped as LivePositionSkipped[]) ?? [],
+          groups: data.groups as LivePositionGroup[],
+          skipped: data.skipped as LivePositionSkipped[],
         });
       },
-      positions_error: (data) => setLeg("positions", String(data.message ?? "positions stream error")),
+      positions_error: (data) => setLeg("positions", String(data?.message ?? "positions stream error")),
       prediction: (data) => {
+        if (data?.artifact === undefined) return unreadable("prediction");
         setLastFrameAt(new Date());
         setLeg("prediction", null);
         const artifact = (data.artifact as IndexPredictionArtifact | null) ?? null;
@@ -212,13 +216,14 @@ function useCommandCenterStream(agentId: string) {
           });
         }
       },
-      prediction_error: (data) => setLeg("prediction", String(data.message ?? "prediction stream error")),
+      prediction_error: (data) => setLeg("prediction", String(data?.message ?? "prediction stream error")),
       news: (data) => {
+        if (data?.report === undefined) return unreadable("news");
         setLastFrameAt(new Date());
         setLeg("news", null);
         setNews((data.report as IndexNewsImpactReport | null) ?? null);
       },
-      news_error: (data) => setLeg("news", String(data.message ?? "news stream error")),
+      news_error: (data) => setLeg("news", String(data?.message ?? "news stream error")),
     });
     return () => disconnect();
   }, [agentId, connect, disconnect, onStatusChange, setLeg]);

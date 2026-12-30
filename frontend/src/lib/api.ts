@@ -563,6 +563,15 @@ async function withLists<T>(path: string, reply: Promise<T>, ...picks: Array<[st
   return body;
 }
 
+/** A portfolio reply: `snapshot: null` is "none read yet"; anything else short of its accounts is unreadable. */
+async function withSnapshot<T extends { snapshot: PortfolioSnapshot | null }>(path: string, reply: Promise<T>): Promise<T> {
+  const body = await reply;
+  if (body?.snapshot === null) return body;
+  requireList(body?.snapshot?.accounts, "accounts", path);
+  requireList(body.snapshot?.warnings, "warnings", path);
+  return body;
+}
+
 async function errorFromResponse(res: Response): Promise<ApiError> {
   let detail: unknown = `HTTP ${res.status}`;
   let code: string | undefined;
@@ -1845,10 +1854,12 @@ export const api = {
     request<{ projects: LinkedProject[] }>(`/api/projects/linked?${new URLSearchParams(target)}`),
   getCorrelationAnalysis: (codes: string, days: number, method: "pearson" | "spearman", includeRegime: boolean, signal?: AbortSignal) =>
     request<CorrelationAnalysisResponse>(`/correlation/analysis?${new URLSearchParams({ codes, days: String(days), method, include_regime: String(includeRegime) })}`, { signal }),
-  getPortfolio: () => request<{ status: string; snapshot: PortfolioSnapshot | null }>("/api/portfolio"),
+  getPortfolio: () =>
+    withSnapshot("/api/portfolio", request<{ status: string; snapshot: PortfolioSnapshot | null }>("/api/portfolio")),
   getPortfolioAnalysisContext: (snapshotId: string) =>
     request<{ status: string; context: Record<string, unknown> }>(`/api/portfolio/analysis-context?snapshot_id=${encodeURIComponent(snapshotId)}`),
-  refreshPortfolio: () => request<{ status: string; snapshot: PortfolioSnapshot }>("/api/portfolio/refresh", { method: "POST" }),
+  refreshPortfolio: () =>
+    withSnapshot("/api/portfolio/refresh", request<{ status: string; snapshot: PortfolioSnapshot }>("/api/portfolio/refresh", { method: "POST" })),
   getPortfolioRefreshStatus: () => request<{ status: string; refresh: PortfolioRefreshState }>("/api/portfolio/refresh-status"),
   reconnectPortfolioSource: (sourceId: string) =>
     request<{ status: string; reconnect: PortfolioReconnectState }>(`/api/portfolio/sources/${encodeURIComponent(sourceId)}/reconnect`, { method: "POST" }),
@@ -1918,7 +1929,9 @@ export const api = {
   proposePortfolioRebalance: (snapshotId: string, targetWeights: Record<string, number>) =>
     request<{ status: string; proposal: RebalanceProposal }>("/api/portfolio/rebalance", { method: "POST", body: JSON.stringify({ snapshot_id: snapshotId, target_weights: targetWeights }) }),
   getPortfolioHistory: (limit = 180) =>
-    request<{ status: string; history: PortfolioHistoryPoint[]; withheld?: boolean }>(`/api/portfolio/history?limit=${encodeURIComponent(String(limit))}`),
+    withLists("/api/portfolio/history",
+      request<{ status: string; history: PortfolioHistoryPoint[]; withheld?: boolean }>(`/api/portfolio/history?limit=${encodeURIComponent(String(limit))}`),
+      ["history points", (b) => b.history]),
   downloadPortfolioCsv: async (snapshotId: string) => {
     return performRequest(`/api/portfolio/export.csv?snapshot_id=${encodeURIComponent(snapshotId)}`, { headers: authHeaders() }, (response) => response.blob());
   },
@@ -3554,7 +3567,8 @@ export const api = {
 
   // --- Live positions forecast board — 2026-08-25-live-positions-forecast-band-board ---
   getAgentLivePositions: (agentId: string) =>
-    request<AgentLivePositionsResponse>(`/board/positions/${encodeURIComponent(agentId)}`),
+    withLists("/board/positions", request<AgentLivePositionsResponse>(`/board/positions/${encodeURIComponent(agentId)}`),
+      ["groups", (b) => b.groups], ["skipped positions", (b) => b.skipped]),
 };
 
 // --- Scheduled research types ---
