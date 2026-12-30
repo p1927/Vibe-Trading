@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from src.api.helpers import bad_gateway_on_error, redacted_error_detail
 from src.api.security import require_local_or_auth
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from .trade_routes import (
     CaptureRegistryBackfillRequest,
     CaptureRegistryResponse,
@@ -119,11 +119,11 @@ def run_capture_registry_intraday(
 def get_hub_status(
     entity_id: str = "NIFTY",
     search: str | None = None,
-    sort: str = "relevance",
-    page: int = 1,
+    sort: Literal["relevance", "time"] = "relevance",
+    page: int = Query(1, ge=1),
     page_size: int = 20,
-    window_hours: int | None = None,
-    provenance: str | None = None,
+    window_hours: int | None = Query(None, ge=0, le=87_600),  # 0 = no window; 10 years at most
+    provenance: Literal["all", "staging", "distilled", "discarded"] | None = None,
     detail: str = "summary",
     _auth: None = Depends(require_local_or_auth),
 ) -> HubStatusResponse:
@@ -134,7 +134,6 @@ def get_hub_status(
     """
     key = _ticker_key(entity_id, default="")
     size = max(1, min(int(page_size or 20), 100))
-    current_page = max(1, int(page or 1))
     with bad_gateway_on_error(logger, "hub status failed"):
         from src.trade.hub_bridge import ensure_trade_stack_path
 
@@ -144,7 +143,7 @@ def get_hub_status(
 
         # The feed pool has to cover every page the client can ask for, so the
         # inventory load scales with the requested page rather than the old 50.
-        pool_size = max(50, min(current_page * size + size, 400))
+        pool_size = max(50, min(page * size + size, 400))
         news_since: str | None = None
         if window_hours is not None and int(window_hours) > 0:
             # A window is filtered at the source (parquet/JSONL scan), not by
@@ -159,7 +158,7 @@ def get_hub_status(
             ticker=key,
             search=search,
             sort=sort,
-            page=current_page,
+            page=page,
             page_size=size,
             window_hours=window_hours,
             provenance=provenance,
@@ -187,6 +186,12 @@ def drain_hub_staging(
                 status="paused",
                 summary=summary,
                 message=str(summary.get("pause_reason") or "News distillation pipeline is paused."),
+            )
+        if summary.get("had_errors") or summary.get("errors"):
+            return HubStagingDrainResponse(
+                status="partial",
+                summary=summary,
+                message=f"Drain finished with errors: {summary.get('error') or 'see summary.errors.'}",
             )
         return HubStagingDrainResponse(status="ok", summary=summary)
 
