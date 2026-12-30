@@ -124,6 +124,10 @@ def test_daily_strategy_binds_and_trades_in_inr(tmp_path, monkeypatch):
         assert result.status == "settled", result
         fill = ledger.connection.execute("SELECT * FROM fills").fetchone()
         assert fill["session_date"] == "2026-12-24" and fill["qty"] > 900
+        from src.paper.service import _detail
+
+        rates = _detail(ledger, account)["binding_terms"]["rates"]
+        assert (rates["in_brokerage"], rates["in_dp_charge"]) == ("broker preset", "15.34")
 
 
 def test_yahoo_bonus_issue_is_booked_in_native_shares(monkeypatch):

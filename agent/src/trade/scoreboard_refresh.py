@@ -43,15 +43,19 @@ def _run(job: dict[str, Any], key: str, days: int, horizon_days: int | None, eva
         from src.trade.hub_bridge import ensure_trade_stack_path
 
         ensure_trade_stack_path()
+        from trade_integrations.dataflows.index_research.prediction_algorithms.factor_signals import FACTOR_GROUPS
         from trade_integrations.dataflows.index_research.prediction_algorithms.evaluator.walk_forward import (
+            run_factor_group_walk_forward,
             run_strategy_walk_forward,
             run_track_walk_forward,
         )
 
         track = run_track_walk_forward(ticker=key, days=days, horizon_days=horizon_days, eval_step=eval_step)
         strategy = run_strategy_walk_forward(ticker=key, days=days, horizon_days=horizon_days)
+        groups = [run_factor_group_walk_forward(group=g, ticker=key, days=days, horizon_days=horizon_days)
+                  for g in FACTOR_GROUPS]
         # a walk-forward that could not run answers {"status": "error"} instead of raising
-        errors = [str(r.get("message")) for r in (track, strategy) if isinstance(r, dict) and r.get("status") == "error"]
+        errors = [str(r.get("message")) for r in (track, strategy, *groups) if isinstance(r, dict) and r.get("status") == "error"]
         job["state"] = "failed" if errors else "done"
         job["error"] = "; ".join(dict.fromkeys(errors)) or None
     except Exception as exc:  # the job's state is the only place a background failure can surface

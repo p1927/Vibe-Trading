@@ -26,7 +26,9 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from backtest.engines._market_hooks import _detect_market
 from backtest.engines.options_portfolio import historical_volatility, leg_iv
+from backtest.india_market_bridge import option_lot_size
 from src.paper.calendar import next_session
 from src.paper.prices import InstrumentError, normalize
 from src.quantlib.options import bs_greeks, bs_price
@@ -177,7 +179,10 @@ class _ShortPremium(_OptionsBook):
             if built is None:
                 continue
             unit_legs, unit_risk = built
-            qty = float(np.floor(self.risk_fraction * max(capital, 0.0) / unit_risk))
+            # NSE/BSE take whole lots only (the engine rejects anything else).
+            india = _detect_market(code) == "india_equity"
+            lot = (option_lot_size(code, pd.Timestamp(expiry).date()) if india else None) or 1
+            qty = float(np.floor(self.risk_fraction * max(capital, 0.0) / unit_risk / lot) * lot)
             if qty <= 0:
                 continue
             legs = [dict(lg, qty=lg["qty"] * qty) for lg in unit_legs]
