@@ -2657,6 +2657,7 @@
     "uploadFailed": "上传失败：{{error}}",
     "messageTooLong": "消息（含附件信息和团队指令）超过 {{limit}} 个字符，请缩短后再发送。",
     "failedToSend": "发送消息失败，请重试。",
+    "alreadyReceived": "该消息已收到，因此未重复发送。如需再次执行，请再发送一次。",
     "failedToContinue": "继续目标失败，请重试。",
     "runtimeBadge": "交易监控",
     "activeResearchGoal": "活跃的研究目标",

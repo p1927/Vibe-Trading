@@ -406,6 +406,8 @@ class NapcatChannel(BaseChannel):
             chat_id=f"group:{group_id}",
             content=f"[group event] new member {nickname} joined group {group_id}",
             metadata={
+                # A notice has no id; the platform's own event time tells a replay from a re-join.
+                "dedupe_id": f"join:{group_id}:{user_id}:{ev['time']}" if ev.get("time") else None,
                 "is_group": True,
                 "event": "group_increase",
             },

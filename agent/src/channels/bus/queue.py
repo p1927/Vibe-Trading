@@ -6,15 +6,13 @@ import logging
 from pathlib import Path
 
 from src.channels.bus.events import InboundMessage, OutboundMessage
-from src.core.atomic_write import write_json_atomic
+from src.core.seen_ids import SeenIds
 
 logger = logging.getLogger(__name__)
 
 # The platform's id for one message or button press, most specific first. An adapter whose id
 # has none of these names sets ``dedupe_id``.
 _INBOUND_ID_KEYS = ("dedupe_id", "callback_query_id", "interaction_id", "event_id", "message_id")
-# ponytail: newest N ids, rewritten whole on each message; a platform replaying more than N
-# messages at once would get the oldest through, then move to an append-only log.
 _MAX_SEEN_INBOUND = 10000  # a message can take two: its adapter's claim and the publish
 
 
@@ -34,8 +32,7 @@ class MessageBus:
         """
         self.inbound: asyncio.Queue[InboundMessage] = asyncio.Queue()
         self.outbound: asyncio.Queue[OutboundMessage] = asyncio.Queue()
-        self._seen_path = seen_path
-        self._seen: dict[str, None] = dict.fromkeys(self._load_seen())
+        self._seen = SeenIds(seen_path, limit=_MAX_SEEN_INBOUND)
 
     async def publish_inbound(self, msg: InboundMessage) -> None:
         """Publish a message from a channel to the agent, once per platform id.
@@ -49,48 +46,36 @@ class MessageBus:
             return
         await self.inbound.put(msg)
 
+    def was_delivered(self, channel: str, chat_id: str, message_id: str) -> bool:
+        """Whether this platform id already reached the agent (for adapters that batch messages)."""
+        return json.dumps([channel, chat_id, str(message_id)]) in self._seen
+
     def delivered_before(self, channel: str, scope: str, message_id: str, *, record: bool = True) -> bool:
         """Whether this platform id was already taken; an adapter asks before its own side effects
         (downloads, reactions, acks, pairing codes). ``record=False`` only looks."""
         # "seen:" keeps an adapter's claim apart from publish_inbound's (channel, chat_id, id) of the same message.
-        return self._seen_key(json.dumps([channel, f"seen:{scope}", str(message_id)]), record)
-
-    def _is_redelivery(self, msg: InboundMessage) -> bool:
-        for name in _INBOUND_ID_KEYS:
-            value = msg.metadata.get(name)
-            if value is not None and value != "" and not isinstance(value, bool):
-                break
-        else:
-            return False
-        # Recorded before the agent runs: a turn cut short may already have sent its order.
-        return self._seen_key(json.dumps([msg.channel, msg.chat_id, str(value)]), True)
-
-    def _seen_key(self, key: str, record: bool) -> bool:
+        key = json.dumps([channel, f"seen:{scope}", str(message_id)])
         if key in self._seen:
             return True
-        if not record:
-            return False
-        self._seen[key] = None
-        while len(self._seen) > _MAX_SEEN_INBOUND:
-            del self._seen[next(iter(self._seen))]
-        if self._seen_path is not None:
-            try:
-                write_json_atomic(self._seen_path, list(self._seen))
-            except OSError:
-                logger.warning("Could not save delivered message ids to %s", self._seen_path, exc_info=True)
+        if record:
+            self._seen.add(key)
         return False
 
-    def _load_seen(self) -> list[str]:
-        if self._seen_path is None:
-            return []
-        try:
-            data = json.loads(self._seen_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return []
-        except (OSError, ValueError):
-            logger.warning("Ignoring unreadable delivered-message ids at %s", self._seen_path)
-            return []
-        return [str(key) for key in data] if isinstance(data, list) else []
+    def _is_redelivery(self, msg: InboundMessage) -> bool:
+        ids = msg.metadata.get("dedupe_ids")  # a batch: dropped only when every part was delivered
+        if not ids:
+            for name in _INBOUND_ID_KEYS:
+                value = msg.metadata.get(name)
+                if value is not None and value != "" and not isinstance(value, bool):
+                    ids = [value]
+                    break
+            else:
+                return False
+        new = [value for value in ids if not self.was_delivered(msg.channel, msg.chat_id, value)]
+        # Recorded before the agent runs: a turn cut short may already have sent its order.
+        for value in new:
+            self._seen.add(json.dumps([msg.channel, msg.chat_id, str(value)]))
+        return not new
 
     async def consume_inbound(self) -> InboundMessage:
         """Consume the next inbound message (blocks until available)."""

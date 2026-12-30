@@ -199,8 +199,11 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
 
   const watchConditions = useMemo(
     () =>
-      (intent?.watch_conditions ?? []).filter((cond) => cond.kind && cond.kind !== "schedule"),
-    [intent?.watch_conditions],
+      (intent?.watch_conditions ?? []).filter(
+        // a stated stop or target closes the position: it is listed under "What the system will do", not as an alert
+        (cond) => cond.kind && cond.kind !== "schedule" && !(proposal.enforced_terms?.length && cond.params?.role),
+      ),
+    [intent?.watch_conditions, proposal.enforced_terms],
   );
 
   const handleCommit = useCallback(async () => {
@@ -334,7 +337,7 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
                 <dd className="font-mono">{formatMoney(constraints.budget_inr, market)}</dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">{market === "US" ? "Max loss (USD est.)" : "Max loss"}</dt>
+                <dt className="text-muted-foreground">{market === "US" ? "Daily loss cap (USD est.)" : "Daily loss cap"}</dt>
                 <dd className="font-mono">{formatMoney(constraints.max_daily_loss_inr, market)}</dd>
               </div>
               <div>

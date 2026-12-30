@@ -119,6 +119,8 @@ class SendMessageRequest(BaseModel):
     # "system" appends a notice to the chat without starting a turn: how the trade stack's
     # out-of-process tools (the OpenAlgo MCP server) post into a session.
     role: Literal["user", "system"] = "user"
+    # The sender's id for this message: sending it again with the same id starts nothing.
+    client_message_id: Optional[str] = Field(None, max_length=64)
 
 
 class UpdateSessionRequest(BaseModel):
@@ -202,6 +204,7 @@ def register_session_submissions(app: FastAPI, host) -> None:
                 # A scheduler turn is retried by its dispatcher, so a busy session answers 409.
                 queue_if_busy=payload.turn_kind is None,
                 turn_kind=payload.turn_kind,
+                **({"client_message_id": payload.client_message_id} if payload.client_message_id else {}),
             )
         except (SessionBusyError, PendingInputLimitError) as exc:
             # Must precede ValueError-style handling and stay distinct from 404:

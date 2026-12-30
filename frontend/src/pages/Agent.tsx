@@ -1345,10 +1345,22 @@ export function Agent(props: AgentProps = {}) {
     return sid;
   }, [adoptNewSession, createChat, setSearchParams, setupSSE]);
 
+  /** A re-send the server already had: show what it did with it and keep the draft. */
+  const showAlreadyReceived = useCallback(async (sid: string) => {
+    toast.info(t('agent.alreadyReceived'));
+    await loadSessionMessages(sid, genRef.current);
+  }, [loadSessionMessages, t]);
+
   /** Send a message that starts a turn. A session busy elsewhere queues it instead. */
   const sendTurn = useCallback(async (sid: string, requestText: string) => {
     setupSSE(sid);
     const sent = await api.sendMessage(sid, requestText);
+    if (sent.replayed) {
+      dropPendingSend(requestText);
+      endLiveTurn();
+      await showAlreadyReceived(sid);
+      return false as const;
+    }
     if (isQueuedMessage(sent)) {
       dropPendingSend(requestText);
       act().updateThread((view) => addQueuedInput(view, { inputId: sent.input_id, content: requestText }));
@@ -1360,7 +1372,7 @@ export function Agent(props: AgentProps = {}) {
     if (act().activity?.attemptId.startsWith("pending-")) {
       act().setActivityAttemptId(sent.attempt_id);
     }
-  }, [dropPendingSend, setupSSE]);
+  }, [dropPendingSend, endLiveTurn, setupSSE, showAlreadyReceived]);
 
   /** While a turn runs, a message waits on the server and joins after the current step. */
   const queuePrompt = useCallback(async (
@@ -1377,6 +1389,10 @@ export function Agent(props: AgentProps = {}) {
     if (deskMode) setDeskMode(false);
     try {
       const sent = await api.sendMessage(sid, finalPrompt);
+      if (sent.replayed) {
+        await showAlreadyReceived(sid);
+        return false as const;
+      }
       if (isQueuedMessage(sent)) {
         act().updateThread((view) => addQueuedInput(view, { inputId: sent.input_id, content: finalPrompt }));
       } else {
@@ -1399,7 +1415,7 @@ export function Agent(props: AgentProps = {}) {
       toast.error(message);
       return false as const;
     }
-  }, [forceScrollToBottom, deskMode, t]);
+  }, [forceScrollToBottom, deskMode, showAlreadyReceived, t]);
 
   const runPrompt = useCallback(async (
     prompt: string,
@@ -1487,7 +1503,7 @@ export function Agent(props: AgentProps = {}) {
         adoptNewSession(sid);
         setSearchParams({ session: sid }, { replace: true, state:{evidenceReturn:draftLocation.state?.evidenceReturn} });
       }
-      await sendTurn(sid, finalPrompt);
+      return await sendTurn(sid, finalPrompt);
     } catch (error) {
       useAgentStore.setState({ activity: null, toolCalls: [] });
       act().setStatus("error");
