@@ -735,12 +735,12 @@ export function AgentBoard() {
               tone={toneFor(summary?.pnl_summary.shadow_total_pnl_inr)}
             />
             <StatCard
-              label="Shadow − actual"
+              label={`Shadow − actual${summary?.pnl_summary.compared_trade_count != null ? ` (${summary.pnl_summary.compared_trade_count} of ${summary.pnl_summary.trade_count} trades)` : ""}`}
               value={fmtInr(summary?.pnl_summary.shadow_minus_actual_inr)}
               tone={toneFor(summary?.pnl_summary.shadow_minus_actual_inr)}
             />
             <StatCard
-              label="Choice alignment rate"
+              label={`Choice alignment rate${summary?.alignment.total ? ` (${summary.alignment.total} choices)` : ""}`}
               value={formatFractionPercent(summary?.alignment.alignment_rate)}
             />
           </div>
@@ -921,7 +921,7 @@ export function AgentBoard() {
                     value={formatFractionPercent(decisionQuality.regret_free_rate)}
                   />
                   <StatCard
-                    label="Confidence Brier"
+                    label={`Confidence Brier${decisionQuality.confidence_sample_count ? ` (${decisionQuality.confidence_sample_count} graded)` : ""}`}
                     value={
                       decisionQuality.confidence_brier == null
                         ? "—"
@@ -1059,7 +1059,7 @@ export function AgentBoard() {
                             : "—"}
                         </td>
                         <td className="px-3 py-2">
-                          {formatFractionPercent(entry.performance_before.win_rate)} → {formatFractionPercent(entry.performance_after.win_rate)}
+                          {formatFractionPercent(entry.performance_before.win_rate)} ({entry.performance_before.trade_count} trades) → {formatFractionPercent(entry.performance_after.win_rate)} ({entry.performance_after.trade_count} trades)
                         </td>
                         <td className="px-3 py-2">
                           {fmtInr(entry.performance_before.trade_count ? entry.performance_before.net_pnl : null)} →{" "}

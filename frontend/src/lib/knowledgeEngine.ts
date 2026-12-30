@@ -87,6 +87,8 @@ export interface TrackRecordResponse {
   mae_14d_pct?: number | null;
   direction_hit_rate?: number | null;
   direction_hit_rate_14d?: number | null;
+  outcome_up_rate_14d?: number | null;
+  mae_zero_14d_pct?: number | null;
   strategy_performance: Record<string, unknown> | null;
   error?: string;
 }
