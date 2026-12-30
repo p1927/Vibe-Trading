@@ -1354,7 +1354,7 @@ def _reserve_marker(broker, session_id, mandate, intent, place_kwargs):
         return None, _deny(
             broker, session_id,
             f"An earlier {broker} order has an unresolved outcome, or its marker cannot be written. A person "
-            "must check the broker's orders and fills, then remove that broker's pending_action.json.",
+            f"must check the broker's orders and fills, then run `vibe-trading connector pending {broker}`.",
             ["mandate", "pending_action"], mandate, intent=intent, reason_code="pending_action_unresolved",
         )
 

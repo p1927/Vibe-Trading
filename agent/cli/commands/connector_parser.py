@@ -149,6 +149,11 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         p = connector_subparsers.add_parser(name, help=help_text)
         _add_connector_profile_arg(p)
 
+    pending = connector_subparsers.add_parser(
+        "pending", help="Show an order with an unknown outcome and record what the broker says (person only)"
+    )
+    pending.add_argument("broker", nargs="?", help="Broker key; omit to list every unresolved order")
+
     runner_settings = connector_subparsers.add_parser(
         "runner-settings", help="Preview model spending or save runner cadence/budgets from JSON"
     )

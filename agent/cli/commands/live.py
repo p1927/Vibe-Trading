@@ -412,6 +412,110 @@ def _preview_live_spending(broker: str) -> bool:
     return True
 
 
+_PENDING_STEPS = """Before answering, check the broker itself:
+1. Log in to that broker's own app or website, on the account the live mandate names.
+2. Check open orders, order history, fills and positions since the time above for that symbol, side and size.
+   For an eToro copy (COPY:<id>), check the copy allocation amount instead.
+3. If the order is there, keep or cancel it at the broker on purpose. It happened: do not send it again.
+4. If the broker cannot show for certain whether the order exists, answer nothing and check again later."""
+
+
+def cmd_live_pending(broker: common.Optional[str] = None) -> int:
+    """Show unresolved order markers; let a person record the broker's answer for one.
+
+    Nothing else removes a marker by hand. It goes only when someone at a terminal states ``placed`` or
+    ``not-placed``, under the same lock a submission holds, after the statement is in the audit ledger.
+
+    Args:
+        broker: Broker key. None lists every broker that has a marker.
+
+    Returns:
+        Success after a listing or a removal; failure when a marker stays.
+    """
+    from src.live import pending_action
+    from src.live.daily_count import DailyCountError, DailyOrderLockUnavailable, daily_order_lock
+    from src.live.paths import live_root
+
+    if broker is None:
+        found = sorted(path.parent.name for path in live_root().glob("*/pending_action.json"))
+        for name in found:
+            common.console.print(f"{name}: an order with an unresolved outcome", markup=False)
+        common.console.print(
+            "Run `vibe-trading connector pending <broker>` to see one." if found else "No unresolved orders.",
+            markup=False,
+        )
+        return common.EXIT_SUCCESS
+
+    key = broker.strip().lower()
+    try:
+        path = pending_action.pending_action_path(key)
+        with daily_order_lock(key):
+            return _resolve_pending(key, path)
+    except ValueError as exc:
+        common.console.print(str(exc), markup=False)
+        return common.EXIT_USAGE_ERROR
+    except (pending_action.PendingActionError, DailyCountError, DailyOrderLockUnavailable, OSError) as exc:
+        # An unreadable marker, a submission still in flight, or a failed write: the marker stays.
+        common.console.print(f"Kept the marker: {exc}", markup=False)
+        return common.EXIT_RUN_FAILED
+
+
+def _resolve_pending(broker: str, path: common.Path) -> int:
+    """The body of :func:`cmd_live_pending` for one broker, under its order lock."""
+    from src.live import pending_action
+    from src.live.audit import LiveActionEvent, write_live_action
+    from src.live.daily_count import increment_daily_count
+
+    action = pending_action.load_pending_action(broker)
+    if action is None:
+        common.console.print(f"No unresolved order for {broker}.", markup=False)
+        return common.EXIT_SUCCESS
+    request = action.request
+    size = f"quantity {request.quantity}" if request.quantity is not None else f"notional {request.notional}"
+    common.console.print(
+        f"{broker}: {request.side} {request.symbol}, {size}, {request.order_type}"
+        f"{'' if request.limit_price is None else f' at {request.limit_price}'}\n"
+        f"Sent (UTC): {action.created_at.isoformat()}\n"
+        f"Client order id: {action.client_order_id}\n"
+        f"Broker order id: {action.broker_order_id or 'unknown'}\n"
+        f"File: {path}\n\n{_PENDING_STEPS}",
+        markup=False,
+    )
+    if not (common.sys.stdin.isatty() and common.sys.stdout.isatty()):
+        common.console.print("Only a person at a terminal can remove it. Nothing changed.", markup=False)
+        return common.EXIT_RUN_FAILED
+    try:
+        answer = input("\nWhat does the broker show? Type placed or not-placed (anything else keeps it): ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    answer = answer.strip().lower()
+    if answer not in {"placed", "not-placed"}:
+        common.console.print("Kept the marker. Nothing changed.", markup=False)
+        return common.EXIT_RUN_FAILED
+    placed = answer == "placed"
+    if not placed and action.resolution is not None:
+        common.console.print("Kept the marker: the broker already returned this order, so it was placed.", markup=False)
+        return common.EXIT_RUN_FAILED
+    # Only the account-bound (Alpaca) path counts an order after its receipt; every other path took its
+    # daily slot before sending. The action id makes a repeat count once.
+    if placed and action.account_digest is not None:
+        increment_daily_count(broker, action.action_id)
+    write_live_action(
+        LiveActionEvent(
+            kind="order_placed" if placed else "order_rejected",
+            session_id="cli",
+            outcome="accepted" if placed else "rejected",
+            server=broker,
+            broker_request={**request.model_dump(), "client_order_id": action.client_order_id},
+            gate_decision={"reason_code": "pending_action_resolved_by_person", "answer": answer},
+        ),
+        require_durable=True,
+    )
+    pending_action.clear_pending_action(broker, action.action_id)
+    common.console.print(f"Recorded {answer} and removed the marker.", markup=False)
+    return common.EXIT_SUCCESS
+
+
 def cmd_live_start(broker: common.Optional[str] = None) -> int:
     """Request a background live runner through the API.
 
