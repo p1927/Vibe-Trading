@@ -335,6 +335,9 @@ prediction-exec = [
 ]
 
 [tool.uv]
+# gluonts (under autogluon, prediction-ml-heavy) caps toolz<1 while the base
+# exchange-calendars>=4.13.2 needs toolz>=1; without this `uv lock` has no solution.
+override-dependencies = ["toolz>=1.0"]
 # pandas-ta (prediction-ml) requires numpy>=2.2.6; pycaret (prediction-ml-heavy)
 # caps numpy<1.27. Neither extra is meant to be installed together with the
 # other, but uv's default universal resolution still requires a single lock
@@ -342,6 +345,11 @@ prediction-exec = [
 conflicts = [
     [
         { extra = "prediction-ml" },
+        { extra = "prediction-ml-heavy" },
+    ],
+    # nautilus-trader (execution) needs pandas>=2.3.3; pycaret caps pandas<2.2.
+    [
+        { extra = "execution" },
         { extra = "prediction-ml-heavy" },
     ],
 ]
