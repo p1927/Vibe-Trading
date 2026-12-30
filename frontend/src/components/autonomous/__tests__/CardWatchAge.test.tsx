@@ -22,3 +22,15 @@ describe("replay revision stamp", () => {
     expect(screen.getByText(/^revise 0?2 Jul 2026, 10:18 IST \(replay\)$/)).toBeInTheDocument();
   });
 });
+
+it("shows unconfirmed orders and open problems without opening the card, and nothing when there are none", () => {
+  const agent = { id: "a", name: "A", status: "running", symbols: ["NIFTY"] };
+  const { rerender } = render(
+    <AutonomousAgentCard onOpen={() => {}} agent={{ ...agent, runtime: { unconfirmed_orders: 2, open_problems: 1 } } as never} />,
+  );
+  expect(screen.getByText("2 unconfirmed order(s)")).toBeInTheDocument();
+  expect(screen.getByText("1 open problem(s)")).toBeInTheDocument();
+
+  rerender(<AutonomousAgentCard onOpen={() => {}} agent={{ ...agent, runtime: { unconfirmed_orders: 0 } } as never} />);
+  expect(screen.queryByText(/unconfirmed order|open problem/)).not.toBeInTheDocument();
+});

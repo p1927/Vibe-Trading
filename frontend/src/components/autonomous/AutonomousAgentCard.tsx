@@ -245,6 +245,16 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
           {runtime?.position_tracked && (
             <span className="rounded border border-primary/30 px-1.5 py-0.5 text-primary">position tracked</span>
           )}
+          {runtime?.unconfirmed_orders ? (
+            <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-amber-600">
+              {runtime.unconfirmed_orders} unconfirmed order(s)
+            </span>
+          ) : null}
+          {runtime?.open_problems ? (
+            <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-amber-600">
+              {runtime.open_problems} open problem(s)
+            </span>
+          ) : null}
           {runtime?.watch_path && (
             <span
               className={cn(
