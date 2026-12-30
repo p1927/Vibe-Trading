@@ -19,7 +19,7 @@ export function PredictionLearningPanel({ artifact, history, historyError, horiz
   const sampleCount = accuracy.sample_count ?? null;
   // Live settled headline forecasts, one per issue day and horizon (the forecast-replay table's rows), for the direction
   // rate and the MAE alike; never the walk-forward backtest.
-  const { hitRate, hitSpan, hitCalls, mae, maeSpan } = ledgerAccuracy(accuracy);
+  const { hitRate, hitSpan, hitCalls, mae, maeSpan, upRate, zeroMae } = ledgerAccuracy(accuracy);
 
   const totalForecasts = history.length;
   const matured = history.filter((r) => r.actual_return_pct != null).length;
@@ -47,7 +47,9 @@ export function PredictionLearningPanel({ artifact, history, historyError, horiz
             {hitRate != null ? `${Math.round(hitRate * 100)}%` : "—"}
           </p>
           {hitRate != null && hitCalls != null ? (
-            <p className="text-[10px] text-muted-foreground">on {hitCalls} directional calls</p>
+            <p className="text-[10px] text-muted-foreground">
+              on {hitCalls} directional calls{upRate != null ? `; market rose in ${Math.round(upRate * 100)}% of them` : ""}
+            </p>
           ) : null}
         </div>
         <div className="text-[11px]">
@@ -55,6 +57,9 @@ export function PredictionLearningPanel({ artifact, history, historyError, horiz
           <p className="text-lg font-semibold tabular-nums">
             {mae != null ? `${mae.toFixed(2)}%` : "—"}
           </p>
+          {mae != null && zeroMae != null ? (
+            <p className="text-[10px] text-muted-foreground">forecasting no move: {zeroMae.toFixed(2)}%</p>
+          ) : null}
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Macro model</span>

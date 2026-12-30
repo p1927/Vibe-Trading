@@ -5447,6 +5447,10 @@ export interface IndexAccuracy {
   direction_sample_count?: number | null;
   direction_hit_rate_14d?: number | null;
   direction_sample_count_14d?: number | null;
+  outcome_up_rate?: number | null;
+  outcome_up_rate_14d?: number | null;
+  mae_zero_pct?: number | null;
+  mae_zero_14d_pct?: number | null;
   /** The settled headline rows split by what stood behind the number: a model, or `no_model_edge` (D539). */
   by_headline_basis?: Record<
     string,
@@ -9254,6 +9258,8 @@ export interface AgentBoardPnlSummary {
   agent_actual_total_pnl_inr: number | null;
   shadow_total_pnl_inr: number | null;
   shadow_minus_actual_inr: number | null;
+  /** Trades with both figures: the difference is over these only. */
+  compared_trade_count?: number;
   pricing_method_breakdown?: Record<
     string,
     {
