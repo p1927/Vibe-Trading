@@ -311,7 +311,8 @@ class StockNewsTool(BaseTool):
         "required": [],
     }
 
-    @public_data_read()
+    # Never cached: the answer is the Hub read, which arming or seeking a replay changes (J-NEWS-001).
+    @public_data_read(cacheable=False)
     def execute(self, **kwargs: Any) -> str:
         """Fetch news headlines for one stock or the broad market.
 

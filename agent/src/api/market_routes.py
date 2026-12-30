@@ -6,7 +6,6 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 import json
 import re
-from time import monotonic
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -167,9 +166,8 @@ def _hub_news(code):
     return articles
 
 
-@lru_cache(maxsize=96)
-def _news(code, bucket):
-    """Share successful vendor searches within a short monotonic clock bucket."""
+def _news(code):
+    """One vendor search; never cached, for the same reason as the hub read below."""
     try:
         result = json.loads(StockNewsTool().execute(
             scope="stock" if code else "global", code=code, limit=20))
@@ -213,7 +211,7 @@ def market_news(symbol: str = Query("", max_length=40)):
         except Exception:
             raise HTTPException(502, "news_unavailable") from None
         return dict(source="hub", fetched_at=datetime.now(timezone.utc).isoformat(), articles=articles)
-    return _news(code, int(monotonic() // 20))
+    return _news(code)
 
 
 @router.get("/filings")

@@ -446,3 +446,17 @@ def test_chat_news_under_replay_is_read_at_the_replay_instant() -> None:
     ):
         _ingest_and_read_from_hub([], ticker="AAPL", market="US", vendor="yahoo", limit=5)
     assert query.call_args.kwargs["as_of"] == sim_now.isoformat()
+
+
+def test_a_search_is_never_reused_across_a_replay_arm(monkeypatch):
+    """Arming or seeking a replay changes what the hub may show at once: no cache above the hub read."""
+    hub = [[_hub_headline(title="Live story", url="https://example.com/live", source="yahoo",
+                          published_at="2026-12-30T10:00:00+00:00", summary="s")], []]
+    monkeypatch.setattr(yahoo_client, "search_news", lambda query, limit: [])
+    monkeypatch.setattr(news_hub_bridge, "query_with_staging", lambda **_: hub.pop(0))
+
+    def titles():
+        return [a["title"] for a in json.loads(StockNewsTool().execute(code="AAPL.US"))["data"]["articles"]]
+
+    assert titles() == ["Live story"]
+    assert titles() == []
