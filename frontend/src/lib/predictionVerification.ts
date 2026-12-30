@@ -146,6 +146,15 @@ function summarize(rows: UiVerificationRow[]): PredictionUiAudit["summary"] {
 }
 
 /** Audit every Prediction page block: render data, source, and forecast contribution. */
+/** What the bottom-up figure was made from. A stock with no reading counts 0 on that input (it is not reweighted),
+ *  and the weights are calibrated per run, so no fixed split is claimed. */
+function bottomUpMix(total: number, sentiment: number, momentum: number): string {
+  if (sentiment && momentum) return `sentiment for ${sentiment} of ${total} stocks, momentum for ${momentum}; a missing one counts as 0`;
+  if (momentum) return `momentum only: 0 of ${total} stocks have sentiment`;
+  if (sentiment) return `sentiment only: 0 of ${total} stocks have momentum`;
+  return "no sentiment or momentum: stored contributions only";
+}
+
 export function runPredictionUiAudit(
   artifact: IndexPredictionArtifact | null | undefined,
   external: PredictionUiExternalState = {},
@@ -286,6 +295,9 @@ export function runPredictionUiAudit(
   const withSentiment = (artifact.constituent_signals ?? []).filter(
     (s) => s.sentiment_score != null && Number.isFinite(Number(s.sentiment_score)),
   ).length;
+  const withMomentum = (artifact.constituent_signals ?? []).filter(
+    (s) => s.momentum_7d_pct != null && Number.isFinite(Number(s.momentum_7d_pct)),
+  ).length;
   const hasBottomUp = bottomUpHasInputs(artifact.constituent_signals);
   rows.push({
     id: "constituents",
@@ -301,7 +313,7 @@ export function runPredictionUiAudit(
     userValue: `${signalCount} stocks · ${withSentiment} with sentiment`,
     feedsForecast: hasBottomUp,
     detail: hasBottomUp
-      ? `Bottom-up block ${pred.bottom_up_return_pct?.toFixed(2) ?? "—"}% (70% sentiment + 30% momentum)`
+      ? `Bottom-up block ${pred.bottom_up_return_pct?.toFixed(2) ?? "—"}% (${bottomUpMix(signalCount, withSentiment, withMomentum)})`
       : "Bottom-up block has no inputs (no constituent sentiment, momentum or contribution)",
   });
 

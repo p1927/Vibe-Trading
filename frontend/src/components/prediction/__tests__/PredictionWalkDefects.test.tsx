@@ -121,3 +121,25 @@ describe("prediction tab walk defects", () => {
     expect(container.textContent).toContain("No current value for");
   });
 });
+
+describe("bottom-up row names only what the figure was made from", () => {
+  const detail = (signals: object[]) =>
+    runPredictionUiAudit({
+      prediction: { bottom_up_return_pct: 0.4 },
+      constituent_signals: signals,
+    } as unknown as IndexPredictionArtifact).rows.find((r) => r.id === "constituents")?.detail;
+
+  it("says momentum only when no stock has sentiment", () => {
+    expect(detail([{ momentum_7d_pct: 1 }, { momentum_7d_pct: 2 }])).toBe(
+      "Bottom-up block 0.40% (momentum only: 0 of 2 stocks have sentiment)",
+    );
+  });
+  it("says sentiment only when no stock has momentum", () => {
+    expect(detail([{ sentiment_score: 0.2 }])).toBe("Bottom-up block 0.40% (sentiment only: 0 of 1 stocks have momentum)");
+  });
+  it("counts the stocks behind each input when both are present", () => {
+    expect(detail([{ sentiment_score: 0.2, momentum_7d_pct: 1 }, { momentum_7d_pct: 2 }])).toBe(
+      "Bottom-up block 0.40% (sentiment for 1 of 2 stocks, momentum for 2; a missing one counts as 0)",
+    );
+  });
+});
