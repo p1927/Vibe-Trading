@@ -829,7 +829,7 @@ export function Prediction() {
                 dataWarnings={artifact?.data_warnings}
               />
             </section>
-            <div className="grid min-h-[calc(100vh-12rem)] gap-4 lg:grid-cols-2">
+            <div className="grid min-h-[calc(100vh-12rem)] grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="flex min-h-[420px] flex-col overflow-hidden rounded-xl border border-border/60 bg-background">
                 <div className="border-b border-border/60 px-3 py-2 text-[11px] font-medium text-muted-foreground">
                   News scenario advisor
@@ -1075,7 +1075,7 @@ export function Prediction() {
               ) : null}
             </section>
 
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <section className="space-y-3">
                 <PredictionSectionHeader title="Sector breadth" subtitle="Sentiment dispersion across Nifty sectors." modelRole="context" />
                 <SectorBreadthPanel breadth={artifact.sector_breadth} />

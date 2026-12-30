@@ -187,8 +187,14 @@ i18n.on("languageChanged", () => {
   AUTH_REQUIRED_MESSAGE = getAuthRequiredMessage();
 });
 
+/** A 401, the 403 that asks for a key (`API_AUTH_KEY ...`), or a 403 that gives no reason. Other 403s (cross-site,
+ * risk gate, read-only) refuse for their own reason, which must be shown. */
+function isAuthRefusal(status: number | undefined, detail: unknown): boolean {
+  return status === 401 || (status === 403 && (!detail || (typeof detail === "string" && detail.includes("API_AUTH_KEY"))));
+}
+
 export function isAuthRequiredError(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+  return error instanceof ApiError && isAuthRefusal(error.status, error.detail);
 }
 
 export interface CorrelationResponse {
@@ -577,7 +583,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   } catch {
     if (res.status >= 500) detail = i18n.t("connection.requestFailed");
   }
-  if (res.status === 401 || res.status === 403) {
+  if (isAuthRefusal(res.status, detail)) {
     return new ApiError(AUTH_REQUIRED_MESSAGE, res.status, code, detail);
   }
   return new ApiError(formatApiDetail(detail), res.status, code, structuredError ?? detail);
