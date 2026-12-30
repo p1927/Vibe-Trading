@@ -55,11 +55,9 @@ def _is_pid_alive(pid: int | None) -> bool:
 
 def _jobs_root() -> Path:
     from src.trade.hub_bridge import trade_repo_root
+    from trade_integrations.observability.paths import trade_log_dir
 
-    root = trade_repo_root()
-    if root is None:
-        root = Path.cwd()
-    return root / "log" / "recording_jobs"
+    return trade_log_dir(trade_repo_root() or Path.cwd()) / "recording_jobs"
 
 
 def _job_dir(job_id: str) -> Path:

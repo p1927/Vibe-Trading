@@ -33,11 +33,9 @@ _QUEUED_NO_PID_SECONDS = int(get_env_config().trade.index_prediction_queued_no_p
 
 def _jobs_root() -> Path:
     from src.trade.hub_bridge import trade_repo_root
+    from trade_integrations.observability.paths import trade_log_dir
 
-    root = trade_repo_root()
-    if root is None:
-        root = Path.cwd()
-    return root / "log" / "index_prediction_jobs"
+    return trade_log_dir(trade_repo_root() or Path.cwd()) / "index_prediction_jobs"
 
 
 def _serialize_job(job: dict[str, Any]) -> dict[str, Any]:

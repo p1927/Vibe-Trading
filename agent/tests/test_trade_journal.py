@@ -986,3 +986,17 @@ def test_mixed_fee_components_and_dividend_fee_reconcile_to_realized_cash(tmp_pa
     report = _compute_profile(records_to_dataframe(records))
     assert report["total_dividends"] == 7
     assert report["total_pnl"] == 50 + 7 - 3 - 1 - 3
+
+
+def test_no_closed_round_trip_has_no_win_rate_or_holding_time():
+    """An open-positions-only journal has nothing to rate: missing, never a 0% win rate or 0 days."""
+    from src.tools.trade_journal_tool import _compute_profile
+
+    df = pd.DataFrame({
+        "datetime": pd.to_datetime(["2026-01-05 10:00"]), "symbol": ["RELIANCE.NS"], "side": ["buy"],
+        "quantity": [10.0], "price": [2500.0], "amount": [25000.0], "fee": [0.0], "market": ["india"],
+    })
+    profile = _compute_profile(df)
+    assert profile["total_roundtrips"] == 0
+    for key in ("win_rate", "avg_holding_days", "profit_loss_ratio"):
+        assert profile[key] is None, key
