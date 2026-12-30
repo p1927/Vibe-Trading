@@ -21,7 +21,7 @@ from src.config.schema import (
 )
 from src.live.classification import ToolClass, classify_tool
 from src.live.halt import halt_flag_set
-from src.live.order_guard import LiveOrderGuardTool
+from src.live.order_guard import LiveOrderGuardTool, is_cancel_tool
 from src.tools.mcp import MCPRemoteTool
 from src.trading.connectors.alpaca.classification import ALPACA_TOOL_CLASS
 from src.trading.connectors.binance.classification import BINANCE_TOOL_CLASS
@@ -200,7 +200,7 @@ def wrap_live_broker_tools(
     Registration-time halt (SPEC §Consent 4, defense-in-depth): when the kill
     switch is tripped for this broker, the WRITE/UNKNOWN (order) tools are
     OMITTED from the assembled list entirely — a halted session's tool list does
-    not even contain them. READ tools stay. The call-time gate
+    not even contain them. READ tools and the broker's cancel tool stay. The call-time gate
     (:class:`LiveOrderGuardTool`) is the un-bypassable check that also covers the
     race where the flag is set after the list was built mid-turn; this is the
     belt-and-suspenders registration-time half.
@@ -229,7 +229,7 @@ def wrap_live_broker_tools(
         if tool_class is ToolClass.READ:
             tool.is_readonly = True
             result.append(tool)
-        elif halted:
+        elif halted and not is_cancel_tool(broker, spec.remote_name):
             # WRITE/UNKNOWN + halt tripped -> do not even hand it to the model.
             logger.warning(
                 "live kill switch tripped for broker '%s' — omitting order tool '%s' from the registry",
