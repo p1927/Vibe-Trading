@@ -271,6 +271,11 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
           {runtime?.position_tracked && (
             <span className="rounded border border-primary/30 px-1.5 py-0.5 text-primary">position tracked</span>
           )}
+          {runtime?.held_not_booked ? (
+            <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-amber-600">
+              {runtime.held_not_booked} leg(s) held, not booked yet
+            </span>
+          ) : null}
           {runtime?.unconfirmed_orders ? (
             <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-amber-600">
               {runtime.unconfirmed_orders} unconfirmed order(s)
