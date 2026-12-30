@@ -9478,6 +9478,8 @@ export interface AgentBoardAlignment {
 }
 
 export interface AgentBoardTrackPerformance {
+  /** The agent track only: what the journal, the day cap and the phone state. */
+  net_after_charges?: number | null;
   trade_count: number;
   win_rate: number | null;
   expectancy: number | null;

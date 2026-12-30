@@ -770,9 +770,14 @@ export function AgentBoard() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
             <StatCard
-              label="Agent actual P&L"
+              label="P&L after charges"
+              value={fmtInr(summary?.performance?.agent_actual.net_after_charges)}
+              tone={toneFor(summary?.performance?.agent_actual.net_after_charges)}
+            />
+            <StatCard
+              label="Before charges"
               value={fmtInr(summary?.pnl_summary.agent_actual_total_pnl_inr)}
               tone={toneFor(summary?.pnl_summary.agent_actual_total_pnl_inr)}
             />
