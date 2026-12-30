@@ -1183,3 +1183,28 @@ describe("ChannelSettings config panel", () => {
     expect(screen.queryByRole("button", { name: /setup guide/ })).not.toBeInTheDocument();
   });
 });
+
+describe("ChannelSettings lost save reply", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  it("re-reads the channel when an enable may have been applied", async () => {
+    const config = (enabled: boolean) => ({
+      config_path: "~/.vibe-trading/agent.json", writable: true, runtime_running: false,
+      channels: { dingtalk: dingtalkEntry({ values: { ...dingtalkEntry().values, enabled } }) },
+    });
+    apiMock.getChannelStatus.mockResolvedValue({ ...channelStatus(), channels: {} });
+    apiMock.getChannelsConfig.mockResolvedValueOnce(config(false)).mockResolvedValue(config(true));
+    apiMock.putChannelConfig.mockRejectedValue(new ApiError("Request failed", 0, "network_error"));
+    render(<ChannelSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Configure DingTalk" }));
+    const toggle = screen.getByRole("checkbox", { name: "Enable channel" });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Enable channel" })).toBeChecked());
+    expect(screen.getByText(/Failed to enable the channel/)).toBeInTheDocument();
+  });
+});

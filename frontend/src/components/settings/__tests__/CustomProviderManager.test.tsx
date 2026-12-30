@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomProviderManager } from "../CustomProviderManager";
 
@@ -9,7 +9,7 @@ const apiMock = vi.hoisted(() => ({
   activateCustomProvider: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({ api: apiMock }));
+vi.mock("@/lib/api", async () => ({ ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")), api: apiMock }));
 
 describe("CustomProviderManager", () => {
   beforeEach(() => {
@@ -118,5 +118,15 @@ describe("CustomProviderManager", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent("private-detail");
     expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Save tested provider" })).toBeDisabled();
+  });
+
+  it("re-reads the active provider when an activation reply is lost", async () => {
+    const onActivated = vi.fn();
+    apiMock.listCustomProviders.mockResolvedValue({ providers: [{ id: "demo", label: "Demo", model: "m", base_url: "https://example.invalid", active: false }] });
+    apiMock.activateCustomProvider.mockRejectedValue(new Error("socket closed"));
+    render(<CustomProviderManager onActivated={onActivated} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(onActivated).toHaveBeenCalled());
   });
 });

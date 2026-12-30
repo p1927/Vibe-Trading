@@ -87,3 +87,31 @@ describe("QVerisSettings budget and signup link", () => {
     expect(screen.getByText("Open signup").closest("a")).not.toHaveAttribute("href");
   });
 });
+
+describe("QVerisSettings unread config and key field", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("a failed config read leaves no form to save the defaults over the saved settings", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ detail: "boom" }, 500)));
+    render(<QVerisSettings />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("boom");
+    expect(screen.queryByRole("button", { name: "Save QVeris settings" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  });
+
+  it("a failed status read keeps the saved config, and the key field is not a login autofill target", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input) === "/qveris/config"
+      ? json({ enabled: true, base_url: "https://qveris.ai/api/v1", api_key_masked: "", mode: "paid",
+               budget_credits_per_session: 250, configured: true, signup_url: "", invite_code: "" })
+      : json({ detail: "down" }, 500)));
+    const view = render(<QVerisSettings />);
+    expect(await screen.findByDisplayValue("250")).toBeInTheDocument();
+    expect(view.container.querySelector('input[type="password"]')).toHaveAttribute("autocomplete", "new-password");
+  });
+});

@@ -108,6 +108,11 @@ export async function downloadWrittenOutput(file: WrittenOutput): Promise<void> 
   downloadBlob(blob, file.filename, 1000);
 }
 
+/** A write whose refusal is not certain (no reply, timeout or 5xx): the server may have applied it, so re-read. */
+export function writeOutcomeUnknown(err: unknown): boolean {
+  return !(err instanceof ApiError && err.status >= 400 && err.status < 500);
+}
+
 /** The persistent warning for a basket that may or may not have reached the broker (no reply at all, or the
  * server's own "Order outcome unknown"), else `null`: resending it could place it twice. */
 export function orderOutcomeUnknown(err: unknown): string | null {
