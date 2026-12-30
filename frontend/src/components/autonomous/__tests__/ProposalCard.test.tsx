@@ -41,3 +41,18 @@ describe("AutonomousAgentProposalCard", () => {
     }
   });
 });
+
+it("states what the system will do, each term once", () => {
+  render(
+    <AutonomousAgentProposalCard
+      proposal={{
+        type: "autonomous_agent.proposal", proposal_id: "p", status: "ready", symbols: ["NIFTY"], name: "n",
+        constraints: { trailing_stop_inr: 1000 },
+        enforced_terms: [["Holding period", "Intraday"], ["Trailing stop", "Rs 1,000 below the best profit"]],
+      }}
+      onAdjust={() => {}}
+    />,
+  );
+  expect(screen.getByText("Intraday")).toBeInTheDocument();
+  expect(screen.getAllByText(/Trailing stop/)).toHaveLength(1);
+});
