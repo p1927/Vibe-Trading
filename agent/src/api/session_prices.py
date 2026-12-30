@@ -5,7 +5,7 @@ import hashlib
 import json
 import math
 import re
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -48,9 +48,11 @@ def _session_dates(market, first, last):
 
     # Display-only. Do not change the data gateway's coverage policy.
     if market == "XSHG":
-        from exchange_calendars.exchange_calendar_xshg import XSHGExchangeCalendar
+        from src.paper.calendar import session
 
-        return tuple(XSHGExchangeCalendar(start=first, end=last).sessions.strftime("%Y-%m-%d"))
+        start = date.fromisoformat(first)
+        days = (start + timedelta(days=i) for i in range((date.fromisoformat(last) - start).days + 1))
+        return tuple(day.isoformat() for day in days if session("cn_a", day))
     prepared = schedule(market, first, last)
     if prepared is None:
         return ()

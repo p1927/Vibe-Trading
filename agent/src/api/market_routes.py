@@ -46,25 +46,24 @@ def _transitions(market, today):
     end = today + timedelta(days=14)
     changes = []
     if market == "a_share":
-        from exchange_calendars.exchange_calendar_xshg import XSHGExchangeCalendar
+        # The paper calendar is the one China calendar: it carries the published years exchange_calendars lacks.
+        from src.paper.calendar import session as paper_session
 
-        # Do not extend the vendor's precomputed holiday coverage into a new year.
-        holidays = XSHGExchangeCalendar.precomputed_holidays()
-        covered = holidays.min().year <= today.year <= holidays.max().year
-        excluded = set(holidays.date)
+        estimated = False
         for offset in range((end - today).days + 1):
             day = today + timedelta(days=offset)
-            if covered and day.year > holidays.max().year:
-                break
-            if day.weekday() < 5 and day not in excluded:
-                for at, state in [
-                    (time(9, 30), "open"),
-                    (time(11, 30), "break"),
-                    (time(13), "open"),
-                    (time(15), "closed"),
-                ]:
-                    changes.append((datetime.combine(day, at, zone), state))
-        return changes, not covered
+            found = paper_session("cn_a", day)
+            if found is None:
+                continue
+            estimated |= not found.scheduled
+            for at, state in [
+                (time(9, 30), "open"),
+                (time(11, 30), "break"),
+                (time(13), "open"),
+                (time(15), "closed"),
+            ]:
+                changes.append((datetime.combine(day, at, zone), state))
+        return changes, estimated
 
     import pandas as pd
 
