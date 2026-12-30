@@ -403,3 +403,32 @@ def test_an_unreachable_openalgo_is_a_named_refusal(env, monkeypatch: pytest.Mon
         execute_basket(ExecuteBasketRequest(widget_id=WIDGET_ID, orders=[ORDER], confirmed_mode="paper"), None)
     assert exc.value.status_code == 503 and "Nothing was sent" in exc.value.detail
     assert env.posts == []
+
+
+@pytest.mark.parametrize("budget", ["1000000", ""], ids=["account budget set", "unset"])
+def test_a_manual_order_is_judged_and_sent_under_the_account_budget_lock_agents_take(env, monkeypatch, budget):
+    """Without it a manual basket and an agent's order both read "nothing committed" and both passed the budget."""
+    import fcntl
+
+    from nautilus_openalgo_bridge.hub_paths import account_order_lock_path
+    from trade_integrations.risk import capital
+
+    monkeypatch.setenv("ACCOUNT_MAX_BUDGET_INR", budget)
+    monkeypatch.setattr(capital, "account_committed_capital_inr", lambda market="IN": 0.0)
+    held: list[bool] = []
+
+    def _taken() -> bool:
+        path = account_order_lock_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(f"{path}" if path.name.endswith(".lock") else f"{path}.lock", "a") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            return False
+
+    original = env.posts.append
+    env.posts = type("Posts", (list,), {"append": lambda self, item: (held.append(_taken()), list.append(self, item))})()
+    _run(env, widget=_widget(), orders=[dict(ORDER)])
+    assert held == [bool(budget)]

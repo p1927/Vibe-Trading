@@ -9,7 +9,7 @@ from typing import Optional
 from src.session.models import Attempt, AttemptStatus, Message
 from src.session.pending_inputs import PENDING_INPUTS_FILENAME, PendingInputQueue
 from src.session.runtime import SessionRuntime
-from src.session.search import SessionSearchIndex
+from src.session.search import SessionSearchIndex, reply_search_text
 from src.session.store import SessionStore
 
 
@@ -52,7 +52,10 @@ def recover_interrupted_attempts(
                 session_id=attempt.session_id, role="assistant", content=summary,
                 linked_attempt_id=attempt.attempt_id,
             )
-            search_index.index_message(reply.session_id, reply.role, reply.content)
+            search_index.index_message(
+                reply.session_id, reply.role,
+                reply_search_text(store.get_session(reply.session_id), reply.content),
+            )
         if status == AttemptStatus.COMPLETED.value:
             attempt.mark_completed(summary=reply.content)
         elif status == AttemptStatus.CANCELLED.value:

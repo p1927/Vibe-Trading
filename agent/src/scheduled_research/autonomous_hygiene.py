@@ -99,8 +99,14 @@ def _heal_infra_paused_agents() -> int:
     return healed
 
 
+_BEAT = "autonomous agent recovery"
+
+
 async def _loop() -> None:
+    from src.trade.job_watchdog import beat
+
     while True:
+        beat(_BEAT)  # a pass that never returns, or a dead task, stops these
         # The passes block (file locks, OpenAlgo calls): keep them off the event loop.
         try:
             await asyncio.to_thread(run_autonomous_hygiene_pass)
@@ -120,6 +126,9 @@ def start_autonomous_hygiene_loop() -> None:
 async def stop_autonomous_hygiene_loop() -> None:
     global _task
     task, _task = _task, None
+    from src.trade.job_watchdog import forget
+
+    forget(_BEAT)
     if task is None:
         return
     task.cancel()

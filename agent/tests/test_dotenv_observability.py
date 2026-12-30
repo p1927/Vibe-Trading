@@ -118,6 +118,7 @@ def test_latch_still_skips_second_call(tmp_path, fresh, monkeypatch, caplog):
     monkeypatch.setattr(_provider_configuration, "_ENV_CANDIDATES", [tmp_path / "nope.env"])
     provider_settings._ensure_dotenv()
     with caplog.at_level(logging.INFO, logger=LOGGER):
+        caplog.clear()  # the first call's record is captured too when the level is already INFO
         provider_settings._ensure_dotenv()  # latched -> early return, no new log
     assert not [r for r in caplog.records if "dotenv resolved" in r.getMessage()]
 

@@ -130,6 +130,10 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
     agent.pause_reason === "infra" ||
     (Array.isArray(agent.infra_pending) && agent.infra_pending.length > 0);
 
+  const planRejected = agent.bootstrap_status === "plan_rejected";
+  // Green means "running and able to act": a rejected, queued or blocked agent is not.
+  const notTrading = planRejected || isBootstrapping || bootstrapFailed || Boolean(agent.trading_halted);
+
   return (
     <div
       className={cn(
@@ -140,13 +144,13 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
       <button type="button" onClick={onOpen} className="w-full text-left">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className={cn("h-2 w-2 shrink-0 rounded-full", statusColor(agent.status))} />
+            <span className={cn("h-2 w-2 shrink-0 rounded-full", agent.status === "running" && notTrading ? "bg-amber-500" : statusColor(agent.status))} />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-foreground">{agent.name}</p>
               <p className="truncate text-xs text-muted-foreground">
                 {isDraft
                   ? "Draft · tap to continue setup"
-                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${agent.trading_halted ? " · trading halted" : ""} · ${agent.constraints?.mode === "live" ? "LIVE" : "paper"}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
+                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${agent.trading_halted ? " · trading halted" : ""} · ${agent.constraints?.mode === "live" ? "LIVE" : "paper"}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${planRejected ? " · plan rejected" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
               </p>
             </div>
           </div>
@@ -202,6 +206,9 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
             <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">
               awaiting plan approval
             </span>
+          ) : null}
+          {planRejected ? (
+            <span className="rounded border border-red-500/40 px-1.5 py-0.5 text-red-600">plan rejected</span>
           ) : null}
           {waitingForInfra ? (
             <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">

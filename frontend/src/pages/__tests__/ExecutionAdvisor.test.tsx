@@ -94,3 +94,26 @@ describe("ExecutionAdvisor page", () => {
     expect(screen.getByTestId("advisory-card")).toBeInTheDocument();
   });
 });
+
+describe("ExecutionAdvisor plain words", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows an advised exit as advice on a position still open, never as raw codes", async () => {
+    mount([advice({ fsm_state: "exit_pending", action: "exit", reason: "confidence_direction_flip" })]);
+    const card = await screen.findByTestId("advisory-card");
+    expect(card).toHaveTextContent("Still open");
+    expect(card).toHaveTextContent("Advice: exit");
+    expect(card).toHaveTextContent("The forecast has turned against this position");
+    expect(card.textContent).not.toMatch(/exit_pending|confidence_direction_flip|confidence direction flip/);
+  });
+
+  it.each([
+    ["in_trade", "hold", "no_trigger", ["In trade", "Advice: hold", "Nothing has triggered"]],
+    ["trailing", "tighten_stop", "trailing", ["Trailing", "Advice: tighten stop", "the stop follows"]],
+  ])("state %s / action %s reads in words", async (fsm_state, action, reason, words) => {
+    mount([advice({ fsm_state, action, reason } as never)]);
+    const card = await screen.findByTestId("advisory-card");
+    for (const w of words) expect(card).toHaveTextContent(w);
+    expect(card.textContent).not.toContain("_");
+  });
+});
