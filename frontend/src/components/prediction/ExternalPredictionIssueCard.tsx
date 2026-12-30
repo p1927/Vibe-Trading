@@ -3,6 +3,7 @@ import type { ExternalPredictionRecord, ExternalPredictionSource } from "@/lib/a
 import { formatFetchMethodLabel, formatPageKindLabel } from "@/lib/externalPredictionsUtils";
 import { cn } from "@/lib/utils";
 import { safeHttpUrl } from "@/lib/safeUrl";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 interface Props {
   record: ExternalPredictionRecord;
@@ -48,7 +49,7 @@ export function ExternalPredictionIssueCard({ record, source, className }: Props
             ) : null}
           </div>
           {record.error_message ? (
-            <p className="mt-1 text-[11px] text-foreground/85">{record.error_message}</p>
+            <p className="mt-1 text-[11px] text-foreground/85">{statusCodeLabel(record.error_message)}</p>
           ) : (
             <p className="mt-1 text-[11px] text-muted-foreground">No NIFTY 50 index forecast extracted for this horizon.</p>
           )}

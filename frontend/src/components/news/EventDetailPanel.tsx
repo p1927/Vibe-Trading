@@ -1,7 +1,7 @@
 import { ExternalLink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HistoricalUpcomingEvent, HubNewsCalendarEvent, HubNewsImpactFigures } from "@/lib/api";
-import { noForecastReasonLabel } from "@/lib/noForecastReason";
+import { noForecastReasonLabel } from "@/lib/statusCodeLabels";
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { istTodayIso } from "@/lib/istTime";
 

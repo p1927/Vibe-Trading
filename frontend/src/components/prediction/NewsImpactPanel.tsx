@@ -10,7 +10,7 @@ import {
   type NewsFactorScenarioTimelineResponse,
 } from "@/lib/api";
 import { formatIst } from "@/lib/istTime";
-import { noForecastReasonLabel } from "@/lib/noForecastReason";
+import { noForecastReasonLabel } from "@/lib/statusCodeLabels";
 import { safeHttpUrl } from "@/lib/safeUrl";
 
 interface Props {

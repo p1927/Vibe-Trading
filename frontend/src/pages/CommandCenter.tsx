@@ -348,7 +348,7 @@ function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, st
             <span
               className={cn(
                 "rounded px-2 py-0.5 text-sm font-semibold",
-                totalPnl == null
+                totalPnl == null || failed
                   ? "bg-muted text-muted-foreground"
                   : totalPnl >= 0
                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
@@ -369,6 +369,12 @@ function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, st
           </Link>
         </div>
       </div>
+
+      {failed && hasData ? (
+        <div role="alert" className="mb-2 text-xs text-amber-700 dark:text-amber-400">
+          The positions could not be re-read. The figures below are the last ones received, not current.
+        </div>
+      ) : null}
 
       {!agentId ? (
         <div className="rounded-lg border border-dashed border-border/60 bg-muted/10 p-3 text-center text-xs text-muted-foreground">

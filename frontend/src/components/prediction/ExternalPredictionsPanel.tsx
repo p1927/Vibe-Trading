@@ -12,6 +12,7 @@ import type { ExternalPredictionSnapshot, PipelineLogEntry } from "@/lib/api";
 import { externalReplayFor, externalSourceId, externalWindow } from "@/lib/forecastReplay/external";
 import { filterVisiblePredictions, filterIssuePredictions, computeStreetSummary, fmtLevel, validateAddSourceRequest, buildAddSourcePayload, candidateNeedsEntryUrls, parseMultilineList, normalizeDomain, primarySourceDomain, hasHorizonMismatch, snapshotDisplayUpdatedAt } from "@/lib/externalPredictionsUtils";
 import { cn } from "@/lib/utils";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 function fmtTimestamp(iso: string | undefined): string {
   if (!iso) return "Never";
@@ -642,7 +643,7 @@ export function ExternalPredictionsPanel({
               return (
                 <span
                   key={row.source_id}
-                  title={row.last_error_code ?? undefined}
+                  title={row.last_error_code ? statusCodeLabel(row.last_error_code) : undefined}
                   className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", pillClass)}
                 >
                   {row.display_name} · {row.status}

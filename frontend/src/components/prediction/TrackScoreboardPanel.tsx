@@ -9,6 +9,7 @@ import { TrackScoreboardReplaySection } from "@/components/prediction/TrackScore
 import { cn } from "@/lib/utils";
 import { formatIst } from "@/lib/istTime";
 import { formatPercent, formatSignedPercent } from "@/lib/formatters";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 interface Props {
   report: IndexTrackScoreboardReport | null;
@@ -89,7 +90,7 @@ export function TrackScoreboardPanel({
     return (
       <div className="space-y-4 rounded-xl border bg-card p-6">
         <p className="text-[12px] text-muted-foreground">
-          {error ?? report?.message ?? "No cached scoreboard yet — Recompute scoreboard for walk-forward history, or open Analysis for the latest forecast."}
+          {statusCodeLabel(error ?? report?.message ?? "No cached scoreboard yet — Recompute scoreboard for walk-forward history, or open Analysis for the latest forecast.")}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {onGoToAnalysis ? (
@@ -288,7 +289,7 @@ export function TrackScoreboardPanel({
 
       {report.live_enrichment_note ? (
         <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
-          {report.live_enrichment_note} — use Run analysis to refresh live tracks from the hub.
+          {statusCodeLabel(report.live_enrichment_note)} — use Run analysis to refresh live tracks from the hub.
         </div>
       ) : null}
 
@@ -346,7 +347,7 @@ export function TrackScoreboardPanel({
             {liveTrackRows.map(([tid, row]) => {
               const r = row;
               const unavailable = r.available === false;
-              const reason = r.provenance?.reason ? String(r.provenance.reason).replace(/_/g, " ") : null;
+              const reason = r.provenance?.reason ? statusCodeLabel(String(r.provenance.reason)) : null;
               return (
                 <div
                   key={tid}

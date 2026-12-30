@@ -298,6 +298,31 @@ function asymptoticSlopes(legs: StrategyLeg[]): { right: number; left: number } 
   return { right, left }
 }
 
+interface PnlPoint {
+  x: number
+  y: number
+}
+
+/** Where the line through ``points`` (ascending x) changes side: a touch of zero is not a crossing. The same rule
+ * as the backend's ``payoff_charges._Curve.breakevens``. */
+function zeroCrossingsOf(points: PnlPoint[]): number[] {
+  const out: number[] = []
+  let prev: PnlPoint | null = null
+  let zeroAt: number | null = null
+  for (const p of points) {
+    if (Math.abs(p.y) < 1e-9) {
+      zeroAt ??= p.x
+      continue
+    }
+    if (prev && prev.y * p.y < 0) {
+      out.push(zeroAt ?? prev.x + ((p.x - prev.x) * -prev.y) / (p.y - prev.y))
+    }
+    prev = p
+    zeroAt = null
+  }
+  return out
+}
+
 export function computePayoff(
   legs: StrategyLeg[],
   _spot: number,
@@ -346,18 +371,6 @@ export function computePayoff(
     havePrev = true
   }
 
-  // Linearly interpolate breakevens at zero crossings.
-  const breakevens: number[] = []
-  for (const idx of zeroCrossings) {
-    const a = samples[idx]
-    const b = samples[idx + 1]
-    if (!a || !b) continue
-    const dy = b.expiry - a.expiry
-    if (Math.abs(dy) < 1e-9) continue
-    const frac = -a.expiry / dy
-    breakevens.push(a.underlying + frac * (b.underlying - a.underlying))
-  }
-
   // ── True (mathematical) max profit / max loss ──
   //
   // The ±10% sample window used for the chart can silently cap true extrema:
@@ -398,8 +411,10 @@ export function computePayoff(
 
   let mathMaxProfit = -Infinity
   let mathMaxLoss = Infinity
-  for (const s of strikeSet) {
+  const kinks: PnlPoint[] = []
+  for (const s of [...strikeSet].sort((a, b) => a - b)) {
     const val = totalPnlAt(legs, s, daysAtExpiry, ivShiftPct, fallbackIv, now)
+    kinks.push({ x: s, y: val })
     if (val > mathMaxProfit) mathMaxProfit = val
     if (val < mathMaxLoss) mathMaxLoss = val
   }
@@ -409,6 +424,13 @@ export function computePayoff(
 
   maxProfit = mathMaxProfit
   maxLoss = mathMaxLoss
+
+  // A same-expiry payoff is straight between its kinks, so those give every breakeven, inside the chart window
+  // or not. Legs of different expiries (calendar) are curved: only the window's samples describe them.
+  const expiries = new Set(legs.filter((l) => l.active && l.segment === 'OPTION').map((l) => l.expiry))
+  const breakevens = zeroCrossingsOf(
+    expiries.size > 1 ? samples.map((s) => ({ x: s.underlying, y: s.expiry })) : kinks
+  )
 
   // Empty leg list → leave max/min at 0 so the UI doesn't flash "-Infinity".
   if (legs.length === 0) {

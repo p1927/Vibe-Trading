@@ -10,6 +10,7 @@ import { canApproveNavigationPath, fmtLevel, formatFetchMethodLabel, formatForec
 import { cn } from "@/lib/utils";
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { formatSignedPercent } from "@/lib/formatters";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 const DIRECTION_COLORS: Record<string, string> = {
   bullish: "#22c55e",
@@ -153,11 +154,11 @@ export function ExternalPredictionCard({
           </div>
           {staleRefresh && lastAttempt?.error_message ? (
             <p className="mt-1 text-[10px] text-amber-800 dark:text-amber-300 line-clamp-2">
-              Last refresh: {lastAttempt.error_message}
+              Last refresh: {statusCodeLabel(lastAttempt.error_message)}
             </p>
           ) : null}
           {record.error_message && fetchStatus !== "ok" ? (
-            <p className="mt-1 text-[10px] text-muted-foreground line-clamp-2">{record.error_message}</p>
+            <p className="mt-1 text-[10px] text-muted-foreground line-clamp-2">{statusCodeLabel(record.error_message)}</p>
           ) : null}
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             NIFTY 50 index · Spot {fmtLevel(record.spot_at_fetch)} · Published {fmtDate(record.published_at)}
