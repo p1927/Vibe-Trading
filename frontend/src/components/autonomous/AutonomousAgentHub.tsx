@@ -522,7 +522,8 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
 
       {clearReport && <ClearAllReportPanel report={clearReport} onDismiss={() => setClearReport(null)} />}
 
-      <StackHealthStrip health={stackHealth} />
+      {/* A failed poll leaves the last snapshot: not shown as current beside the load error. */}
+      <StackHealthStrip health={loadError ? undefined : stackHealth} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <button

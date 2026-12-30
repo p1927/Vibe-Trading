@@ -29,4 +29,22 @@ describe("Autonomous hub polling", () => {
     expect(screen.queryByText("Deleted agent")).not.toBeInTheDocument();
     expect(screen.getByText(/No agents yet/)).toBeInTheDocument();
   });
+
+  it("a failed poll does not leave the last trading pill standing beside the error", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, "getLiveStatus").mockResolvedValue({ global_halted: false, brokers: [] } as never);
+    vi.spyOn(api, "listAutonomousAgents")
+      .mockResolvedValueOnce({ agents: [], stack_health: { agent_trading_enabled: true } } as never)
+      .mockRejectedValue(new Error("agents unreachable"));
+    render(<MemoryRouter><AutonomousAgentHub onCreateAgent={() => {}} /></MemoryRouter>);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByText(/trading on/)).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(screen.getByText("agents unreachable")).toBeInTheDocument();
+    expect(screen.queryByText(/trading on/)).not.toBeInTheDocument();
+  });
 });

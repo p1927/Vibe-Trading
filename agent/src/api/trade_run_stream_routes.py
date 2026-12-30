@@ -103,12 +103,12 @@ def _shared_news_report(ticker: str) -> dict[str, Any]:
         # A rebuild that ended while this caller waited is its answer, even if it took longer than the TTL.
         if cached and (cached[1] >= asked or started - cached[0] < _COMMAND_CENTER_NEWS_TTL_SECONDS):
             return cached[2]
-        from trade_integrations.context.hub import load_index_research_json
         from trade_integrations.dataflows import news_hub_bridge
 
+        # no doc: a live view reads the hub as of now (or as of the replay instant), not as of the last forecast
         report = news_hub_bridge.resolve_news_impact(
             ticker=ticker,
-            doc=load_index_research_json(ticker),
+            doc=None,
             limit=12,
             horizon_days=7,
             force_rebuild=True,
