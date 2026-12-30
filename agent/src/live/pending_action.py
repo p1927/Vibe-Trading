@@ -32,7 +32,7 @@ class PendingOrderRequest(BaseModel):
     notional: float | int | None
     order_type: Literal["market", "limit"]
     limit_price: float | int | None
-    time_in_force: Literal["day", "gtc"]
+    time_in_force: Literal["day", "gtc", "ioc", "fok"]
 
     @model_validator(mode="after")
     def validate_order(self) -> Self:

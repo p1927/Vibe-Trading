@@ -1888,3 +1888,65 @@ def test_sdk_ambiguous_on_disk_count_stops_before_forward(monkeypatch):
     assert result["status"] == "blocked" and "daily" in result["reason"]
     assert not connector.placed and load_pending_action("alpaca") is None
     assert path.read_text() == raw
+
+
+# --------------------------------------------------------------------------- #
+# Every other broker: an unknown outcome must not be sendable again
+# --------------------------------------------------------------------------- #
+
+
+class _ScriptedConnector:
+    def __init__(self, reply):
+        self.reply, self.placed = reply, 0
+
+    def place_order(self, config, **kwargs):
+        self.placed += 1
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return self.reply
+
+
+def _send(monkeypatch, connector, *, time_in_force="day"):
+    """One dispatch through the gate's last step, with the authority re-checks already passed."""
+    monkeypatch.setattr(gate, "_reserve_and_recheck", lambda *a: None)
+    monkeypatch.setattr(gate, "write_live_action", lambda *a, **k: {"audited": True})
+    return gate._allow(
+        "binance", "s", connector, type("C", (), {"profile": "live"})(), _intent(),
+        {"symbol": "BTC-USDT", "side": "buy", "notional": 500.0, "order_type": "limit",
+         "limit_price": 10.0, "time_in_force": time_in_force},
+        _mandate(), {"balance_digest": "d"}, None, [],
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        TimeoutError("response lost"),
+        None,
+        {"status": "ok", "order_id": ""},
+        {"status": "error", "error": "Binance request unconfirmed. Check the order book before retrying."},
+        {"status": "error", "error": "Server disconnected without sending a response."},
+        {"status": "error", "error": ""},
+        {"status": "error", "error": "x", "code": "order_outcome_unknown"},
+    ],
+)
+def test_unknown_outcome_blocks_the_next_order_of_any_broker(monkeypatch, reply) -> None:
+    connector = _ScriptedConnector(reply)
+    connector._matches_live_scope = lambda *a: True
+    first = _send(monkeypatch, connector, time_in_force="ioc")
+    second = _send(monkeypatch, connector, time_in_force="ioc")
+
+    assert first["outcome"] == "unknown" and first["recovery_pending"] is True
+    assert second["status"] == "blocked" and second["reason_code"] == "pending_action_unresolved"
+    assert connector.placed == 1
+    assert load_pending_action("binance") is not None
+
+
+def test_a_broker_refusal_leaves_no_marker(monkeypatch) -> None:
+    connector = _ScriptedConnector({"status": "error", "error": "insufficient balance"})
+    connector._matches_live_scope = lambda *a: True
+    _send(monkeypatch, connector)
+    _send(monkeypatch, connector)
+
+    assert connector.placed == 2
+    assert load_pending_action("binance") is None
