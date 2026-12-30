@@ -24,6 +24,8 @@ import hashlib
 import re
 from typing import Any
 
+from src.security.scanner import mark_untrusted, unmark_untrusted
+
 #: Characters kept from a project name, question or idea title in the prompt.
 _NAME_CHARS = 80
 _QUESTION_CHARS = 300
@@ -160,7 +162,10 @@ def _summary(store: Any, project_id: str) -> str:
         lines.append("latest notes:")
         for note in notes[:_NOTE_ROWS]:
             as_of = f", data as of {escape(note.data_as_of, _AS_OF_CHARS)}" if note.data_as_of else ""
-            lines.append(f"- {note.note_id} r{note.revision_number} «{escape(note.subject, _SUBJECT_CHARS)}»{as_of}")
+            subject = note.subject
+            if note.source == "unattended" and unmark_untrusted(subject) == subject:
+                subject = mark_untrusted(subject)  # e.g. taken from a financial-facts document
+            lines.append(f"- {note.note_id} r{note.revision_number} «{escape(subject, _SUBJECT_CHARS)}»{as_of}")
     monitoring = [idea.idea_id for idea in ideas if idea.lifecycle in ("monitoring", "decayed")]
     if monitoring:
         lines.append("decay watch: " + ", ".join(monitoring))

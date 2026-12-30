@@ -106,6 +106,12 @@ def _search_snippet(
     )
 
 
+def reply_search_text(session: Any, content: str) -> str:
+    """A reply as it is indexed: labelled when a scheduled run wrote it (later attended sessions search it)."""
+    unattended = session is not None and (session.config or {}).get("unattended_research")
+    return mark_untrusted(content) if unattended else content
+
+
 @dataclass(frozen=True)
 class SearchMatch:
     """A single search result from the FTS5 index."""

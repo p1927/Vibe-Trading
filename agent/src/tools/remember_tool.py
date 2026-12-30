@@ -11,7 +11,7 @@ from src.memory import journal
 from src.memory.recall import mentioned_symbols, relevant_notes
 from src.memory.store import KINDS, MemoryRefused, MemoryStore, first_sentence, utc_now
 from src.memory.theses import get_thesis, list_theses, review_theses, save_thesis
-from src.security.scanner import mark_untrusted, neutralize_special_tokens, scan_prompt_injection
+from src.security.scanner import mark_untrusted, neutralize_special_tokens, scan_prompt_injection, unmark_untrusted
 
 _UNATTENDED_NAME_CHARS = 80
 
@@ -133,6 +133,10 @@ class RememberTool(BaseTool):
             # The index shows the description: take it from the text, not from the label.
             description = mark_untrusted(description.strip() or first_sentence(content))
             content = mark_untrusted(content)
+            path = self.memory.note_path(name.strip(), kind)
+            existing = next((n for n in self.memory.notes() if n.path == path), None)
+            if existing is not None:
+                _refuse_attended(existing.body, f"'{existing.name}' was saved by an attended session or the user")
         path = self.memory.save(
             name, content, kind,
             description=description, symbols=kwargs.get("instruments") or (),
@@ -146,6 +150,9 @@ class RememberTool(BaseTool):
         reason, invalidation = str(kwargs.get("reason") or ""), str(kwargs.get("invalidation") or "")
         if self._unattended:
             reason, invalidation = mark_untrusted(reason), mark_untrusted(invalidation)
+            current = get_thesis(self.memory, str(kwargs.get("symbol") or ""))
+            if current is not None:
+                _refuse_attended(current.reason, f"the {current.symbol} thesis was not opened by a scheduled run")
         thesis = save_thesis(
             self.memory, str(kwargs.get("symbol") or ""), reason,
             invalidation, status=kwargs.get("status"),
@@ -199,6 +206,8 @@ class RememberTool(BaseTool):
 
     def _forget(self, kwargs: dict) -> str:
         name = str(kwargs.get("name") or "")
+        if self._unattended:
+            raise MemoryRefused("an unattended run cannot forget; save a new note instead")
         if not name:
             return _error("name required")
         note = self.memory.find(name, kwargs.get("kind"))
@@ -206,6 +215,12 @@ class RememberTool(BaseTool):
             return json.dumps({"status": "not_found", "message": f"Not found: {name}"}, ensure_ascii=False)
         self.memory.forget(note)
         return _ok(f"Removed: {note.name}")
+
+
+def _refuse_attended(stored: str, what: str) -> None:
+    """A scheduled run only rewrites what a scheduled run wrote (its text carries the label)."""
+    if unmark_untrusted(stored) == stored:
+        raise MemoryRefused(f"{what}; an unattended run can only add to memory, so use another name")
 
 
 def _ok(message: str, **fields: Any) -> str:

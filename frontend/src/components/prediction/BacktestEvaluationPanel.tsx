@@ -125,9 +125,9 @@ export function BacktestEvaluationPanel({
       <div className="rounded-lg border border-violet-500/25 bg-violet-500/10 px-3 py-2 text-[11px] text-violet-900 dark:text-violet-200">
         {isHybrid ? (
           <>
-            Hybrid walk-forward — macro Ridge overlay plus constituent bottom-up when daily research archives exist.
+            Hybrid walk-forward — macro Ridge overlay plus constituent bottom-up from stored stock sentiment and price momentum.
             Macro-only direction {macroHitRate != null ? `${Math.round(macroHitRate * 100)}%` : "—"} over every evaluated day
-            {hybridHitRate != null ? ` · hybrid ${Math.round(hybridHitRate * 100)}% on ${metrics.hybrid_eval_count ?? "an unrecorded number of"} archived calls` : ""}.
+            {hybridHitRate != null ? ` · hybrid ${Math.round(hybridHitRate * 100)}% on ${metrics.hybrid_eval_count ?? "an unrecorded number of"} replayed calls` : ""}.
             {paired ? ` ${paired}.` : " Not compared over the same days in this report; re-run the backtest."}
           </>
         ) : (
@@ -337,7 +337,7 @@ export function BacktestEvaluationPanel({
         <p className="mb-2 text-[11px] text-muted-foreground">
           Each row: model trained only on data before that date. Drivers = largest factor moves vs prior
           day. Calendar = scheduled market events. Company news replay requires daily research archives (not
-          yet stored).
+          yet stored); stock momentum comes from price history.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[11px]">

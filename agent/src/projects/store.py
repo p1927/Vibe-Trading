@@ -240,9 +240,12 @@ def _clip_check(label: str, text: str, cap_name: str) -> str:
     return text
 
 
-def _owner_check(existing_source: str, source: str, what: str) -> None:
+def _owner_check(existing_source: str, source: str, what: str, *, keeps_history: bool = False) -> None:
     if existing_source == "user" and source != "user":
         raise ProjectRefused(f"{what} was written by the user and can only be changed by the user")
+    # A scheduled run reads web pages unwatched: it adds, and changes in place only what it wrote.
+    if source == "unattended" and existing_source != "unattended" and not keeps_history:
+        raise ProjectRefused(f"{what} can only be added to by an unattended run: save a note or a new idea instead")
 
 
 class ProjectStore:
@@ -1490,7 +1493,7 @@ class ProjectStore:
                 if revision.content == content and _provenance_of(revision) == provenance:
                     return revision, False
             if latest is not None:
-                _owner_check(latest.source, source, "this note")
+                _owner_check(latest.source, source, "this note", keeps_history=True)
             number = (latest.revision_number + 1) if latest else 1
             revision = NoteRevision(
                 revision_id=f"{note_id}_r{number}",
