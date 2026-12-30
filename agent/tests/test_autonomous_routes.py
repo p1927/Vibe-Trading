@@ -33,6 +33,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # reaches every caller that resolves it this way.
     monkeypatch.setattr(hub_context, "get_hub_dir", lambda: tmp)
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
+    # No bridge Redis: these tests must not depend on, or write to, the dev stack's shared one.
+    monkeypatch.setenv("NAUTILUS_REDIS_URL", "")
     # clear-all rewrites the Nautilus watch registry under <stack root>/log: keep it off the real checkout.
     import trade_integrations.autonomous_agents.nautilus_watch as nautilus_watch
 

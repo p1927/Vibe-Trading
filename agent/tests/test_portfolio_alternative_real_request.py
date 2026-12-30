@@ -1,6 +1,6 @@
 """Regression from the real Seed Paper request: whole-share sales past a soft goal."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from contextlib import closing
 from decimal import Decimal
 
@@ -18,6 +18,8 @@ from src.projects.thesis_case import write
 @pytest.fixture
 def request_case(tmp_path, monkeypatch):
     monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path))
+    # The flow periods below are fixed exchange sessions that must stay after the snapshot's session day.
+    monkeypatch.setattr("src.portfolio.review_flow_account.local_day", lambda market, instant: date(2026, 12, 28))
     path = tmp_path / "paper" / "paper.db"
     path.parent.mkdir()
     with Ledger.open(path) as ledger:
