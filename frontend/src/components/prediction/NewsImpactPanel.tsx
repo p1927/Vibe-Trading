@@ -469,9 +469,11 @@ export function NewsImpactPanel({
               {pendingCount} staging ref{pendingCount === 1 ? "" : "s"} queued — distillation may still be running.
             </p>
           ) : null}
-          <p className="text-[10px] opacity-80">
-            Rejected clickbait stays in hub but is hidden unless you enable Show rejected.
-          </p>
+          {pushDriven ? null : (
+            <p className="text-[10px] opacity-80">
+              Rejected clickbait stays in hub but is hidden unless you enable Show rejected.
+            </p>
+          )}
         </div>
       ) : null}
 

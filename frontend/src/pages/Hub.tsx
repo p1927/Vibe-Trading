@@ -1656,7 +1656,7 @@ export function Hub() {
                           : "text-red-600 dark:text-red-400",
                     )}
                   >
-                    {row.status ?? t("hub.unknown")}
+                    {row.status?.replace(/_/g, " ") ?? t("hub.unknown")}
                   </span>
                 </li>
               ))}

@@ -389,8 +389,8 @@ function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, st
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {groups.map((g) => (
-              <div key={`${g.underlying}-${g.expiry_days}-band`} className="relative">
-                <span className="absolute left-2 top-1 z-10 text-[10px] font-medium text-muted-foreground">
+              <div key={`${g.underlying}-${g.expiry_days}-band`}>
+                <span className="px-2 text-[10px] font-medium text-muted-foreground">
                   {g.underlying}
                 </span>
                 <PnlForecastBandChart band={g.pnl_forecast_band} height={100} />
