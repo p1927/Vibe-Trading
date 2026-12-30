@@ -8,6 +8,7 @@ import re
 import sys
 from typing import Any
 
+from src.live.halt import halt_flag_set
 from src.trading.order_terms import order_terms_error
 from src.data_gateway.reads import managed_reader
 from src.trading.connectors._shared import _optional_text as _clean
@@ -900,6 +901,9 @@ def _write_config(profile, module, overrides):
     return config
 
 
+_PAPER_HALTED = "the global kill switch is on, so no new order is sent, paper included"
+
+
 def place_order(
     symbol: str,
     profile_id: str | None = None,
@@ -943,6 +947,8 @@ def place_order(
     }
 
     if profile.environment == "paper":
+        if halt_flag_set(profile.connector):  # the kill switch is the app's: paper orders too (D756)
+            return _with_profile(profile, {"status": "error", "error": _PAPER_HALTED})
         error = order_terms_error(profile.connector, "paper", order_type, limit_price, time_in_force)
         if error:
             return _with_profile(profile, {"status": "error", "error": error})
@@ -1040,6 +1046,8 @@ def _route_sdk_write(
     module = _sdk_module(profile.connector)
     config = _write_config(profile, module, overrides)
     if profile.environment == "paper":
+        if not risk_reducing and halt_flag_set(profile.connector):
+            return _with_profile(profile, {"status": "error", "error": _PAPER_HALTED})
         return _with_profile(profile, execute(config))
     from src.live.sdk_order_gate import execute_live_action
 
