@@ -71,10 +71,18 @@ export function DerivativesFactorsPanel({ days = 365, onLoadState }: Props) {
   }, [days, onLoadState]);
 
   const wide = useMemo(() => pivotFactorHistoryWide(series), [series]);
-  const latestDate = useMemo(
-    () => series.map((p) => String(p.date ?? "")).filter(Boolean).sort().pop() ?? null,
-    [series],
-  );
+  // Per series: one stopped flow feed must not hide behind the date of a series that is still arriving.
+  const latestDates = useMemo(() => {
+    const rows = wide.length ? wide : series;
+    return [...DERIVATIVES_FACTORS, NIFTY_CLOSE_FACTOR].map((factor) => {
+      const points =
+        factor === NIFTY_CLOSE_FACTOR
+          ? niftyCloseSeries(wide.length ? wide : pivotFactorHistoryWide(series)).map((r) => ({ date: r.date, value: r.close }))
+          : factorSeriesValues(rows, factor);
+      const last = points.filter((p) => p.value != null).pop()?.date ?? "no data";
+      return `${factor === NIFTY_CLOSE_FACTOR ? "Nifty 50" : LABELS[factor] || factor} ${last}`;
+    });
+  }, [series, wide]);
 
   const chartOption = useMemo(() => {
     const theme = getChartTheme();
@@ -246,9 +254,9 @@ export function DerivativesFactorsPanel({ days = 365, onLoadState }: Props) {
       ) : (
         <div ref={ref} className="mt-3 h-[240px] w-full" />
       )}
-      {latestDate && !error ? (
+      {series.length && !error ? (
         <p className="mt-2 text-[10px] text-muted-foreground" data-testid="derivatives-as-of">
-          Latest data point: {latestDate}
+          Latest reading: {latestDates.join(" · ")}
         </p>
       ) : null}
       {coverageNotes.length ? (
