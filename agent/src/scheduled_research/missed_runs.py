@@ -66,6 +66,29 @@ _REPEAT_MS = 60 * 60 * 1000
 _told: tuple[tuple[str, ...], int] = ((), 0)
 
 
+_silent: tuple[tuple[str, ...], int] = ((), 0)
+
+
+def _writing_nothing(jobs, now_ms: int) -> tuple[str, ...]:
+    """Jobs that succeed while their every-session dataset stands still (`hub_freshness`), asked hourly."""
+    global _silent
+    if _silent[1] and now_ms - _silent[1] < _REPEAT_MS:
+        return _silent[0]
+    try:
+        from trade_integrations.context.hub import get_hub_dir
+        from trade_integrations.observability.hub_freshness import jobs_writing_nothing
+    except ImportError:  # standalone vibetrading install: no hub to look at
+        return ()
+    succeeded = {
+        job.id: job.last_run_at / 1000
+        for job in jobs
+        if is_collection_job(str(job.config.get("job_type") or "")) and not job.paused
+        and job.last_run_at and job.status == JobStatus.COMPLETED
+    }
+    _silent = (tuple(jobs_writing_nothing(get_hub_dir(), succeeded)), now_ms)
+    return _silent[0]
+
+
 def tell_stopped_collectors(store, now_ms: int) -> None:
     """Raise (phone, D796) the collectors that are not collecting: auto-paused, failing, or overdue.
 
@@ -78,7 +101,8 @@ def tell_stopped_collectors(store, now_ms: int) -> None:
         return
     default = get_env_config().agent_tuning.vibe_trading_scheduler_max_consecutive_failures
     stopped: dict[str, str] = {}
-    for job in store.load().values():
+    jobs = list(store.load().values())
+    for job in jobs:
         if not is_collection_job(str(job.config.get("job_type") or "")):
             continue
         if job.paused:
@@ -88,6 +112,8 @@ def tell_stopped_collectors(store, now_ms: int) -> None:
             stopped[job.id] = "keeps failing"
         elif job.status != JobStatus.RUNNING and _missed_slots(job, now_ms):
             stopped[job.id] = "overdue"
+    for job_id in _writing_nothing(jobs, now_ms):
+        stopped.setdefault(job_id, "succeeds but writes nothing")
     names = tuple(sorted(stopped))
     if not names or (names == _told[0] and now_ms - _told[1] < _REPEAT_MS):
         return

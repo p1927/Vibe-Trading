@@ -216,3 +216,32 @@ def test_the_watchdog_retries_owed_phone_alerts(monkeypatch) -> None:
     monkeypatch.setattr(job_watchdog, "_watchdog_stop", _OnePass())
     job_watchdog._watchdog_loop(60)
     assert called == [True]
+
+
+def test_a_job_that_succeeds_and_writes_nothing_is_raised(tmp_path, monkeypatch) -> None:
+    from src.scheduled_research import missed_runs
+
+    monkeypatch.setenv("STACK_PROFILE", "release")
+    events: list[dict] = []
+    monkeypatch.setattr(
+        "trade_integrations.observability.hooks.safe_emit",
+        lambda module, event, **attrs: events.append({"event": event, **attrs}),
+    )
+    asked: list[dict] = []
+    monkeypatch.setattr(
+        "trade_integrations.observability.hub_freshness.jobs_writing_nothing",
+        lambda hub_dir, succeeded: asked.append(succeeded) or ["snap"],
+    )
+    monkeypatch.setattr(missed_runs, "_silent", ((), 0))
+    monkeypatch.setattr(missed_runs, "_told", ((), 0))
+    now = 1_800_000_000_000
+    store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+    store.create(ScheduledResearchJob(
+        id="snap", prompt="x", schedule=str(_DAY), next_run_at=now + _DAY, status=JobStatus.COMPLETED,
+        created_at=0, config={"job_type": "oi_snapshot"}, last_run_at=now - 60_000,
+    ))
+    missed_runs.tell_stopped_collectors(store, now)
+    assert asked == [{"snap": (now - 60_000) / 1000}]
+    assert events[0]["detail"]["jobs"] == ["snap"] and "writes nothing" in events[0]["detail"]["message"]
+    missed_runs.tell_stopped_collectors(store, now + 60_000)
+    assert len(asked) == 1  # the hub is walked hourly, not every minute
