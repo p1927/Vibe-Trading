@@ -4825,7 +4825,7 @@ export interface PlanContextResponse {
   monitor_enabled: boolean;
   staleness?: TradePlanStaleness;
   live_context?: TradePlanLiveContext;
-  material_news_count?: number;
+  material_news_count?: number | null;
   open_position?: boolean;
 }
 
