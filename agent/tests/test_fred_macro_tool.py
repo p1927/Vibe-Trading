@@ -11,6 +11,8 @@ import json
 from datetime import date, timedelta
 from typing import Any, Dict
 
+import pytest
+
 from src.config.limits import TOOL_RESULT_LIMIT, truncate_tool_result
 from src.tools import fred_macro_tool
 from src.tools.fred_macro_tool import FredMacroTool
@@ -361,3 +363,20 @@ def test_vintage_uses_one_real_time_day_across_mcp_and_tool(monkeypatch):
     assert result["ok"] and result["data"]["intraday_eligible"] is False, result
     assert captured["realtime_start"] == captured["realtime_end"] == "2025-02-28"
     assert not json.loads(FredMacroTool().execute(series_id="GDPC1", vintage_date="2025-02-30"))["ok"]
+
+
+@pytest.mark.parametrize("asked", [None, "2026-03-11"])
+def test_a_replay_reads_no_vintage_newer_than_its_instant(monkeypatch, asked):
+    monkeypatch.setenv("FRED_API_KEY", "tok_123")
+    monkeypatch.setattr(fred_macro_tool, "_replay_vintage_cap", lambda: "2026-03-10")
+    seen: Dict[str, Any] = {}
+
+    def fake_get_json(url, **kwargs):
+        seen.update(kwargs["params"])
+        return _ok_payload()
+
+    monkeypatch.setattr(fred_macro_tool, "throttled_get_json", fake_get_json)
+    out = json.loads(FredMacroTool().execute(series_id="CPIAUCSL", vintage_date=asked))
+
+    assert (seen["realtime_start"], seen["realtime_end"]) == ("2026-03-10", "2026-03-10")
+    assert out["data"]["vintage_date"] == "2026-03-10"

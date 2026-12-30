@@ -161,7 +161,12 @@ class FredMacroTool(BaseTool):
                     raise ValueError
             except (TypeError,ValueError):
                 return _error("vintage_date must be YYYY-MM-DD")
-            params.update(realtime_start=vintage,realtime_end=vintage)
+        # A replay reads no release newer than its instant, whatever vintage was asked for.
+        cap = _replay_vintage_cap()
+        if cap is not None:
+            vintage = min(vintage or cap, cap)
+        if vintage is not None:
+            params.update(realtime_start=vintage, realtime_end=vintage)
         start_date = clean_date(kwargs.get("start_date"))
         if start_date is not None:
             params["observation_start"] = start_date
@@ -224,6 +229,15 @@ class FredMacroTool(BaseTool):
             if count <= 1:
                 return _error("One observation exceeds the result budget; request another series or date window")
             count = max(1, min(count - 1, int(count * TOOL_RESULT_LIMIT / len(result))))
+
+
+def _replay_vintage_cap() -> str | None:
+    """Trade's replay limit on FRED vintages; None when live, or when run outside Trade."""
+    try:
+        from trade_integrations.dataflows.vendors.fred import replay_vintage_cap
+    except ImportError:  # standalone vibetrading has no replay
+        return None
+    return replay_vintage_cap()
 
 
 def _parse_observations(payload: Any) -> list[dict]:
