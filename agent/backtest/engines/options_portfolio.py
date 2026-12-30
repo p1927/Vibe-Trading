@@ -592,7 +592,7 @@ def run_options_backtest(
                 # NSE/BSE take whole lots only; closing a whole position is always one.
                 held = _find_matching_position(positions, underlying, leg_type, strike, expiry)
                 partial = action == "close" and held and "qty" in leg and abs(qty) < abs(held.qty)
-                lot = option_lot_size(underlying, expiry_ts.date()) if india and (action == "open" or partial) else None
+                lot = option_lot_size(underlying, expiry_ts.date()) if is_india(underlying) and (action == "open" or partial) else None
                 units = abs(qty) * contract_multiplier
                 if lot and abs(units / lot - round(units / lot)) > 1e-9:
                     rejected_opens += int(action == "open")
