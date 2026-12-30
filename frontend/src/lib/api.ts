@@ -634,7 +634,7 @@ export interface UploadResult {
   filename: string;
 }
 
-// One id per message the person means to send (D923). It is kept only while a send got no clear answer,
+// One id per message the person means to send (D926). It is kept only while a send got no clear answer,
 // so sending the same words again is that same message and the server starts it once.
 // ponytail: held in this page only; after a reload the thread shows whether the message arrived.
 const unansweredSends = new Map<string, string>();

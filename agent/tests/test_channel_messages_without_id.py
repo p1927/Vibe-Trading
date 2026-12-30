@@ -1,4 +1,4 @@
-"""Messages that used to carry no platform id are delivered once (Trade D923)."""
+"""Messages that used to carry no platform id are delivered once (Trade D926)."""
 
 from __future__ import annotations
 
