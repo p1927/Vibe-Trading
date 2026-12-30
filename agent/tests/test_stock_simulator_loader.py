@@ -44,11 +44,12 @@ class _FakeStockHistory:
         self.calls.append({"symbol": symbol, "exchange": exchange})
         return self._bars.get(symbol, [])
 
-    def daily_bars(self, *, symbol, start, end):
+    def daily_bars(self, *, symbol, start, end, adjusted=False):
         if symbol == "NIFTY":  # the NSE session calendar (NIFTY 50's stored bars)
             return [{"date": d} for d in self._sessions if start <= d <= end]
         self.calls.append({"company": symbol, "start": start, "end": end})
-        return [r for r in self._company.get(symbol, []) if start <= r["date"] <= end]
+        rows = [r for r in self._company.get(symbol, []) if start <= r["date"] <= end]
+        return [{"close_adjusted": r["close"], **r} for r in rows] if adjusted else rows
 
     def recorded_index_days(self, *, symbol, exchange):
         return self._recorded.get(symbol, [])
@@ -320,3 +321,16 @@ def test_fetch_latest_option_chain_skips_anchor_when_expiry_date_given(monkeypat
 
     assert result is not None
     assert fake.option_chain_at_calls[0]["expiry_anchor"] is None
+
+
+def test_a_split_is_not_a_fall_in_a_company_frame(monkeypatch) -> None:
+    """Trade D297: a 1:5 split's print falls to a fifth; the backtest reads one share's value."""
+    base = {"open": 500.0, "high": 505.0, "low": 495.0, "volume": 10.0, "source": "nselib"}
+    rows = [{**base, "date": "2024-04-01", "close": 500.0, "close_adjusted": 500.0},
+            {**base, "date": "2024-04-02", "close": 102.0, "close_adjusted": 510.0}]
+    fake = _FakeStockHistory(company_rows={"RELIANCE": rows}, sessions=["2024-04-01", "2024-04-02"])
+    monkeypatch.setattr(mod, "_ensure_stock_history", lambda: fake)
+
+    frame = DataLoader().fetch(["RELIANCE.NS"], "2024-04-01", "2024-04-02")["RELIANCE.NS"]
+
+    assert frame["close"].tolist() == [500.0, 510.0]

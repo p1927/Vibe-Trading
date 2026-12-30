@@ -48,10 +48,10 @@ class FacadeHistory:
             lo = hi
         return bars
 
-    def daily_bars(self, *, symbol: str, start: str, end: str) -> list[dict[str, Any]]:
+    def daily_bars(self, *, symbol: str, start: str, end: str, adjusted: bool = False) -> list[dict[str, Any]]:
         """One India symbol's stored daily bars from its one home (Trade D292: a company's close panel):
-        ``date, open, high, low, close, volume, source``."""
-        return self._c.get_daily_bars(symbol=symbol, start=start, end=end)["data"]
+        ``date, open, high, low, close, volume, source``, plus ``close_adjusted`` for a company when ``adjusted``."""
+        return self._c.get_daily_bars(symbol=symbol, start=start, end=end, adjusted=adjusted)["data"]
 
     def bar_at(self, *, symbol: str, exchange: str, sim_now: datetime):
         row = self._c.get_bar_at(symbol=symbol, exchange=exchange, sim_now=sim_now.isoformat())["data"]

@@ -143,12 +143,15 @@ def _company_symbol(symbol: str, exchange: str) -> str:
 
 
 def _company_daily_frame(sh: Any, symbol: str, exchange: str, start_date: str, end_date: str) -> Optional[pd.DataFrame]:
-    """A company's stored daily bars over the range, or ``None`` unless they cover every requested
-    session (the loader's full-range-or-omit policy)."""
-    rows = sh.daily_bars(symbol=_company_symbol(symbol, exchange), start=start_date, end=end_date)
+    """A company's stored daily bars over the range, split/bonus-adjusted (a split is not a fall; Trade D297), or
+    ``None`` unless they cover every requested session (the loader's full-range-or-omit policy). A listing with no
+    adjusted close (BSE-only, before 2006) is omitted, never served as printed."""
+    from trade_integrations.nse_browser.parsers.structural_adjustments import scale_bars_to_adjusted
+
+    rows = sh.daily_bars(symbol=_company_symbol(symbol, exchange), start=start_date, end=end_date, adjusted=True)
     if not rows:
         return None
-    frame = pd.DataFrame(rows)
+    frame = scale_bars_to_adjusted(pd.DataFrame(rows), symbol)
     if not _requested_trading_days(sh, start_date, end_date).issubset(set(frame["date"].astype(str))):
         return None
     frame.index = pd.to_datetime(frame["date"])
