@@ -307,7 +307,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
           Calibrated direction confidence is modest (
           {direction.value != null ? `${Math.round(direction.value * 100)}%` : "—"}) — raw model score{" "}
           {modelDirectionScore != null ? `${Math.round(Number(modelDirectionScore) * 100)}%` : "—"} is capped to
-          {walkForwardHit != null ? `walk-forward OOS hit rate of the macro model (${Math.round(Number(walkForwardHit) * 100)}%)` : "the calibrated hit rate"}.
+          {walkForwardHit != null ? `walk-forward OOS hit rate of the macro model (${Math.round(Number(walkForwardHit) * 100)}%)` : "the calibrated hit rate"}, or lower when the headline's own walk-forward supports less.
         </div>
       ) : null}
       {/* Columns follow this column's width, not the viewport: the activity panel narrows it. */}
