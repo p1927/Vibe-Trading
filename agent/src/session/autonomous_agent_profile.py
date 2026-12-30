@@ -55,6 +55,15 @@ _RAW_ORDER_FALLBACK = re.compile(
 # Same fallback for the live-web tools: without the resolver the simulation stamp is unread, so strip them.
 _LIVE_WEB_FALLBACK = re.compile(r"web_search|read_url|run_desk|run_browser_task|run_nse_browser_mission")
 
+#: Remote tools that trade for, or change, the agent named by ``agent_id``.
+_AGENT_WRITE_TOOLS = frozenset({
+    "execute_autonomous_basket", "submit_bridge_execution_intent", "submit_partial_close", "submit_roll",
+    "submit_strike_roll", "submit_hedge", "record_autonomous_decision", "set_agent_watch_spec",
+    "build_custom_strategy", "draft_custom_strategy",
+})
+#: Remote tools that change every agent at once. A stop is terminal, so only a person's own chat may call one.
+_EVERY_AGENT_TOOLS = frozenset({"stop_autonomous_agents"})
+
 TURN_KINDS = ("bootstrap", "research", "strategy_revision", "post_execution", "watch_report")
 
 # Read, research and bookkeeping tools every scheduler turn kind uses. Bare names: a local tool

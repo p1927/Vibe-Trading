@@ -36,6 +36,7 @@ from key_value.aio.stores.filetree import FileTreeStore, FileTreeV1KeySanitizati
 from mcp import types as mcp_types
 from mcp.shared.auth import OAuthMetadata
 from pydantic_core import PydanticSerializationError, to_jsonable_python
+from src.session.autonomous_agent_profile import _AGENT_WRITE_TOOLS, _EVERY_AGENT_TOOLS
 from src.data_gateway.guidance import MCP_DATA_GUIDANCE
 
 from src.agent.tools import BaseTool
@@ -880,16 +881,6 @@ class MCPServerAdapter:
                     self.server_name,
                     exc,
                 )
-
-
-#: Remote tools that trade for, or change, the agent named by ``agent_id``.
-_AGENT_WRITE_TOOLS = frozenset({
-    "execute_autonomous_basket", "submit_bridge_execution_intent", "submit_partial_close", "submit_roll",
-    "submit_strike_roll", "submit_hedge", "record_autonomous_decision", "set_agent_watch_spec",
-    "build_custom_strategy", "draft_custom_strategy",
-})
-#: Remote tools that change every agent at once. A stop is terminal, so only a person's own chat may call one.
-_EVERY_AGENT_TOOLS = frozenset({"stop_autonomous_agents"})
 
 
 class MCPRemoteTool(BaseTool):

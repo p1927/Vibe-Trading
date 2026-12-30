@@ -168,25 +168,27 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
     return kept
 
 
-#: A scheduled run reads web pages with nobody watching: it gets no order path and nothing that writes a skill.
+#: A scheduled run reads web pages with nobody watching: beyond the agent writes it gets no other
+#: order path, nothing that writes a watch and nothing that writes a skill.
 _UNATTENDED_DENIED = (
-    "execute_autonomous_basket", "submit_bridge_execution_intent", "submit_partial_close", "submit_roll",
-    "submit_strike_roll", "submit_hedge", "stop_autonomous_agents", "paper_trade",
+    "create_session_watch", "delete_watch", "paper_trade",
     "save_skill", "patch_skill", "delete_skill", "skill_file",
 )
 
 
 def _strip_unattended_writers(registry: Any) -> Any:
-    """Drop order tools, code-running tools and the skill writers (the shell is already off for these runs)."""
+    """Drop order, agent-write and watch-write tools, code-running tools and the skill writers (the shell is already off for these runs)."""
     from src.agent.tools import ToolRegistry
-    from src.session.autonomous_agent_profile import _CODE_RUNNING_TOOLS, _RAW_ORDER_FALLBACK
+    from src.session.autonomous_agent_profile import (_AGENT_WRITE_TOOLS, _CODE_RUNNING_TOOLS, _EVERY_AGENT_TOOLS,
+                                                      _RAW_ORDER_FALLBACK)
     from src.tools import _SHELL_TOOL_NAMES
 
+    unattended = _AGENT_WRITE_TOOLS | _EVERY_AGENT_TOOLS | set(_UNATTENDED_DENIED)
     filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
         denied = name in _SHELL_TOOL_NAMES or name in _CODE_RUNNING_TOOLS or _RAW_ORDER_FALLBACK.search(name.lower())
-        if denied or name in _UNATTENDED_DENIED or (
-            name.startswith("mcp_") and any(name.endswith(f"_{bare}") for bare in _UNATTENDED_DENIED)
+        if denied or name in unattended or (
+            name.startswith("mcp_") and any(name.endswith(f"_{bare}") for bare in unattended)
         ):
             continue
         filtered.register(tool)
