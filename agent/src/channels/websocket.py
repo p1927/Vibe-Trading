@@ -762,6 +762,9 @@ class WebSocketChannel(BaseChannel):
             mcp_presets = normalize_mentions(envelope.get("mcp_presets"))
             if mcp_presets:
                 metadata["mcp_presets"] = mcp_presets
+            # A client that resends a turn keeps its turn_id; the bus delivers it once.
+            if isinstance(envelope.get("turn_id"), str):
+                metadata["dedupe_id"] = envelope["turn_id"]
             metadata[WORKSPACE_SCOPE_METADATA_KEY] = scope.metadata()
             self._workspaces.persist_scope(cid, scope)
             await self._handle_message(

@@ -778,6 +778,7 @@ class SignalChannel(BaseChannel):
                 content=content,
                 media=media_paths,
                 metadata={
+                    "dedupe_id": f"{sender_id}:{timestamp}" if timestamp else None,
                     "timestamp": timestamp,
                     "sender_name": sender_name,
                     "sender_number": sender_number,

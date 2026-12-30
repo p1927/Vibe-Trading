@@ -218,6 +218,31 @@ def latest_pending_for_session(session_id: str) -> dict[str, Any] | None:
     return public_proposal(newest) if newest is not None else None
 
 
+def discard_older_pending(session_id: str, proposal_id: str) -> int:
+    """Discard this conversation's pending proposals older than ``proposal_id``.
+
+    Chat shows only the newest one, so a later "confirm" must not reach one it no longer shows.
+    """
+    directory = get_runtime_root() / "scheduled_research" / "proposals"
+    newest = int(_read(proposal_id).get("created_at") or 0)
+    discarded = 0
+    for path in directory.glob("srp_*.json"):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (
+            isinstance(payload, dict)
+            and payload.get("session_id") == session_id
+            and payload.get("status") == "pending"
+            and int(payload.get("created_at") or 0) <= newest
+            and payload.get("proposal_id") != proposal_id
+        ):
+            discard_proposal(payload["proposal_id"])
+            discarded += 1
+    return discarded
+
+
 def commit_proposal(proposal_id: str) -> dict[str, Any]:
     with _LOCK:
         payload = _read(proposal_id)

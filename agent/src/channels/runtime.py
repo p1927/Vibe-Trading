@@ -324,6 +324,7 @@ class ChannelRuntime:
         try:
             from src.scheduled_research.proposals import (
                 commit_proposal,
+                discard_older_pending,
                 discard_proposal,
                 latest_pending_for_session,
             )
@@ -343,6 +344,9 @@ class ChannelRuntime:
             else:
                 discard_proposal(proposal["proposal_id"])
                 content = "Discarded this scheduled research change."
+            older = discard_older_pending(session_id, proposal["proposal_id"])
+            if older:
+                content += f"\nAlso discarded {older} older unconfirmed change(s). Ask again if still wanted."
         except Exception as exc:  # noqa: BLE001 - keep proposal pending for retry
             content = f"Scheduled research confirmation failed: {exc}"
         await self.bus.publish_outbound(

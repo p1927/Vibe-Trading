@@ -1,3 +1,4 @@
+import { usePolling } from "@/hooks/usePolling";
 import { useOnServerRecovered } from "@/stores/connection";
 import { useCallback, useEffect, useState } from "react";
 import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
@@ -121,7 +122,7 @@ export function PositionsBoard() {
   const load = useCallback((id: string) => {
     const isCurrent = begin(); // a slow answer for the previous agent / an earlier poll tick must not land
     setLoading(true);
-    api // the last error stays up until a newer answer replaces it
+    return api // the last error stays up until a newer answer replaces it
       .getAgentLivePositions(id)
       .then((res) => {
         if (!isCurrent()) return;
@@ -146,10 +147,9 @@ export function PositionsBoard() {
     setSkipped([]);
     setLastOkAt(null);
     setError(null);
-    load(agentId);
-    const timer = window.setInterval(() => load(agentId), BOARD_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [agentId, load]);
+  }, [agentId]);
+  const poll = useCallback(() => load(agentId), [load, agentId]);
+  usePolling(poll, BOARD_POLL_MS, Boolean(agentId));
   useOnServerRecovered(() => agentId && load(agentId));
 
   return (

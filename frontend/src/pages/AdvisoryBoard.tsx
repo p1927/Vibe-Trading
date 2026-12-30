@@ -1,5 +1,6 @@
+import { usePolling } from "@/hooks/usePolling";
 import { useOnServerRecovered } from "@/stores/connection";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -164,7 +165,7 @@ export function AdvisoryBoard() {
     const isCurrent = begin(); // a slow earlier poll must not overwrite the newer candidates
     setLoading(true);
     setError(null);
-    api
+    return api
       .getAdvisoryCandidates()
       .then((next) => {
         if (isCurrent()) setData(next);
@@ -181,11 +182,7 @@ export function AdvisoryBoard() {
       });
   }, [begin]);
 
-  useEffect(() => {
-    load();
-    const timer = window.setInterval(load, BOARD_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [load]);
+  usePolling(load, BOARD_POLL_MS);
 
   const beginPrepare = useLatestRequest();
 
