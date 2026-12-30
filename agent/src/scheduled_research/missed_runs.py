@@ -15,6 +15,7 @@ from src.scheduled_research.job_tier_policy import (
     collection_job_dispatch_enabled,
     current_stack_profile,
     is_collection_job,
+    is_monitor_job,
 )
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.staleness import _failure_threshold_for
@@ -103,7 +104,9 @@ def tell_stopped_collectors(store, now_ms: int) -> None:
     stopped: dict[str, str] = {}
     jobs = list(store.load().values())
     for job in jobs:
-        if not is_collection_job(str(job.config.get("job_type") or "")):
+        job_type = str(job.config.get("job_type") or "")
+        monitor = is_monitor_job(job_type)  # the stale-input alert runs inside the factor health job
+        if not (monitor or is_collection_job(job_type)):
             continue
         if job.paused:
             if str(job.auto_paused_reason or "").startswith("auto-paused:"):
@@ -112,6 +115,8 @@ def tell_stopped_collectors(store, now_ms: int) -> None:
             stopped[job.id] = "keeps failing"
         elif job.status != JobStatus.RUNNING and _missed_slots(job, now_ms):
             stopped[job.id] = "overdue"
+        if monitor and job.id in stopped:
+            stopped[job.id] = f"health check {stopped[job.id]}"
     for job_id in _writing_nothing(jobs, now_ms):
         stopped.setdefault(job_id, "succeeds but writes nothing")
     names = tuple(sorted(stopped))

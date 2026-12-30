@@ -245,3 +245,26 @@ def test_a_job_that_succeeds_and_writes_nothing_is_raised(tmp_path, monkeypatch)
     assert events[0]["detail"]["jobs"] == ["snap"] and "writes nothing" in events[0]["detail"]["message"]
     missed_runs.tell_stopped_collectors(store, now + 60_000)
     assert len(asked) == 1  # the hub is walked hourly, not every minute
+
+
+def test_a_health_check_that_keeps_failing_is_raised(tmp_path, monkeypatch) -> None:
+    """The stale-input alert is inside the factor health job: if that job stops, nothing else says so."""
+    from src.scheduled_research import missed_runs
+
+    monkeypatch.setenv("STACK_PROFILE", "release")
+    events: list[dict] = []
+    monkeypatch.setattr(
+        "trade_integrations.observability.hooks.safe_emit",
+        lambda module, event, **attrs: events.append({"event": event, **attrs}),
+    )
+    monkeypatch.setattr(missed_runs, "_silent", ((), 0))
+    monkeypatch.setattr(missed_runs, "_told", ((), 0))
+    now = 1_800_000_000_000
+    store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+    store.create(ScheduledResearchJob(
+        id="factor-health", prompt="x", schedule=str(_DAY), next_run_at=now + _DAY, status=JobStatus.FAILED,
+        created_at=0, config={"job_type": "factor_health"}, last_run_at=now - 60_000,
+    ))
+    missed_runs.tell_stopped_collectors(store, now)
+    assert events[0]["detail"]["jobs"] == ["factor-health"]
+    assert "health check keeps failing" in events[0]["detail"]["message"]
