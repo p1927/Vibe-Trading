@@ -33,10 +33,10 @@ def append(
         session_id: Session the turn belongs to.
 
     Returns:
-        The journal file, or None when the question was empty or held a secret.
+        The journal file, or None for a replay session, an empty question or one holding a secret.
     """
     text = " ".join(question.split())
-    if not text or find_sensitive(text):
+    if store.rules_only or not text or find_sensitive(text):  # a replayed turn is not the user's history
         return None
     now = utc_now()
     cap = limit("journal_question_chars")
