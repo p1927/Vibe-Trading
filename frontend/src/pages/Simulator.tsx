@@ -148,6 +148,7 @@ export function Simulator() {
   const [selectedEquities, setSelectedEquities] = useState<string[]>([]);
   const [waitForOpen, setWaitForOpen] = useState(false);
   const [autoRecord, setAutoRecordState] = useState(false);
+  const [recordingUnknown, setRecordingUnknown] = useState(false);
   const [autoRecordBusy, setAutoRecordBusy] = useState(false);
   // Per-category recording intervals (seconds) + WS LTP throttle (Hz).
   // Lifted from the disclosure so the page passes them into
@@ -400,11 +401,12 @@ export function Simulator() {
           attachStream(res.job.job_id);
         }
       })
-      .catch((err) =>
+      .catch((err) => {
+        setRecordingUnknown(true);
         setSyncError(
           `Could not check for a running recording (${errorText(err, "request failed")}) - the status below may be wrong.`,
-        ),
-      );
+        );
+      });
     api
       .getAutoRecord()
       .then((res) => setAutoRecordState(res.enabled))
@@ -900,7 +902,8 @@ export function Simulator() {
             </div>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
-              No recording in progress. Recording stops automatically at market close (15:30 IST).
+              {recordingUnknown ? "Recording state unknown." : "No recording in progress."} Recording stops automatically
+              at market close (15:30 IST).
               {autoRecord
                 ? " Auto Record is on — it will start on its own at the next market open."
                 : ""}

@@ -57,7 +57,9 @@ export function ModelAdapters() {
     setError(null);
     try {
       const res = await api.getModelAdapters();
-      const list = res.adapters ?? [];
+      // A reply without the list is a failed read, not "none registered".
+      if (!Array.isArray(res?.adapters)) throw new Error(res?.message || "/trade/model-adapters returned no adapters list (unexpected response)");
+      const list = res.adapters;
       setAdapters(list);
       setDrafts(Object.fromEntries(list.map((a) => [a.adapter_id, draftFromAdapter(a)])));
     } catch (e) {
@@ -80,7 +82,9 @@ export function ModelAdapters() {
     setError(null);
     try {
       const res = await api.updateModelAdapter(adapter.adapter_id, { enabled: !adapter.enabled });
-      const list = res.adapters ?? [];
+      // A reply without the list is a failed read, not "none registered".
+      if (!Array.isArray(res?.adapters)) throw new Error(res?.message || "/trade/model-adapters returned no adapters list (unexpected response)");
+      const list = res.adapters;
       setAdapters(list);
       setDrafts(Object.fromEntries(list.map((a) => [a.adapter_id, draftFromAdapter(a)])));
     } catch (e) {
@@ -103,7 +107,9 @@ export function ModelAdapters() {
           ? {}
           : { rate_limit: { rpm: draft.rpm, max_concurrent: draft.max_concurrent } }),
       });
-      const list = res.adapters ?? [];
+      // A reply without the list is a failed read, not "none registered".
+      if (!Array.isArray(res?.adapters)) throw new Error(res?.message || "/trade/model-adapters returned no adapters list (unexpected response)");
+      const list = res.adapters;
       setAdapters(list);
       setDrafts(Object.fromEntries(list.map((a) => [a.adapter_id, draftFromAdapter(a)])));
     } catch (e) {
@@ -260,7 +266,7 @@ export function ModelAdapters() {
         );
       })}
 
-      {!loading && !adapters.length && (
+      {!loading && !error && !adapters.length && (
         <p className="text-sm text-muted-foreground">{t("modelAdapters.empty")}</p>
       )}
     </div>

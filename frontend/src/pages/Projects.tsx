@@ -137,7 +137,7 @@ function ProjectList() {
 
         {loading && projects.length === 0 ? (
           <div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin" aria-hidden /></div>
-        ) : projects.length === 0 ? (
+        ) : projects.length === 0 && error ? null : projects.length === 0 ? (
           <section className="rounded-lg border border-dashed p-8 text-center">
             <h2 className="font-medium">{filter === "active" ? t("projects.emptyTitle") : t("projects.emptyFiltered")}</h2>
             {filter === "active" && <p className="mt-2 text-sm text-muted-foreground">{t("projects.emptyHint")}</p>}

@@ -510,17 +510,17 @@ export function TaskInbox() {
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 p-3 text-xs">
           <span
             className={
-              feed.worker ? "text-emerald-800 dark:text-emerald-300" : "text-amber-900 dark:text-amber-300"
+              error ? "text-muted-foreground" : feed.worker ? "text-emerald-800 dark:text-emerald-300" : "text-amber-900 dark:text-amber-300"
             }
           >
-            ● {t("automation.worker")} · {t(feed.worker ? "inbox.online" : "automation.offline")}
+            ● {t("automation.worker")} · {t(error ? "runtime.unknown" : feed.worker ? "inbox.online" : "automation.offline")}
           </span>
           <span className="min-w-40 flex-1 text-muted-foreground">
-            {t(feed.worker ? (feed.managed ? "inbox.managed" : "inbox.hint") : "inbox.offline")}
+            {!error && t(feed.worker ? (feed.managed ? "inbox.managed" : "inbox.hint") : "inbox.offline")}
           </span>
           {!feed.managed && (
             <button
-              disabled={busy || !!workerChange || (feed.worker && feed.stopping)}
+              disabled={busy || !!workerChange || (feed.worker ? feed.stopping : error)}
               className={btn}
               onClick={() => void post(feed.worker ? "worker/stop" : "worker/start")}
             >

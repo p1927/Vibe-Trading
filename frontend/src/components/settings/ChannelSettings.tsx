@@ -78,7 +78,8 @@ export function ChannelSettings({ onChanged }: { onChanged?: () => void }) {
       api.getChannelStatus(),
       api.getChannelsConfig(),
     ]);
-    if (statusResult.status === "fulfilled") setChannelStatus(statusResult.value);
+    // A status that could not be re-read is unknown: never keep the old green "Running".
+    setChannelStatus(statusResult.status === "fulfilled" ? statusResult.value : null);
     if (configResult.status === "fulfilled") {
       setChannelsConfig(configResult.value);
       setConfigFailed(false);
@@ -97,6 +98,7 @@ export function ChannelSettings({ onChanged }: { onChanged?: () => void }) {
       if (statusResult.status === "fulfilled") {
         setChannelStatus(statusResult.value);
       } else {
+        setChannelStatus(null);
         throw statusResult.reason;
       }
     } catch (error) {
@@ -120,6 +122,8 @@ export function ChannelSettings({ onChanged }: { onChanged?: () => void }) {
       else toast.success(action === "start" ? t("settings.channels.started") : t("settings.channels.stoppedToast"));
     } catch (error) {
       toast.error(userError(error, action === "start" ? t("settings.channels.startFailed") : t("settings.channels.stopFailed")));
+      // It may have run anyway.
+      setChannelStatus(await api.getChannelStatus().catch(() => null));
     } finally {
       setChannelAction(null);
     }
@@ -192,7 +196,7 @@ export function ChannelSettings({ onChanged }: { onChanged?: () => void }) {
           <button
             type="button"
             onClick={() => void setChannelsRunning("stop")}
-            disabled={channelBusy || !channelStatus}
+            disabled={channelBusy}
             className="inline-flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
           >
             {channelAction === "stop" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}

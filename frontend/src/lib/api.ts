@@ -556,6 +556,13 @@ function requireList<T>(value: unknown, what: string, path: string): T[] {
   return value as T[];
 }
 
+/** `requireList` for a whole reply: each `pick` reads one list off the body a page would map over. */
+async function withLists<T>(path: string, reply: Promise<T>, ...picks: Array<[string, (body: T) => unknown]>): Promise<T> {
+  const body = await reply;
+  for (const [what, pick] of picks) requireList(body == null ? undefined : pick(body), what, path.split("?")[0]);
+  return body;
+}
+
 async function errorFromResponse(res: Response): Promise<ApiError> {
   let detail: unknown = `HTTP ${res.status}`;
   let code: string | undefined;
@@ -1766,13 +1773,13 @@ export async function streamForecastEngineRunJob(
 }
 
 export const api = {
-  dataScans: () => request<ScanJob[]>("/data/scans"),
+  dataScans: () => withLists("/data/scans", request<ScanJob[]>("/data/scans"), ["scan jobs", (b) => b]),
   createDataScan: (spec: HistorySpec) => request<ScanJob>("/data/scans", { method: "POST", body: JSON.stringify(spec) }),
   cancelDataScan: (id: string) => request<ScanJob>(`/data/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
-  dataCapabilities: () => request<GatewayCapabilities>("/data/capabilities"),
+  dataCapabilities: () => withLists("/data/capabilities", request<GatewayCapabilities>("/data/capabilities"), ["sources", (b) => b.history_datasets?.sources]),
   historyStorage: () => request<HistoryStorage>("/data/history/storage"),
   saveHistoryStorage: (quota_bytes: number, retention_days: number) => request<HistoryStorage>("/data/history/storage", { method: "PUT", body: JSON.stringify({ quota_bytes, retention_days }) }),
-  historyJobs: () => request<HistoryJob[]>("/data/history/jobs"),
+  historyJobs: () => withLists("/data/history/jobs", request<HistoryJob[]>("/data/history/jobs"), ["history jobs", (b) => b]),
   planHistory: (spec: HistorySpec) => request<HistoryPlan>("/data/history/plan", { method: "POST", body: JSON.stringify(spec) }),
   createHistory: (spec: HistorySpec) => request<HistoryJob>("/data/history/jobs", { method: "POST", body: JSON.stringify(spec) }),
   historyAction: (id: string, action: "resume" | "cancel") => request<HistoryJob>(`/data/history/jobs/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, { method: "POST" }),
@@ -1781,7 +1788,8 @@ export const api = {
   pruneHistory: () => request<HistoryStorage>("/data/history/prune", { method: "POST" }),
 
   checkForUpdates: () => request<SoftwareUpdate>("/api/system/update"),
-  getResearchLabCatalog: () => request<LabCatalog>("/api/research-lab/catalog"),
+  getResearchLabCatalog: () => withLists("/api/research-lab/catalog", request<LabCatalog>("/api/research-lab/catalog"),
+    ["runs", (b) => b.runs], ["cases", (b) => b.cases]),
   startResearchLabJob: (action: LabAction, body: Record<string, unknown>) =>
     request<LabJob>("/api/research-lab/jobs", { method: "POST", body: JSON.stringify({ action, request: body }) }),
   getResearchLabJob: (id: string) => request<LabJob>(`/api/research-lab/jobs/${encodeURIComponent(id)}`),
@@ -1799,7 +1807,7 @@ export const api = {
       method: "POST", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" }, body: audio, signal,
     }, res => res.json(), 60000),
   listProjects: (status: ProjectStatus | "all" = "active") =>
-    request<{ projects: ProjectSummary[] }>(`/api/projects?status=${status}`),
+    withLists("/api/projects", request<{ projects: ProjectSummary[] }>(`/api/projects?status=${status}`), ["projects", (b) => b.projects]),
   getProject: (projectId: string) => request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`),
   createProject: (body: { name: string; question: string }) =>
     request<{ project: ResearchProject; created: boolean }>("/api/projects", { method: "POST", body: JSON.stringify(body) }),
@@ -1910,7 +1918,8 @@ export const api = {
     return performRequest(`/api/portfolio/export.csv?snapshot_id=${encodeURIComponent(snapshotId)}`, { headers: authHeaders() }, (response) => response.blob());
   },
   reports: (query: URLSearchParams, signal?: AbortSignal) =>
-    request<ReportPage>(`/api/reports?${query}`, { signal }),
+    withLists("/api/reports", request<ReportPage>(`/api/reports?${query}`, { signal }),
+      ["reports", (b) => b.items], ["source errors", (b) => b.errors], ["statuses", (b) => b.statuses]),
   reportFile,
   listRuns: (limit?: number) => request<RunListItem[]>(`/runs${limit ? `?limit=${encodeURIComponent(String(limit))}` : ""}`),
   getRun: (id: string, params: RunDetailParams = {}) =>
@@ -2106,7 +2115,8 @@ export const api = {
 
   // Desk API
   desk: {
-    catalog: () => request<DeskCatalog>("/api/desk/catalog"),
+    catalog: () => withLists("/api/desk/catalog", request<DeskCatalog>("/api/desk/catalog"),
+      ["templates", (b) => b.templates], ["definitions", (b) => b.definitions]),
     compose: (prompt: string) =>
       request<{ definition: DeskDefinition }>("/api/desk/compose", { method: "POST", body: JSON.stringify({ prompt }) }),
     roles: () => request<DeskRoleLibrary>("/api/desk/roles"),
@@ -2135,9 +2145,9 @@ export const api = {
       request<{ id: string; status: string }>("/api/desk/runs", {
         method: "POST", body: JSON.stringify(body),
       }),
-    runs: (sessionId?: string) => request<DeskRunSummary[]>(
+    runs: (sessionId?: string) => withLists("/api/desk/runs", request<DeskRunSummary[]>(
       `/api/desk/runs${sessionId ? `?${new URLSearchParams({ session_id: sessionId })}` : ""}`,
-    ),
+    ), ["runs", (b) => b]),
     evidence: (id: string, nodeId?: string, snapshotId?: string) => {
       const params = new URLSearchParams();
       if (nodeId) params.set("node_id", nodeId);
@@ -2235,7 +2245,7 @@ export const api = {
     if (params.universe) q.set("universe", params.universe);
     if (params.limit !== undefined) q.set("limit", String(params.limit));
     const qs = q.toString();
-    return request<AlphaListResponse>(`/alpha/list${qs ? `?${qs}` : ""}`);
+    return withLists("/alpha/list", request<AlphaListResponse>(`/alpha/list${qs ? `?${qs}` : ""}`), ["alphas", (b) => b.alphas]);
   },
   getAlpha: (alphaId: string) =>
     request<AlphaDetailResponse>(`/alpha/${encodeURIComponent(alphaId)}`),
@@ -2761,7 +2771,7 @@ export const api = {
     }),
   stopReplay: () =>
     request<ReplayStatusResponse>("/trade/recording/replay/stop", { method: "POST" }),
-  getReplayCalendar: () => request<ReplayCalendarResponse>("/trade/recording/replay/calendar"),
+  getReplayCalendar: () => withLists("/trade/recording/replay/calendar", request<ReplayCalendarResponse>("/trade/recording/replay/calendar"), ["days", (b) => b.days]),
   // /trade/hub/stock_history/* — Phase 8 client surface.
   _hubStockHistoryQS(params: Record<string, string | number | undefined>): string {
     const qs = new URLSearchParams();
@@ -3305,7 +3315,7 @@ export const api = {
   getObservabilitySummary: () =>
     request<ObservabilitySummaryResponse>("/trade/observability/summary"),
   getObservabilityIssues: () =>
-    request<ObservabilityIssuesResponse>("/trade/observability/issues?status=open&limit=100"),
+    withLists("/trade/observability/issues", request<ObservabilityIssuesResponse>("/trade/observability/issues?status=open&limit=100"), ["issues", (b) => b.issues]),
   resolveObservabilityIssue: (issueId: string) =>
     request<{ issue_id: string; resolved: boolean }>(
       `/trade/observability/issues/${encodeURIComponent(issueId)}/resolve`,
@@ -3502,8 +3512,9 @@ export const api = {
   // --- Board 1 (Advisory) — 2026-08-25-advisory-board-live-prediction-approve-reject-ui ---
   getAdvisoryCandidates: async () => {
     const res = await request<AdvisoryCandidatesResponse>("/board/advisory/candidates");
-    // keyed by ticker: every value must carry its candidates
-    for (const entry of Object.values(res ?? {})) requireList(entry?.candidates, "candidates", "/board/advisory/candidates");
+    // keyed by ticker: every value must carry its candidates; a `null` body is not "no candidates"
+    if (!res) throw new ApiError("/board/advisory/candidates returned no candidates (unexpected response)", 200);
+    for (const entry of Object.values(res)) requireList(entry?.candidates, "candidates", "/board/advisory/candidates");
     return res;
   },
   // 2026-08-27-advisory-candidate-detail-view: doc-level prediction explanation + that
@@ -9234,9 +9245,9 @@ export const paperApi = {
     const rows = new Map<string, PaperSummary>();
     const size = 500;
     for (let offset = 0; ; offset += size) {
-      const page = await request<PaperSummary[]>(
+      const page = requireList<PaperSummary>(await request<unknown>(
         `/api/paper-accounts?include_hidden=${hidden}&limit=${size}&offset=${offset}`,
-      );
+      ), "accounts", "/api/paper-accounts");
       for (const row of page) {
         if (rows.has(row.id)) throw new Error(i18n.t("paper.accountUnavailable"));
         rows.set(row.id, row);
