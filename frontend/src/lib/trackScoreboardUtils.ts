@@ -1,3 +1,4 @@
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 /** Track scoreboard colors and helpers. */
 
 import type { IndexTrackScoreboardReport } from "@/lib/api";
@@ -127,7 +128,7 @@ export async function pollTrackScoreboardJob(
     if (!isCurrent()) return "superseded";
     if (res.report) onReport?.(res.report);
     const job = res.report?.refresh_job;
-    if (job?.state === "failed") throw new Error(job.error || "Track scoreboard recompute failed");
+    if (job?.state === "failed") throw new Error(job.error ? statusCodeLabel(job.error) : "Track scoreboard recompute failed");
     if (job?.state !== "running") return "done";
   }
   throw new Error(`Track scoreboard recompute is still running after ${maxPolls} checks; showing the last report. Try Refresh again later.`);

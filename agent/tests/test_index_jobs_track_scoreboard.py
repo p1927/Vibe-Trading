@@ -104,3 +104,13 @@ def test_failed_start_preserves_last_truthful_job_and_releases_lock(monkeypatch,
     assert scoreboard_refresh._THREAD is old_thread
     assert scoreboard_refresh._LOCK.acquire(blocking=False)
     scoreboard_refresh._LOCK.release()
+
+
+@pytest.mark.unit
+def test_a_walk_forward_that_answers_error_is_a_failed_recompute(monkeypatch):
+    _patch_walk_forward(monkeypatch)
+    from trade_integrations.dataflows.index_research.prediction_algorithms.evaluator import walk_forward as wf
+
+    monkeypatch.setattr(wf, "run_track_walk_forward", lambda **kw: {"status": "error", "message": "no_factor_history"})
+    with pytest.raises(RuntimeError, match="no_factor_history"):
+        index_jobs.run_index_track_scoreboard_job({})
