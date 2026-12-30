@@ -448,7 +448,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
 
   // The same global kill switch as the chat panel's Halt (D306); the banner below shows it and lifts it.
   // The risk-reducing part of a delete or clear-all on its own, so it is offered while the server is lost, like Halt
-  // (D931). Success is said only for a reply that read the book back flat.
+  // (D932). Success is said only for a reply that read the book back flat.
   const handleClosePositions = async (agent?: AutonomousAgentInstance) => {
     const who = agent ? `“${agent.name}”` : "every agent";
     const ok = await confirm({
