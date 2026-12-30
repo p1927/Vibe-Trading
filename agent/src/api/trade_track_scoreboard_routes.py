@@ -27,6 +27,7 @@ def get_index_track_scoreboard(
             load_scoreboard,
             normalize_scoreboard_report,
             scoreboard_needs_refresh,
+            scoreboard_too_old,
         )
         from trade_integrations.dataflows.index_research.prediction_algorithms.promotion import (
             enrich_scoreboard_with_live,
@@ -36,7 +37,10 @@ def get_index_track_scoreboard(
         ensure_trade_stack_path()
         history_days = scoreboard_refresh.history_days(key, days)
         report = normalize_scoreboard_report(load_scoreboard(key) or {"status": "empty", "ticker": key})
-        report["needs_refresh"] = scoreboard_needs_refresh(report, horizon_days=horizon_days, history_days=history_days)
+        report["needs_refresh"] = (
+            scoreboard_needs_refresh(report, horizon_days=horizon_days, history_days=history_days)
+            or scoreboard_too_old(report)
+        )
         report["stale"] = report["needs_refresh"]
         report = enrich_scoreboard_with_live(report, ticker=key)
         report["refresh_job"] = scoreboard_refresh.current_job()
