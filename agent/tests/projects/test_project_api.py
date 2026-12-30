@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
+
+from src.security.scanner import mark_untrusted
 from fastapi.testclient import TestClient
 
 import api_server
@@ -549,10 +551,10 @@ def test_filed_revision_never_falls_back_to_latest_or_accepts_modified_content(c
     base = f"/api/projects/notes/{note}"
     url = base + "_r1@" + original.identity_hash
     detail = client.get(base).json()
-    assert detail["note"]["content"] == "New reply"
+    assert detail["note"]["content"] == mark_untrusted("New reply")
     assert detail["revisions"][0]["project_revision"] == original.filed_reference
     assert detail["revisions"][1]["project_revision"] != original.filed_reference
-    assert client.get(url).json()["note"]["content"] == "Filed reply"
+    assert client.get(url).json()["note"]["content"] == mark_untrusted("Filed reply")
     parser = build_parser()
     for fmt, suffix in (("json", "json"), ("markdown", "md")):
         exported = client.get(url + "/export?format=" + fmt).json()["export"]

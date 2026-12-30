@@ -25,7 +25,8 @@ from .runrefs import RunRef, resolve, to_ref
 KINDS = ("hypothesis", "strategy", "factor")
 STAGES = ("exploring", "testing", "validated", "rejected", "monitoring")
 LIFECYCLES = tuple(status.value for status in ArtifactStatus)
-SOURCES = ("agent", "user", "mcp")
+#: ``unattended`` is a scheduled run that read web pages with nobody watching.
+SOURCES = ("agent", "user", "mcp", "unattended")
 PROJECT_STATUSES = ("active", "archived")
 EDGE_KINDS = ("run", "paper", "derived_from", "thesis", "idea", "goal", "evidence_path")
 
