@@ -642,20 +642,26 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const executeDisabled = executing || executed || hideExecute;
   const openAlgoUrl = safeHttpUrl(execMode?.switch_url) ?? "";
 
-  if (
-    showPayoff &&
-    legs.length === 0 &&
-    ranked.length === 0 &&
-    !(widget.payoff?.samples?.length)
-  ) {
-    // A plan waiting for approval must not vanish: the agent would wait with nothing to press.
-    if (!isPendingApproval) return null;
+  const noPayoffData = showPayoff && legs.length === 0 && ranked.length === 0 && !widget.payoff?.samples?.length;
+  const noIndexData =
+    showIndexChart && !widget.factor_explanation?.contributors?.length && !widget.scenarios?.length;
+  const warningNotice = planWarnings.length > 0 && (
+    <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+      {planWarnings.map((warning, i) => (
+        <p key={i}>{warning}</p>
+      ))}
+    </div>
+  );
+
+  // A plan waiting for approval must not vanish: the agent would wait with nothing to press.
+  if (noPayoffData && isPendingApproval) {
     return (
       <div role="alert" className="rounded-xl border border-warning/40 bg-warning/5 p-4 text-sm">
         <p>
           The {formatStrategyName(widget.recommended?.name || "trade")} plan for {widget.underlying} cannot be shown
           (it has no underlying price), so it cannot be approved here. Reject it to ask for a new one.
         </p>
+        {warningNotice}
         <button
           type="button"
           disabled={approvalLoading}
@@ -668,13 +674,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     );
   }
 
-  if (
-    showIndexChart &&
-    !widget.factor_explanation?.contributors?.length &&
-    !(widget.scenarios?.length)
-  ) {
-    return null;
-  }
+  // Nothing to show is no card, unless warnings say why there is nothing.
+  if ((noPayoffData || noIndexData) && !planWarnings.length) return null;
 
   return (
     <div className="flex gap-3">
@@ -790,11 +791,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
           </p>
         )}
 
-        {planWarnings.length > 0 && (
-          <p className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
-            {planWarnings[0]}
-          </p>
-        )}
+        {warningNotice}
 
         {!showPayoff && pred && (pred.range || pred.expected_return_pct != null) && (
           <div className="rounded-lg border border-border/50 bg-muted/15 p-3 text-xs space-y-1">

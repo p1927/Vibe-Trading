@@ -51,14 +51,14 @@ describe("today is the IST calendar day, whatever the browser zone is", () => {
     expect(await screen.findByText(/Fri, October 16 2026/)).toBeInTheDocument();
   });
 
-  it("an event dated the previous IST day shows its Result section", () => {
+  it("an event dated the previous IST day shows its market-move section", () => {
     render(
       <EventDetailPanel
         item={{ kind: "news", key: "k", data: { event: "RBI policy", date: "2026-10-15", articles: [] } as never }}
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("Result")).toBeInTheDocument();
+    expect(screen.getByText("Source article's market move")).toBeInTheDocument();
   });
 
   it("an event dated the current IST day is not yet a past event", () => {

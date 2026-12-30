@@ -25,7 +25,7 @@ interface Props {
   externalReport?: IndexNewsImpactReport | null;
   /** Push-driven only: what to say while no report has arrived (nothing is known about the hub yet). */
   noReportText?: string;
-  /** The index research doc's data_warnings; only the news-feed ones are shown, beside the factor ranking. */
+  /** The index research doc's data_warnings; only the news ones (feed, calibration) are shown, beside the factor ranking. */
   dataWarnings?: string[];
 }
 
@@ -328,7 +328,7 @@ export function NewsImpactPanel({
       ) : null}
 
       {dataWarnings
-        ?.filter((w) => /^News feed (degraded|missing):/.test(w))
+        ?.filter((w) => /^News (feed|calibration) /.test(w))
         .map((w) => (
           <p key={w} className="text-[11px] text-amber-700 dark:text-amber-400">
             {w}

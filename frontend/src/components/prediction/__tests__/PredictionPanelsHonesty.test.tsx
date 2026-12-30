@@ -169,6 +169,14 @@ describe("news feed warning beside the factor ranking", () => {
   });
 });
 
+describe("news calibration warning beside the factor ranking", () => {
+  it("shows the age warning of the impact sizes", () => {
+    const warning = "News calibration is old: impact sizes were last measured on 2026-12-01.";
+    render(<NewsImpactPanel horizonDays={14} externalReport={null} dataWarnings={[warning]} />);
+    expect(screen.getByText(warning)).toBeInTheDocument();
+  });
+});
+
 describe("single-source news (D518)", () => {
   it("flags a single-reference story and only that one", async () => {
     const report = {
