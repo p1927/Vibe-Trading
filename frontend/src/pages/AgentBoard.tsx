@@ -397,7 +397,9 @@ export function AgentBoard() {
             onChange={(e) => setAgentId(e.target.value)}
             className="min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
           >
-            {agents.length === 0 ? <option value="">No agents</option> : null}
+            {agents.length === 0 ? (
+              <option value="">{loaded.agents ? "No agents" : agentsError ? "Agents not loaded" : "Loading agents…"}</option>
+            ) : null}
             {agents.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name || a.id}
