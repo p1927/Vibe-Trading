@@ -77,19 +77,39 @@ def option_order_charges(underlying: str, side: str, premium: float, units: floa
     Raises:
         ValueError: ``day`` is before the first cited rate, or the price or quantity is unusable.
     """
-    from trade_integrations.dataflows.broker_charges.calculate import calculate_leg_charges
+    from trade_integrations.dataflows.broker_charges.calculate import calculate_leg_charges, seed_freeze_quantity
 
     code = underlying.upper()
     bse_index = next((name for name in ("BANKEX", "SENSEX") if name in code), "SENSEX" if "BSESN" in code else None)
+    exchange = "BFO" if bse_index or code.endswith(".BO") else "NFO"
+    root = code.removesuffix(".NS").removesuffix(".BO").lstrip("^")
+    root = {"NSEI": "NIFTY", "NIFTY50": "NIFTY", "NSEBANK": "BANKNIFTY"}.get(root, root)
     leg = {
         "symbol": bse_index or code,
-        "exchange": "BFO" if bse_index or code.endswith(".BO") else "NFO",
+        "exchange": exchange,
+        # above this the order is sent, and billed, as several
+        "freeze_qty": seed_freeze_quantity(bse_index or root, exchange),
         "side": side,
         "price": premium,
         "quantity": units,
         "segment": "OPTION",
     }
     return calculate_leg_charges(leg, as_of=day)["total_charges"]
+
+
+def option_fill_price(side: str, theoretical: float) -> float:
+    """What an Indian option order fills at around a theoretical premium: the one-tick book of the simulator
+    (``stock_simulator.quotes``), which paper replay fills against and the advisor's replay chain quotes. A BUY
+    pays the ask, a SELL gets the bid. No percentage is added: no spread is recorded (D799).
+
+    Args:
+        side: ``BUY`` or ``SELL``.
+        theoretical: Model premium per unit, taken as the last traded price.
+    """
+    from trade_integrations.stock_simulator.quotes import tick_bid_ask, to_tick
+
+    bid, ask = tick_bid_ask(to_tick(theoretical))
+    return ask if side == "BUY" else bid
 
 
 def option_exercise_stt(intrinsic: float, units: float, day) -> float:

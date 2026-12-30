@@ -60,6 +60,12 @@ def _premium(day: int) -> float:
     return bs_price(_CLOSES[day], 24000.0, years, INR_RISK_FREE_RATE, 0.15, "call")
 
 
+def _fill(day: int, side: str) -> float:
+    """The order's price: one tick (0.05) through the premium on its tick, the simulator's book under Rs 500."""
+    tick = round(_premium(day) / 0.05) * 0.05
+    return tick + 0.05 if side == "BUY" else tick - 0.05
+
+
 def _order(turnover: float, side: str) -> float:
     """One executed NSE option order: Rs 20, sale STT 0.15%, 0.03553% exchange, Rs 10/crore SEBI,
     0.003% stamp on a buy, 18% GST on brokerage + exchange + SEBI."""
@@ -72,7 +78,7 @@ def _order(turnover: float, side: str) -> float:
 def test_nifty_option_round_trip_pays_indian_charges(tmp_path: Path) -> None:
     equity = _run(tmp_path, (_DATES[0], "open", 65), (_DATES[2], "close", 65))
 
-    bought, sold = _premium(0) * 65, _premium(2) * 65
+    bought, sold = _fill(0, "BUY") * 65, _fill(2, "SELL") * 65
     expected = 1_000_000 - bought + sold - _order(bought, "BUY") - _order(sold, "SELL")
     assert equity["equity"].iloc[-1] == pytest.approx(expected, abs=0.01)
 
@@ -80,7 +86,7 @@ def test_nifty_option_round_trip_pays_indian_charges(tmp_path: Path) -> None:
 def test_long_option_exercised_at_expiry_pays_stt_on_intrinsic(tmp_path: Path) -> None:
     equity = _run(tmp_path, (_DATES[0], "open", 65))
 
-    bought = _premium(0) * 65
+    bought = _fill(0, "BUY") * 65
     intrinsic = (24500.0 - 24000.0) * 65  # 32,500; STT 0.15% = 48.75
     expected = 1_000_000 - bought - _order(bought, "BUY") + intrinsic - 48.75
     assert equity["equity"].iloc[-1] == pytest.approx(expected, abs=0.01)
@@ -89,7 +95,7 @@ def test_long_option_exercised_at_expiry_pays_stt_on_intrinsic(tmp_path: Path) -
 def test_short_option_assigned_at_expiry_pays_no_exercise_stt(tmp_path: Path) -> None:
     equity = _run(tmp_path, (_DATES[0], "open", -65))
 
-    sold = _premium(0) * 65
+    sold = _fill(0, "SELL") * 65
     expected = 1_000_000 + sold - _order(sold, "SELL") - 500.0 * 65
     assert equity["equity"].iloc[-1] == pytest.approx(expected, abs=0.01)
 
