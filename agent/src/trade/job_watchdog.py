@@ -1,4 +1,4 @@
-"""Shared stuck-job watchdog for every file-backed job store.
+"""Shared stuck-job watchdog for every file-backed job store, and the stop-watcher check (:func:`check_stop_watch`).
 
 ``index_prediction_run_jobs.py``, ``recording_jobs.py``, and
 ``external_predictions_run_jobs.py`` each implement the identical
@@ -62,6 +62,17 @@ def reconcile_all_job_stores() -> int:
     return total
 
 
+def check_stop_watch() -> None:
+    """Phone the owner when a held position's stop watcher is down. Here because this loop runs from boot, while
+    the job executor (and its watch ticks) stays paused until someone resumes it."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.autonomous_agents.proposals import tell_unwatched_positions
+
+    tell_unwatched_positions(after_boot=False)
+
+
 def _watchdog_loop(interval_seconds: float) -> None:
     _hydrate_all()
     while not _watchdog_stop.wait(interval_seconds):
@@ -71,6 +82,10 @@ def _watchdog_loop(interval_seconds: float) -> None:
                 logger.warning("job watchdog reconciled %d job(s)", reconciled)
         except Exception:  # pragma: no cover - watchdog must never die
             logger.exception("job watchdog iteration failed")
+        try:
+            check_stop_watch()
+        except Exception:
+            logger.exception("stop watcher check failed")
 
 
 def start_job_watchdog(interval_seconds: float | None = None) -> None:
