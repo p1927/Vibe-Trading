@@ -238,7 +238,7 @@ def enqueue(ledger, account, current, data, target):
             if "defer_sales" in target.keys() and target["defer_sales"]:
                 continue
             price = fill_price(symbol, side, qty)
-            fee = calculate(fees, item.market, current.day, side, qty, price, is_etf=item.is_etf)
+            fee = calculate(fees, item.market, current.day, side, qty, price, is_etf=item.is_etf, symbol=symbol)
             cash = cash_after_fill(cash, side, qty, price, fee.total)
         else:
             buys[symbol] = qty
@@ -248,7 +248,7 @@ def enqueue(ledger, account, current, data, target):
         for symbol, qty in basket.items():
             item, bar, _ = items[symbol]
             price = fill_price(symbol, "buy", qty)
-            fee = calculate(fees, item.market, current.day, "buy", qty, price, is_etf=item.is_etf)
+            fee = calculate(fees, item.market, current.day, "buy", qty, price, is_etf=item.is_etf, symbol=symbol)
             balance = cash_after_fill(balance, "buy", qty, price, fee.total)
         return balance >= 0
 

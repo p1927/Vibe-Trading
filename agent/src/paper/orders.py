@@ -218,7 +218,8 @@ def submit(
                 required = (
                     estimate * qty
                     + calculate(
-                        params, market, time.session.day, side, qty, estimate, is_etf=instrument.is_etf
+                        params, market, time.session.day, side, qty, estimate, is_etf=instrument.is_etf,
+                        symbol=instrument.symbol,
                     ).total
                 )
             if cash < required:

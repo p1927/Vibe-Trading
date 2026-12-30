@@ -38,6 +38,24 @@ def is_india_equity(code: str) -> bool:
         return False
 
 
+def bse_exchange_txn(symbol: str, day) -> float | None:
+    """BSE cash-segment transaction rate for a ``.BO`` share on ``day``, from Trade's charge presets.
+
+    None keeps the schedule's own (NSE) rate: another symbol, a day before the first cited BSE rate,
+    or a standalone checkout without the Trade stack.
+    """
+    if not symbol.upper().endswith(".BO"):
+        return None
+    from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
+
+    if trade_repo_root() is None:
+        return None
+    ensure_trade_stack_path()
+    from trade_integrations.dataflows.broker_charges.calculate import bse_cash_exchange_rate
+
+    return bse_cash_exchange_rate(day)
+
+
 def option_order_charges(underlying: str, side: str, premium: float, units: float, day) -> float:
     """Charges of one executed Indian option order, at the rates of ``day``.
 
