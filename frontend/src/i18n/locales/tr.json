@@ -3508,6 +3508,7 @@
     "cancel": "İptal",
     "sendAdjustment": "Değişiklik talebi gönder",
     "mandateActive": "{{id}} işlem yetkisi etkin",
+    "mandateExpired": "{{id}} işlem yetkisinin süresi doldu",
     "fundedBy": "fon sağlayan",
     "noBroker": "İşlem yetkisi onaylanamıyor: bağlantının aracı kurumu eksik. Aracıdan öneriyi yeniden oluşturmasını isteyin.",
     "failedToCommit": "İşlem yetkisi onaylanamadı.",
@@ -4002,6 +4003,7 @@
       "unavailable": "Fiyatları, kurları ve hesapları kontrol edip başka bir kayıt seçin."
     },
     "page": {
+      "oldFigures": "Bu rakamlar {{time}} tarihinde okunanlardır.",
       "badge": "Yerel salt okunur · Çok hesaplı",
       "title": "Portföy",
       "subtitle": "Etkin salt okunur bağlantılar için tek değerleme. Okunamayan hesap hata olarak gösterilir ve toplama katılmaz.",

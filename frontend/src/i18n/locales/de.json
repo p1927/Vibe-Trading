@@ -3568,6 +3568,7 @@
     "cancel": "Abbrechen",
     "sendAdjustment": "Anpassung senden",
     "mandateActive": "Mandat {{id}} aktiv",
+    "mandateExpired": "Mandat {{id}} abgelaufen",
     "fundedBy": "finanziert von",
     "noBroker": "Mandat kann nicht committed werden: Connector-Broker fehlt. Agent bitten, den Vorschlag neu zu generieren.",
     "failedToCommit": "Mandat konnte nicht committed werden.",
@@ -4062,6 +4063,7 @@
       "unavailable": "Preise, Wechselkurse und Konten prüfen und einen anderen Stand wählen."
     },
     "page": {
+      "oldFigures": "Diese Werte wurden um {{time}} gelesen.",
       "badge": "Lokal & schreibgeschützt · Mehrere Konten",
       "title": "Portfolio",
       "subtitle": "Eine Bewertung über alle aktivierten schreibgeschützten Verbindungen. Ein Konto, das nicht gelesen werden kann, wird als Fehler gemeldet und bleibt aus den Summen heraus.",

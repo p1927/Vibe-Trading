@@ -62,3 +62,10 @@ describe("Simulator recording Stop", () => {
     expect(await screen.findByRole("button", { name: /Start Recording/ })).toBeInTheDocument();
   });
 });
+
+it("does not claim nothing is recording when the check failed", async () => {
+  mocked.getActiveRecording.mockReset().mockRejectedValue(new Error("502"));
+  render(<MemoryRouter><Simulator /></MemoryRouter>);
+  expect(await screen.findByText(/Recording state unknown\./)).toBeInTheDocument();
+  expect(screen.queryByText(/No recording in progress/)).toBeNull();
+});

@@ -307,3 +307,17 @@ it("marks an old confirmation closed without offering a revoked result or a new 
   expect(screen.queryByText("Result unavailable")).toBeNull();
   expect(screen.getAllByRole("button", { name: i18n.t("notices.openResult") })).toHaveLength(1);
 });
+
+it("stops saying the notification host is online once the feed cannot be re-read", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.mocked(request).mockReset().mockResolvedValueOnce(feed).mockRejectedValue(new Error("502"));
+    render(<NotificationSettings />);
+    expect(await screen.findByText(i18n.t("notices.online"))).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(8000);
+    await waitFor(() => expect(screen.queryByText(i18n.t("notices.online"))).not.toBeInTheDocument());
+    expect(screen.getByText(i18n.t("notices.loadError"))).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});

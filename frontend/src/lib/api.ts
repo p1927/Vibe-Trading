@@ -605,8 +605,8 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   return new ApiError(formatApiDetail(detail), res.status, code, structuredError ?? detail);
 }
 
-export async function request<T>(path: string, options?: RequestInit & { timeoutMs?: number }, timeoutMs?: number): Promise<T> {
-  const { headers, timeoutMs: optionTimeoutMs, ...rest } = options ?? {};
+export async function request<T>(path: string, options?: RequestInit & { timeoutMs?: number; nullable?: boolean }, timeoutMs?: number): Promise<T> {
+  const { headers, timeoutMs: optionTimeoutMs, nullable, ...rest } = options ?? {};
   const mergedHeaders: Record<string, string> = { "Content-Type": "application/json", ...authHeaders() };
   if (headers) {
     new Headers(headers).forEach((value, key) => {
@@ -631,7 +631,12 @@ export async function request<T>(path: string, options?: RequestInit & { timeout
       );
     }
 
-    return JSON.parse(text) as T;
+    const body: unknown = JSON.parse(text);
+    // A read that answers `null` has answered nothing; a screen reading a field off it showed the raw TypeError.
+    if (body === null && !nullable && (rest.method ?? "GET").toUpperCase() === "GET") {
+      throw new ApiError(`${path.split("?")[0]} returned no data (unexpected response)`, res.status);
+    }
+    return body as T;
   }, timeoutMs ?? optionTimeoutMs);
 }
 
@@ -2082,7 +2087,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   /** null = the session has no current goal (200); 404 means an unknown session. */
-  getGoal: (sid: string) => request<GoalSnapshot | null>(`/sessions/${encodeURIComponent(sid)}/goal`),
+  getGoal: (sid: string) => request<GoalSnapshot | null>(`/sessions/${encodeURIComponent(sid)}/goal`, { nullable: true }),
   updateGoal: (sid: string, body: UpdateGoalRequest) =>
     request<UpdateGoalResponse>(`/sessions/${encodeURIComponent(sid)}/goal`, {
       method: "PATCH",
@@ -3427,37 +3432,44 @@ export const api = {
   },
 
   // --- Board 2 (Agent) — 2026-08-25-dual-board-advisory-agent-ui ---
-  getAgentBoardSummary: (agentId: string) =>
-    request<AgentBoardSummary>(`/board/agent/${encodeURIComponent(agentId)}/summary`),
+  getAgentBoardSummary: async (agentId: string) => {
+    const res = await request<AgentBoardSummary>(`/board/agent/${encodeURIComponent(agentId)}/summary`);
+    if (!res?.pnl_summary || !res.alignment) throw new ApiError("/board/agent summary returned no P&L figures (unexpected response)", 200);
+    return res;
+  },
   getAgentBoardWealthCurve: (agentId: string, pricingMethod?: string) => {
     const q = pricingMethod ? `?pricing_method=${encodeURIComponent(pricingMethod)}` : "";
-    return request<AgentBoardWealthCurveResponse>(
+    return withLists("/board/agent/wealth-curve", request<AgentBoardWealthCurveResponse>(
       `/board/agent/${encodeURIComponent(agentId)}/wealth-curve${q}`,
-    );
+    ), ["points", (b) => b.points]);
   },
   getAgentBoardHindsight: (agentId: string) =>
-    request<AgentBoardHindsightSummary>(`/board/agent/${encodeURIComponent(agentId)}/hindsight`),
+    withLists("/board/agent/hindsight", request<AgentBoardHindsightSummary>(`/board/agent/${encodeURIComponent(agentId)}/hindsight`),
+      ["candidates", (b) => b.candidates], ["attribution rows", (b) => b.attribution_factor_rollup]),
   getAgentBoardHindsightCurves: (agentId: string) =>
-    request<AgentBoardHindsightCurvesResponse>(
+    withLists("/board/agent/hindsight-curves", request<AgentBoardHindsightCurvesResponse>(
       `/board/agent/${encodeURIComponent(agentId)}/hindsight-curves`,
-    ),
-  getAgentDecisionQuality: (agentId: string, horizon = "T+1d") =>
-    request<AgentDecisionQualityResponse>(
+    ), ["curves", (b) => b.curves]),
+  getAgentDecisionQuality: async (agentId: string, horizon = "T+1d") => {
+    const res = await request<AgentDecisionQualityResponse>(
       `/board/agent/${encodeURIComponent(agentId)}/decision-quality?horizon=${encodeURIComponent(horizon)}`,
-    ),
+    );
+    if (res?.metrics === undefined) throw new ApiError("/board/agent decision quality returned no metrics (unexpected response)", 200);
+    return res;
+  },
   getAgentGradedDecisions: (agentId: string, horizon = "T+1d", limit = 100) =>
-    request<AgentGradedDecisionsResponse>(
+    withLists("/board/agent/decisions", request<AgentGradedDecisionsResponse>(
       `/board/agent/${encodeURIComponent(agentId)}/decisions?horizon=${encodeURIComponent(horizon)}&limit=${limit}`,
-    ),
+    ), ["decisions", (b) => b.decisions]),
   getModelVersionTimeline: (params: { agentId?: string; weightId?: string; windowDays?: number } = {}) => {
     const search = new URLSearchParams();
     if (params.agentId) search.set("agent_id", params.agentId);
     if (params.weightId) search.set("weight_id", params.weightId);
     if (params.windowDays) search.set("window_days", String(params.windowDays));
     const qs = search.toString();
-    return request<ModelVersionTimelineResponse>(
+    return withLists("/board/model-version-timeline", request<ModelVersionTimelineResponse>(
       `/board/model-version-timeline${qs ? `?${qs}` : ""}`,
-    );
+    ), ["timeline entries", (b) => b.timeline]);
   },
   getPendingWeightProposals: (weightId?: string) => {
     const q = weightId ? `?weight_id=${encodeURIComponent(weightId)}` : "";
@@ -3512,8 +3524,7 @@ export const api = {
   // --- Board 1 (Advisory) — 2026-08-25-advisory-board-live-prediction-approve-reject-ui ---
   getAdvisoryCandidates: async () => {
     const res = await request<AdvisoryCandidatesResponse>("/board/advisory/candidates");
-    // keyed by ticker: every value must carry its candidates; a `null` body is not "no candidates"
-    if (!res) throw new ApiError("/board/advisory/candidates returned no candidates (unexpected response)", 200);
+    // keyed by ticker: every value must carry its candidates
     for (const entry of Object.values(res)) requireList(entry?.candidates, "candidates", "/board/advisory/candidates");
     return res;
   },

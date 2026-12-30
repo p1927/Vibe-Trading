@@ -143,6 +143,19 @@ const portfolioConfiguration = {
 };
 
 describe("Portfolio page", () => {
+  it("says which read the figures are from when a refresh fails", async () => {
+    mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot });
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [] });
+    mocked.getPortfolioSettings.mockResolvedValue(portfolioConfiguration);
+    mocked.getPortfolioRefreshStatus.mockResolvedValue({ status: "ok", refresh: { running: false, current: null, sources: {} } });
+    mocked.refreshPortfolio.mockRejectedValue(new ApiError("broker session expired", 403));
+    render(<Portfolio />);
+    const button = await screen.findByRole("button", { name: i18n.t("portfolio.page.refreshAll") });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByText(i18n.t("portfolio.page.oldFigures", { time: formatIst(snapshot.created_at) }))).toBeInTheDocument();
+  });
+
   it("does not present a known cash subtotal as the entire cash balance", async () => {
     mocked.getPortfolio.mockResolvedValue({ status: "ok", snapshot: {
       ...snapshot,

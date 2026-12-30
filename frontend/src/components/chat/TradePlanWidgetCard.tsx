@@ -435,7 +435,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     return planned ?? ((rec.legs || []) as Record<string, unknown>[]);
   }, [legsModified, legs, steps, rec.legs]);
 
-  // null = not answered or unreadable: shown as unavailable, never as 0.
+  // null = not answered or unreadable: shown as unavailable, never as 0. Read again when the confirm dialog
+  // opens or closes: the figure from when the card was drawn says nothing about the broker now.
   const [margin, setMargin] = useState<{ margin_inr: number; estimate?: boolean } | null>(null);
   useEffect(() => {
     let current = true;
@@ -448,7 +449,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     return () => {
       current = false;
     };
-  }, [executeOrders]);
+  }, [executeOrders, confirmOpen]);
 
   // Approve arms the agent's own plan (only the widget id is sent), so it is offered only while that plan is shown.
   const showsAgentPlan =

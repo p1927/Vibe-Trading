@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelAdapters } from "@/pages/ModelAdapters";
 import { api } from "@/lib/api";
+import i18n from "@/i18n";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -96,5 +97,6 @@ describe("ModelAdapters page", () => {
     mocked.getModelAdapters.mockRejectedValue(new Error("adapters 502"));
     render(<ModelAdapters />);
     expect(await screen.findByText("adapters 502")).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("modelAdapters.empty"))).not.toBeInTheDocument();
   });
 });

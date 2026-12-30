@@ -3568,6 +3568,7 @@
     "cancel": "Cancelar",
     "sendAdjustment": "Enviar ajuste",
     "mandateActive": "Mandato {{id}} activo",
+    "mandateExpired": "Mandato {{id}} vencido",
     "fundedBy": "financiado por",
     "noBroker": "No se puede confirmar el mandato: falta el broker del conector. Pide al agente que regenere la propuesta.",
     "failedToCommit": "Error al confirmar el mandato.",
@@ -4062,6 +4063,7 @@
       "unavailable": "Comprueba los precios, las divisas y las cuentas. Elige otra captura."
     },
     "page": {
+      "oldFigures": "Estas cifras son las leídas el {{time}}.",
       "badge": "Local y solo lectura · Varias cuentas",
       "title": "Cartera",
       "subtitle": "Una sola valoración de todas las conexiones de solo lectura activas. La cuenta que no se puede leer se marca como error y queda fuera de los totales.",

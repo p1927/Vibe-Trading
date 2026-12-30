@@ -3568,6 +3568,7 @@
     "cancel": "Cancel",
     "sendAdjustment": "Send adjustment",
     "mandateActive": "Mandate {{id}} active",
+    "mandateExpired": "Mandate {{id}} expired",
     "fundedBy": "funded by",
     "noBroker": "Cannot commit mandate: connector broker is missing. Ask the agent to regenerate the proposal.",
     "failedToCommit": "Failed to commit mandate.",
@@ -4062,6 +4063,7 @@
       "unavailable": "Check prices, FX rates and account selection, then choose another snapshot."
     },
     "page": {
+      "oldFigures": "These figures are the ones read {{time}}.",
       "badge": "Local read-only · Multi-account",
       "title": "Portfolio",
       "subtitle": "One valuation across the enabled read-only connections. An account that cannot be read is reported as an error and left out of the totals.",

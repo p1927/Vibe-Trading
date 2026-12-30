@@ -54,6 +54,15 @@ describe("TradePlanWidgetCard order safety", () => {
     expect(screen.getByText("Max P / Max L are at the plan's prices, before charges.")).toBeTruthy();
   });
 
+  it("reads the margin again when the confirm dialog opens, and drops the old figure if that fails", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "getTradeMargin").mockResolvedValueOnce({ margin_inr: 12345 }).mockRejectedValue(new ApiError("session expired", 403));
+    render(<TradePlanWidgetCard widget={planWidget} />);
+    await waitFor(() => expect(screen.getByText(/Margin required: .*12,345/)).toBeTruthy());
+    fireEvent.click(await screen.findByText("Execute (Paper)"));
+    await waitFor(() => expect(screen.getByText(/Margin required: unavailable/)).toBeTruthy());
+  });
+
   it("says when the margin is the paper simulator's estimate", async () => {
     vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
     vi.spyOn(api, "getTradeMargin").mockResolvedValue({ margin_inr: 12345, estimate: true });

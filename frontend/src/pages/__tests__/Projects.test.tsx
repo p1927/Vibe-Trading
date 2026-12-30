@@ -80,6 +80,13 @@ function renderAt(path: string) {
 }
 
 describe("Projects page", () => {
+  it("does not claim there are no projects when the list could not be read", async () => {
+    apiMock.listProjects.mockRejectedValue(new ApiError("list unavailable", 502));
+    renderAt("/projects");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(i18n.t("projects.emptyTitle"))).not.toBeInTheDocument());
+  });
+
   beforeAll(async () => { await i18n.changeLanguage("en"); });
   beforeEach(() => {
     Object.values(apiMock).forEach((mock) => mock.mockReset());
