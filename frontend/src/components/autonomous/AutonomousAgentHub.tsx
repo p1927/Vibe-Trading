@@ -243,6 +243,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
   const [stackHealth, setStackHealth] = useState<AutonomousStackHealth | undefined>();
   const [loading, setLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
+  const [halting, setHalting] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   // The one poller of GET /live/status (D306), with its latest-wins and stale-error handling.
   const { liveStatus, error: liveStatusError, refresh: refreshLiveStatus } = useLiveStatus();
@@ -413,6 +414,28 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     }
   };
 
+  // The same global kill switch as the chat panel's Halt (D306); the banner below shows it and lifts it.
+  const handleHaltAll = async () => {
+    const ok = await confirm({
+      title: "Halt all agents?",
+      description:
+        "Turns on the global kill switch: no agent places a new order, paper or live, until you clear it. Exits and loss checks still run, and no agent or position is removed. A running OAuth live runner also cancels its resting orders, and closes positions if its mandate says so.",
+      confirmLabel: "Halt all",
+      tone: "destructive",
+    });
+    if (!ok) return;
+    setHalting(true);
+    try {
+      await api.haltLive(undefined, undefined, "Halt all agents (Autonomous page)");
+      toast.success("All agents halted");
+      await refreshLiveStatus();
+    } catch (err) {
+      toast.error(errorText(err, "Halt failed - agents may still place orders"));
+    } finally {
+      setHalting(false);
+    }
+  };
+
   const canClearAll =
     agents.length > 0 ||
     stackHealth?.paper_session_enabled ||
@@ -429,21 +452,35 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
             Persistent trading agents — Nautilus watches, Vibe decides, OpenAlgo executes.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleClearAll()}
-          disabled={loading || clearing || !canClearAll}
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-            canClearAll
-              ? "border-red-500/40 text-red-700 hover:bg-red-500/10"
-              : "border-border text-muted-foreground",
-            (loading || clearing) && "opacity-60",
+        <div className="flex flex-wrap items-center gap-2">
+          {/* A halted snapshot that can no longer be read may be stale: keep the button. */}
+          {(!liveStatus?.global_halted || liveStatusError) && (
+            <button
+              type="button"
+              onClick={() => void handleHaltAll()}
+              disabled={halting}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+            >
+              <OctagonX className="h-3.5 w-3.5" />
+              {halting ? "Halting…" : "Halt all agents"}
+            </button>
           )}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          {clearing ? "Clearing…" : "Clear all agents"}
-        </button>
+          <button
+            type="button"
+            onClick={() => void handleClearAll()}
+            disabled={loading || clearing || !canClearAll}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+              canClearAll
+                ? "border-red-500/40 text-red-700 hover:bg-red-500/10"
+                : "border-border text-muted-foreground",
+              (loading || clearing) && "opacity-60",
+            )}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {clearing ? "Clearing…" : "Clear all agents"}
+          </button>
+        </div>
       </div>
 
       {liveStatus?.global_halted && (

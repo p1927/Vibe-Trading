@@ -136,3 +136,32 @@ describe("an old stored forecast", () => {
     expect(text({ ...base, as_of: new Date().toISOString() } as IndexPredictionArtifact)).not.toContain("not current");
   });
 });
+
+describe("PredictionSummary walk-forward hit rate", () => {
+  it("says it scores the macro model only, not the headline", () => {
+    const t = text({ ...base, accuracy: { direction_hit_rate_walk_forward: 0.55, eval_count: 120 } } as IndexPredictionArtifact);
+    expect(t).toContain("macro model only");
+  });
+});
+
+describe("PredictionSummary headline walk-forward", () => {
+  const artifact = (horizon_days: number) =>
+    ({
+      ...base,
+      horizon: { days: 14 },
+      accuracy: {
+        headline_walk_forward: { direction_hit_rate: 0.5, direction_calls: 80, eval_count: 90, hybrid_eval_count: 12, horizon_days },
+      },
+    }) as unknown as IndexPredictionArtifact;
+
+  it("shows the headline's score with what it covers", () => {
+    const t = text(artifact(14));
+    expect(t).toContain("Headline walk-forward: 50% of 80 directional calls");
+    expect(t).toContain("stock-by-stock part on 12 of 90 days");
+    expect(t).toContain("overnight gap not scored");
+  });
+
+  it("is not shown beside a forecast of another horizon", () => {
+    expect(text(artifact(5))).not.toContain("Headline walk-forward");
+  });
+});

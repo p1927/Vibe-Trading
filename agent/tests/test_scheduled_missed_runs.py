@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from src.scheduled_research.executor import ScheduledResearchExecutor
+from src.scheduled_research.lifecycle import recover_scheduler_jobs_on_stack_boot
 from src.scheduled_research.missed_runs import record_missed_runs
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob
 from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY
@@ -125,3 +129,26 @@ def test_a_skipped_run_is_rolled_up_as_skipped(tmp_path, monkeypatch) -> None:
 
     assert [r.status for r in rollups] == ["skipped"]
     assert not rollups[0].silent_failure()
+
+
+@pytest.mark.parametrize("recover", ["stack_boot", "executor_start"])
+def test_an_outage_after_an_interrupted_run_is_still_recorded(tmp_path, monkeypatch, recover) -> None:
+    """Crash mid-run, boot three days later: recovery advances past the gap, so it must record it first."""
+    monkeypatch.setattr("trade_integrations.observability.hooks.safe_emit", lambda *a, **k: None)
+    store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+    now = int(time.time() * 1000)
+    due = now - 3 * _DAY - 5
+    store.create(
+        ScheduledResearchJob(
+            id="snap", prompt="snapshot", schedule=str(_DAY), next_run_at=due, status=JobStatus.RUNNING,
+            created_at=0, config={"job_type": "oi_snapshot"}, last_run_at=due,
+        )
+    )
+    if recover == "stack_boot":
+        recover_scheduler_jobs_on_stack_boot(store)
+    else:
+        ScheduledResearchExecutor(store, lambda job: None, now_fn=lambda: now).recover_stale_running(startup=True)
+
+    job = store.get("snap")
+    assert job.next_run_at > now
+    assert job.config["_missed_runs"]["count"] == 3

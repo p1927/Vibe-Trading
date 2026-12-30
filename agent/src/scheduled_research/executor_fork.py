@@ -23,6 +23,7 @@ from src.scheduled_research.job_tier_policy import (
     is_collection_job,
     is_operational_tier_job,
 )
+from src.scheduled_research.missed_runs import record_missed_runs
 from src.scheduled_research.models import DeliveryRecord, JobStatus, ScheduledResearchJob
 from src.scheduled_research.run_outcome import (
     LAST_RESULT_CONFIG_KEY,
@@ -266,6 +267,7 @@ class ForkExecutorBehaviour:
             job.execution_result = "interrupted"
             job.delivery = DeliveryRecord()
         if advance or not is_user_research(job):
+            record_missed_runs(job, now)  # before the advance, which would hide the slots of an outage
             try:
                 job.next_run_at = next_due(job.schedule, now, job.timezone)
             except Exception:
@@ -299,6 +301,7 @@ class ForkExecutorBehaviour:
                 # run, so the job goes back on its schedule. No failure recorded.
                 job.status = JobStatus.PENDING
                 job.config.pop("_cancel_requested", None)
+                record_missed_runs(job, now)
                 try:
                     job.next_run_at = next_due(job.schedule, now, job.timezone)
                 except Exception:

@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { AutonomousAgentHub } from "../AutonomousAgentHub";
 import { AutonomousAgentCard } from "../AutonomousAgentCard";
 import { api, type AutonomousAgentInstance } from "@/lib/api";
+import { LIVE_STATUS_POLL_INTERVAL_MS } from "@/hooks/useLiveStatus";
 
 // Lifting a halt is only ever done by a human after a second, explicit confirmation that says what is being
 // cleared (D306: one confirm path - the Agent chat panel, the Hub banner and the agent card all use it).
@@ -32,6 +33,49 @@ describe("lifting a live-trading halt always needs the second confirmation", () 
     fireEvent.click(screen.getByRole("button", { name: /Clear kill switch/ }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, resume" }));
     await waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
+  });
+
+  it("Hub with no OAuth runtime: Halt all agents asks first, then turns the kill switch on and shows it", async () => {
+    vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [] } as never);
+    let halted = false;
+    vi.spyOn(api, "getLiveStatus").mockImplementation(async () => ({ global_halted: halted, brokers: [] }) as never);
+    const halt = vi.spyOn(api, "haltLive").mockImplementation(async () => {
+      halted = true;
+      return { halted: true } as never;
+    });
+    render(<MemoryRouter><AutonomousAgentHub onCreateAgent={() => {}} /></MemoryRouter>);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Halt all agents" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/no agent places a new order.*Exits and loss checks still run/);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(halt).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Halt all agents" }));
+    fireEvent.click(screen.getByRole("button", { name: "Halt all" }));
+    expect(await screen.findByText("Global kill switch on")).toBeInTheDocument();
+    expect(halt).toHaveBeenCalledTimes(1);
+    expect(halt.mock.calls[0][1]).toBeUndefined(); // global, not one broker
+    expect(screen.queryByRole("button", { name: "Halt all agents" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Clear kill switch/ })).toBeInTheDocument();
+  });
+
+  it("a halted snapshot that can no longer be read keeps Halt all agents on offer", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [] } as never);
+      vi.spyOn(api, "getLiveStatus")
+        .mockResolvedValueOnce({ global_halted: true, brokers: [] } as never)
+        .mockRejectedValue(new Error("boom"));
+      render(<MemoryRouter><AutonomousAgentHub onCreateAgent={() => {}} /></MemoryRouter>);
+      await screen.findByText("Global kill switch on");
+      expect(screen.queryByRole("button", { name: "Halt all agents" })).toBeNull();
+      await vi.advanceTimersByTimeAsync(LIVE_STATUS_POLL_INTERVAL_MS);
+      await screen.findByTestId("live-status-error");
+      // The switch may have been cleared elsewhere since that read.
+      expect(screen.getByRole("button", { name: "Halt all agents" })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const agent = (overrides: Partial<AutonomousAgentInstance>) =>
