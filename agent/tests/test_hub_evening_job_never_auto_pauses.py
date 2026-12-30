@@ -1,4 +1,4 @@
-"""The evening maintenance job takes both nightly backups, so another failing step must not pause it (Trade D883)."""
+"""The evening maintenance job takes both nightly backups, so another failing step must not pause it (Trade backlog 2026-12-30-backup-job-pauses-with-other-steps)."""
 
 from __future__ import annotations
 
