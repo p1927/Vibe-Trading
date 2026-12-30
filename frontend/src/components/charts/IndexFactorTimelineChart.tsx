@@ -3,7 +3,7 @@ import { initEChart } from "@/lib/echarts";
 import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import type { IndexFactorHistoryPoint } from "@/lib/api";
-import { pivotFactorHistoryWide, niftyPctChangeSeries, niftyCloseAt, fmtNiftyLevel } from "@/lib/factorHistoryUtils";
+import { pivotFactorHistoryWide, niftyPctChangeSeries, niftyCloseAt, fmtNiftyLevel, lastReadingDates } from "@/lib/factorHistoryUtils";
 
 const NIFTY_COLOR = "#1e293b";
 import { LoadFailed } from "@/components/prediction/LoadFailed";
@@ -212,6 +212,9 @@ export function IndexFactorTimelineChart({
   return (
     <div className="space-y-1">
       <div ref={ref} style={{ height }} className="rounded-xl border bg-card p-2" />
+      <p className="text-[10px] text-muted-foreground" data-testid="drift-as-of">
+        Latest reading: {lastReadingDates(wide, keys, LABELS)}
+      </p>
       {coverageNotes?.length ? (
         <ul className="text-[10px] text-amber-700 dark:text-amber-400">
           {coverageNotes.map((n, i) => (
