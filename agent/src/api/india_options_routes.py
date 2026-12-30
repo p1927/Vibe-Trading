@@ -187,6 +187,10 @@ async def _fetch_live_multi_expiry_batch(
     return results, None
 
 
+class _NoForecastContext(RuntimeError):
+    """No forecast has been run yet: an ordinary first-run state, said to the user rather than logged as a crash."""
+
+
 def _quantile_forecast_for_pop(ticker: str, horizon_days: int):
     """Module 3's forecast for the POP overlay — prefers the cheap, already-
     persisted `reinference_trigger` snapshot (module 3 step 5) when it matches
@@ -216,7 +220,7 @@ def _quantile_forecast_for_pop(ticker: str, horizon_days: int):
 
     ctx = context_from_hub(ticker, horizon_days=horizon_days)
     if ctx is None:
-        raise RuntimeError(f"no cached forecast context available for {ticker}")
+        raise _NoForecastContext(f"no cached forecast context available for {ticker}: run an analysis on the Prediction tab first")
     tracks = run_all_tracks(ctx, track_ids=["quantile_fusion"])
     fusion = tracks.get("quantile_fusion")
     if fusion is None or not fusion.available or not fusion.quantiles:
@@ -394,7 +398,7 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             event_risks = await asyncio.to_thread(
                 event_window_for_ticker, ticker.strip().upper(), expiry_days
             )
-        except ValueError as exc:
+        except (ValueError, _NoForecastContext) as exc:
             return JSONResponse(status_code=400, content={"ok": False, "error": str(exc)})
         except Exception:  # noqa: BLE001 — never leak a stack frame to clients
             logger.exception("pop-overlay computation failed (ticker=%s)", ticker)
@@ -451,6 +455,7 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
 
         try:
             from trade_integrations.dataflows.options_research.market import (
+                INELIGIBLE_REASON_TEXT,
                 options_research_ineligible_reason,
                 resolve_options_instrument,
             )
@@ -461,7 +466,7 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             if ineligible:
                 return JSONResponse(
                     status_code=400,
-                    content={"ok": False, "error": f"{ticker_norm} is not eligible for options research ({ineligible})"},
+                    content={"ok": False, "error": f"{ticker_norm} is not eligible for options research: {INELIGIBLE_REASON_TEXT.get(ineligible, ineligible)}"},
                 )
             instrument = await asyncio.to_thread(resolve_options_instrument, ticker_norm)
         except Exception as exc:  # noqa: BLE001 — never leak a stack frame to clients

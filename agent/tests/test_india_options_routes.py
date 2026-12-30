@@ -1088,3 +1088,10 @@ def test_pop_overlay_passes_the_chain_lot_size_so_charges_are_per_order(
     client.get("/options/india/pop-overlay", params={"ticker": "NIFTY"})
 
     assert seen.get("lot_size") == 75
+
+
+def test_ineligible_reasons_are_worded_for_every_code():
+    from trade_integrations.dataflows.options_research.market import INELIGIBLE_REASON_TEXT
+
+    assert set(INELIGIBLE_REASON_TEXT) == {"fno_registry_unpopulated", "not_fno_eligible", "us_market"}
+    assert not any("_" in text for text in INELIGIBLE_REASON_TEXT.values())
