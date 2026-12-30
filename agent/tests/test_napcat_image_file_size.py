@@ -16,6 +16,7 @@ import pytest
 pytest.importorskip("aiohttp")
 pytest.importorskip("websockets")
 
+from src.channels.bus.queue import MessageBus
 from src.channels.napcat import NapcatChannel, NapcatConfig
 
 
@@ -24,7 +25,7 @@ def _make_channel(monkeypatch: pytest.MonkeyPatch) -> tuple[NapcatChannel, list[
 
     monkeypatch.setattr(napcat_mod, "validate_url_target", lambda url, **kwargs: (True, ""))
 
-    channel = NapcatChannel(NapcatConfig(enabled=True), bus=None)
+    channel = NapcatChannel(NapcatConfig(enabled=True), bus=MessageBus())
     channel._http = object()  # non-None; download itself fails gracefully and is irrelevant here
 
     received: list[dict] = []

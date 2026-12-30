@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 _INBOUND_ID_KEYS = ("dedupe_id", "callback_query_id", "interaction_id", "event_id", "message_id")
 # ponytail: newest N ids, rewritten whole on each message; a platform replaying more than N
 # messages at once would get the oldest through, then move to an append-only log.
-_MAX_SEEN_INBOUND = 5000
+_MAX_SEEN_INBOUND = 10000  # a message can take two: its adapter's claim and the publish
 
 
 class MessageBus:
@@ -49,6 +49,12 @@ class MessageBus:
             return
         await self.inbound.put(msg)
 
+    def delivered_before(self, channel: str, scope: str, message_id: str, *, record: bool = True) -> bool:
+        """Whether this platform id was already taken; an adapter asks before its own side effects
+        (downloads, reactions, acks, pairing codes). ``record=False`` only looks."""
+        # "seen:" keeps an adapter's claim apart from publish_inbound's (channel, chat_id, id) of the same message.
+        return self._seen_key(json.dumps([channel, f"seen:{scope}", str(message_id)]), record)
+
     def _is_redelivery(self, msg: InboundMessage) -> bool:
         for name in _INBOUND_ID_KEYS:
             value = msg.metadata.get(name)
@@ -56,10 +62,14 @@ class MessageBus:
                 break
         else:
             return False
-        key = json.dumps([msg.channel, msg.chat_id, str(value)])
+        # Recorded before the agent runs: a turn cut short may already have sent its order.
+        return self._seen_key(json.dumps([msg.channel, msg.chat_id, str(value)]), True)
+
+    def _seen_key(self, key: str, record: bool) -> bool:
         if key in self._seen:
             return True
-        # Recorded before the agent runs: a turn cut short may already have sent its order.
+        if not record:
+            return False
         self._seen[key] = None
         while len(self._seen) > _MAX_SEEN_INBOUND:
             del self._seen[next(iter(self._seen))]

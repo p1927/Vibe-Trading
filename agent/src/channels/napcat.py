@@ -77,7 +77,6 @@ class NapcatChannel(BaseChannel):
         self._media_root: Path = get_media_dir("napcat")
         self._self_id: int | None = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
-        self._processed_ids: deque[int] = deque(maxlen=2000)
         self._bot_outbound_ids: deque[int] = deque(maxlen=2000)
         self._background_tasks: set[asyncio.Task[None]] = set()
 
@@ -234,10 +233,8 @@ class NapcatChannel(BaseChannel):
 
     async def _on_message(self, ev: dict[str, Any]) -> None:
         msg_id = ev.get("message_id")
-        if isinstance(msg_id, int):
-            if msg_id in self._processed_ids:
-                return
-            self._processed_ids.append(msg_id)
+        if isinstance(msg_id, int) and self.bus.delivered_before(self.name, "", msg_id):
+            return
 
         message_type = ev.get("message_type")
         user_id = ev.get("user_id")
