@@ -137,7 +137,14 @@ def get_forecast_engine_evaluation(
         return ForecastEngineEvaluationResponse(
             status="ok", available=False, ticker=key, recipe_name=recipe_name, message="no evaluation yet"
         )
-    return _evaluation_response(artifact)
+    from trade_integrations.dataflows.index_research.prediction_algorithms.evaluator.scoreboard import (
+        scoreboard_too_old,
+    )
+
+    # only the latest one can be stale (a named run is a chosen past window): the one computed-report age rule
+    response = _evaluation_response(artifact)
+    response.stale = scoreboard_too_old({"as_of": artifact.generated_at})
+    return response
 
 
 def _evaluation_response(artifact: Any) -> ForecastEngineEvaluationResponse:

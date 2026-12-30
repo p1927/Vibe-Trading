@@ -58,6 +58,9 @@ export function EquationCard({ prediction, spot, horizonDays = 14, signals }: Pr
     return spot * (1 + ret / 100);
   }, [spot, prediction?.expected_return_pct]);
 
+  // An unserved model stores no terms and a 0 intercept: that is no macro reading, not a 0.0000 one.
+  const noTerms = sorted.length === 0 && !eq?.intercept && !prediction?.raw_macro_delta_pct;
+
   const expandedPoly = useMemo(() => {
     const intercept = eq?.intercept;
     const parts = sorted
@@ -85,7 +88,9 @@ export function EquationCard({ prediction, spot, horizonDays = 14, signals }: Pr
         Prediction equation
       </p>
       <p className="mt-2 font-mono text-[11px] leading-relaxed text-muted-foreground">{eq.form}</p>
-      <p className="mt-2 font-mono text-[12px] leading-relaxed">{expandedPoly}</p>
+      <p className="mt-2 font-mono text-[12px] leading-relaxed">
+        {noTerms ? `ΔNifty_${horizonDays}d: — (the macro model has no terms, so it gives no reading)` : expandedPoly}
+      </p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div className="text-[11px]">
           <span className="text-muted-foreground">Implied Nifty ({horizonDays}d)</span>
@@ -108,7 +113,7 @@ export function EquationCard({ prediction, spot, horizonDays = 14, signals }: Pr
         <div className="text-[11px]">
           <span className="text-muted-foreground">Macro polynomial (before caps and overlays)</span>
           <p className="font-medium tabular-nums">
-            {formatSignedPercent(prediction?.raw_macro_delta_pct)}
+            {noTerms ? "— (no terms)" : formatSignedPercent(prediction?.raw_macro_delta_pct)}
           </p>
         </div>
         {(

@@ -48,3 +48,24 @@ def test_old_forecast_is_marked_and_a_later_one_is_hidden_in_replay(tmp_path, mo
     monkeypatch.setattr(predictor, "replay_instant", lambda: datetime(2026, 9, 1, 11, tzinfo=timezone.utc))
     body = _get("forecast-engine-latest")
     assert not body["available"] and "after the replayed date" in body["message"]
+
+
+def test_only_the_latest_evaluation_is_marked_old(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TRADE_STACK_HUB_DIR", str(tmp_path))
+    old = fe.EvaluationArtifact("NIFTY", "r", "v1", "ck", 5, "2026-01-05T00:00:00+00:00", 1, 0, 1.0, 2.0, True, -1.0, _OBS)
+    fe.write_evaluation_artifact(old)
+    runs = fe._runs_dir("NIFTY", "r")
+    runs.mkdir(parents=True)
+    (runs / "ok.json").write_text(fe.strict_dumps({**old.to_dict(), "run_id": "ok"}), encoding="utf-8")
+    assert _get("forecast-engine-evaluation")["stale"] is True
+    assert _get("forecast-engine-run-detail", run_id="ok")["stale"] is False
+
+
+def test_index_artifact_carries_the_runs_headlines(tmp_path, monkeypatch) -> None:
+    """The page counts them: without the field it always said the run had no headlines."""
+    from trade_integrations.context import hub
+    from src.trade.hub_bridge import _index_doc_to_panel
+
+    doc = hub._index_doc_from_json({"ticker": "NIFTY", "as_of": "2026-12-29T05:00:00+00:00",
+                                    "news_impact": {"items": [{"title": "x"}]}})
+    assert _index_doc_to_panel(doc)["news_impact"]["items"] == [{"title": "x"}]

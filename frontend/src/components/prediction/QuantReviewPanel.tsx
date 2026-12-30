@@ -95,7 +95,7 @@ export function QuantReviewPanel({ ticker = "NIFTY", horizonDays = 14 }: Props) 
             <div>
               <span className="text-muted-foreground">TA consensus: </span>
               <span className={cn("font-medium uppercase", directionTone(review.ta_consensus?.direction))}>
-                {review.ta_consensus?.direction ?? "—"}
+                {review.ta_consensus?.direction ?? "unknown (no current technical reading)"}
               </span>
             </div>
             {review.active_strategy_profile ? (

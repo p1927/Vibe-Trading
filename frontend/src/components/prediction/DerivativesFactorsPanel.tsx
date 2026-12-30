@@ -21,6 +21,11 @@ const LABELS: Record<string, string> = {
   fii_fut_long_short_ratio: "FII index fut long/short",
 };
 
+/** Unitless ratios (about 0.3 to 3): on the ₹ crore axis every one of them drew as a flat line at 0. */
+const RATIOS = new Set(["nifty_pcr", "fii_idx_opt_put_call_short_ratio", "fii_fut_long_short_ratio"]);
+// none of them the theme's blue, which is Nifty 50's line
+const FACTOR_COLORS = ["#f97316", "#a855f7", "#14b8a6", "#ec4899", "#84cc16", "#eab308"];
+
 interface Props {
   days?: number;
   onLoadState?: (pointCount: number, error: string | null) => void;
@@ -99,6 +104,7 @@ export function DerivativesFactorsPanel({ days = 365, onLoadState }: Props) {
 
     const hasData = factors.some((f) => (byFactor.get(f)?.size ?? 0) > 0);
     const hasNifty = niftyByDate.size > 0;
+    const hasRatio = factors.some((f) => RATIOS.has(f) && (byFactor.get(f)?.size ?? 0) > 0);
 
     if (!hasData && !hasNifty) return null;
 
@@ -127,11 +133,12 @@ export function DerivativesFactorsPanel({ days = 365, onLoadState }: Props) {
         },
       },
       legend: {
+        type: "scroll", // one row at any width: wrapped, it covered the plot and the axis names on a phone
         data: legendData,
         top: 0,
         textStyle: { color: theme.textColor, fontSize: 10 },
       },
-      grid: { left: 52, right: hasNifty ? 56 : 24, top: 36, bottom: 28 },
+      grid: { left: hasRatio ? 84 : 52, right: hasNifty ? 56 : 24, top: 48, bottom: 28 },
       xAxis: {
         type: "category" as const,
         data: dates.map((d) => d.slice(5)),
@@ -141,7 +148,7 @@ export function DerivativesFactorsPanel({ days = 365, onLoadState }: Props) {
         {
           type: "value" as const,
           scale: true,
-          name: "Flows / PCR",
+          name: "Flows ₹ Cr",
           nameTextStyle: { fontSize: 9, color: theme.textColor },
           axisLabel: { fontSize: 9, color: theme.textColor },
         },
@@ -162,14 +169,27 @@ export function DerivativesFactorsPanel({ days = 365, onLoadState }: Props) {
               },
             ]
           : []),
+        {
+          type: "value" as const,
+          scale: true,
+          show: hasRatio,
+          name: "Ratio",
+          position: "left" as const,
+          offset: 52,
+          nameTextStyle: { fontSize: 9, color: theme.textColor },
+          axisLabel: { fontSize: 9, color: theme.textColor },
+          splitLine: { show: false },
+        },
       ],
       series: [
-        ...factors.map((factor) => ({
+        ...factors.map((factor, i) => ({
           name: LABELS[factor] || factor,
           type: "line" as const,
           showSymbol: false,
           smooth: true,
-          yAxisIndex: 0,
+          yAxisIndex: RATIOS.has(factor) ? (hasNifty ? 2 : 1) : 0,
+          lineStyle: { width: 1.5, color: FACTOR_COLORS[i % FACTOR_COLORS.length] },
+          itemStyle: { color: FACTOR_COLORS[i % FACTOR_COLORS.length] },
           data: dates.map((d) => byFactor.get(factor)?.get(d) ?? null),
         })),
         ...(hasNifty

@@ -19,6 +19,11 @@ export function scenarioDocToWidget(scenario: Record<string, unknown>): TradePla
     fan_band: scenario.fan_band as TradePlanWidget["fan_band"],
     scenario_id: String(scenario.scenario_id ?? ""),
     pipeline_as_of: String(scenario.pipeline_as_of ?? ""),
-    plan_status: scenario.status === "partial" ? "partial" : "ready",
+    plan_status: scenario.status === "partial" || scenario.status === "error" ? "partial" : "ready",
+    // the same place the agent's widget carries them (scenario_tools): a reload must not read as a clean run
+    meta: {
+      scenario_warnings: scenario.warnings as string[] | undefined,
+      scenario_errors: scenario.errors as string[] | undefined,
+    },
   };
 }

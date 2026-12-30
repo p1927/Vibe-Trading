@@ -536,6 +536,7 @@ class ForecastEngineEvaluationResponse(BaseModel):
     passes_gate: bool = False
     gate_upper_bound: float = 0.0
     observations: List[Dict[str, Any]] = Field(default_factory=list)
+    stale: bool = False  # the latest evaluation was computed more than a trading session ago
     message: str = ""
 
 

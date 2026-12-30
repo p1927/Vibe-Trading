@@ -35,6 +35,14 @@ export function ExecutionBacktestPanel() {
         </p>
       ) : (
         <>
+          {report.stale_reason ? (
+            <p
+              className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200"
+              data-testid="execution-backtest-stale"
+            >
+              Old result: {report.stale_reason}. The figures below are not current.
+            </p>
+          ) : null}
           <p className="tabular-nums">
             Threshold {report.best_threshold} chosen on {report.selection_rows} windows; hold-out ({report.eval_rows} windows):{" "}
             {holdout ? `net ${pct(holdout.net_return_pct)}, gross ${pct(holdout.gross_return_pct)}, ${holdout.trades} trades` : "too few rows"}

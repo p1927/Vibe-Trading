@@ -40,7 +40,7 @@ function TriggerRow({
     >
       <p className="text-[11px] font-medium leading-snug">{label}</p>
       <p className="mt-0.5 text-[10px] text-muted-foreground">
-        {item.kind === "headline" || item.kind === "material" ? "News" : item.kind ?? "Event"}
+        {["headline", "material", "verified_headline"].includes(item.kind ?? "") ? "News" : item.kind ?? "Event"}
         {factor ? ` · drives ${factor}` : ""}
         {item.date ? ` · ${formatIstDate(item.date)}` : ""}
         {item.days_from_now != null ? ` · D+${item.days_from_now}` : ""}

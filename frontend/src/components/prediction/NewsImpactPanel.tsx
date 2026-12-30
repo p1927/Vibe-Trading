@@ -335,6 +335,13 @@ export function NewsImpactPanel({
           </p>
         ))}
 
+      {report?.top_factors_error ? (
+        // a failed ranking read is not "no factor is moving Nifty"
+        <p className="text-[11px] text-red-600 dark:text-red-400">
+          Factor ranking could not be computed (the news hub read failed) — factors are unknown, not absent.
+        </p>
+      ) : null}
+
       {report?.top_factors && report.top_factors.length ? (
         <div className="rounded-lg border bg-muted/10 px-3 py-2 text-[11px]">
           <p className="font-medium text-foreground">Top factors moving NIFTY</p>

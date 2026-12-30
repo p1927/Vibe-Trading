@@ -60,7 +60,7 @@ describe("prediction tab second walk", () => {
     const wf = render(<PredictionSummary artifact={artifact({ accuracy: { direction_hit_rate_walk_forward: 0.6 } })} />);
     expect(wf.container.textContent).toContain("Direction accuracy (OOS)");
     const learning = render(<PredictionLearningPanel artifact={artifact({})} history={[]} horizonDays={7} />);
-    expect(learning.container.textContent).toContain("0 of 0 7d forecasts in ledger matured");
+    expect(learning.container.textContent).toContain("0 of the latest 0 7d forecasts in ledger matured");
     expect(bandSourceLabel(null)).toBe("width not recorded for this run");
   });
 });

@@ -161,6 +161,11 @@ export function ForecastEnginePredictedVsActualChart({ ticker = "NIFTY", recipe,
         </p>
       ) : (
         <>
+          {evaluation.stale ? (
+            <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+              Old backtest: computed {formatIst(evaluation.generated_at)}, more than a trading session ago.
+            </p>
+          ) : null}
           <div ref={ref} className="mt-3 h-[220px] w-full" />
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
             <div>

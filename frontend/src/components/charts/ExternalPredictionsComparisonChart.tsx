@@ -98,7 +98,7 @@ export function ExternalPredictionsComparisonChart({ snapshot, horizonDays, repl
         textStyle: { fontSize: 11, color: theme.textColor, fontWeight: 600 },
         subtextStyle: { fontSize: 9, color: theme.textColor, opacity: 0.75 },
       },
-      grid: { left: 48, right: 12, top: items.some((item) => item.mismatch) ? 52 : 36, bottom: 48 },
+      grid: { left: 48, right: 12, top: items.some((item) => item.mismatch) ? 62 : 36, bottom: 56 },
       tooltip: {
         trigger: "axis",
         backgroundColor: theme.tooltipBg,
@@ -125,7 +125,8 @@ export function ExternalPredictionsComparisonChart({ snapshot, horizonDays, repl
       xAxis: {
         type: "category",
         data: labels,
-        axisLabel: { fontSize: 9, color: theme.textColor, rotate: labels.length > 4 ? 25 : 0 },
+        // every bar is named: by default a narrow chart drops alternate names
+        axisLabel: { fontSize: 9, color: theme.textColor, interval: 0, rotate: labels.length > 2 ? 30 : 0 },
       },
       yAxis: {
         type: "value",
