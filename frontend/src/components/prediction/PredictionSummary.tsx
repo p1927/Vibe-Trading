@@ -31,6 +31,14 @@ export function rangeHeldLabel(accuracy: { range_held_rate?: number | null; rang
   return n >= 10 && rate != null ? ` · held ${Math.round(rate * 100)}% of ${n} past forecasts` : "";
 }
 
+/** What always calling the commoner side scores on the same rows, and whether the rate beats it. */
+export function naiveBaseline(rate: number | null | undefined, upRate: number | null | undefined): string {
+  if (rate == null || upRate == null) return "";
+  const side = upRate >= 0.5 ? "up" : "down";
+  const naive = Math.max(upRate, 1 - upRate);
+  return ` (always saying ${side}: ${Math.round(naive * 100)}%${Math.round(rate * 100) <= Math.round(naive * 100) ? ", no better" : ""})`;
+}
+
 interface CardProps {
   label: string;
   value: string;
@@ -99,12 +107,14 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       ? `Live ledger · ${sampleCount} matured forecasts (all horizons) · MAE ${ledger.mae != null ? `${ledger.mae.toFixed(2)}%` : "—"} (${ledger.maeSpan}${ledger.zeroMae != null ? `; forecasting no move: ${ledger.zeroMae.toFixed(2)}%` : ""})${walkForwardHit == null && ledger.hitRate != null ? ` · hit rate (${ledger.hitSpan}${ledger.hitCalls != null ? `, on ${ledger.hitCalls} directional calls` : ""}${ledger.upRate != null ? `; market rose in ${Math.round(ledger.upRate * 100)}% of them` : ""})` : ""}`
       : null;
   const walkForwardLine =
-    walkForwardHit != null && evalCount != null && Number(evalCount) > 0 ? `Walk-forward OOS (macro model only, not the full headline) · ${evalCount} eval rows` : null;
+    walkForwardHit != null && evalCount != null && Number(evalCount) > 0
+      ? `Walk-forward OOS (macro model only, not the full headline) · ${evalCount} eval rows${naiveBaseline(walkForwardHit, accuracy.outcome_up_rate_walk_forward)}`
+      : null;
   // The headline's own replayed score, only for the horizon it was measured at; says what it could not replay.
   const headlineWf = accuracy.headline_walk_forward;
   const headlineWfLine =
     headlineWf?.direction_hit_rate != null && headlineWf.horizon_days === targetDays
-      ? `Headline walk-forward: ${Math.round(headlineWf.direction_hit_rate * 100)}% of ${headlineWf.direction_calls} directional calls${headlineWf.hybrid_eval_count != null ? ` (stock-by-stock part on ${headlineWf.hybrid_eval_count} of ${headlineWf.eval_count} days)` : ""}; agent debate and overnight gap not scored`
+      ? `Headline walk-forward: ${Math.round(headlineWf.direction_hit_rate * 100)}% of ${headlineWf.direction_calls} directional calls${naiveBaseline(headlineWf.direction_hit_rate, headlineWf.up_rate)}${headlineWf.hybrid_eval_count != null ? ` (stock-by-stock part on ${headlineWf.hybrid_eval_count} of ${headlineWf.eval_count} days)` : ""}; agent debate and overnight gap not scored`
       : null;
   const accuracySub =
     [headlineWfLine, walkForwardLine, ledgerLine].filter(Boolean).join(" · ") || "Forecasts need horizon to mature; calibration runs nightly";

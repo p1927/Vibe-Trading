@@ -5461,7 +5461,10 @@ export interface IndexAccuracy {
     eval_count: number;
     hybrid_eval_count?: number | null;
     horizon_days?: number | null;
+    /** share of the same calls where the market rose */
+    up_rate?: number | null;
   } | null;
+  outcome_up_rate_walk_forward?: number | null;
   // every number but the walk-forward one: live headline forecasts settled, one per IST issue day and horizon
   sample_count?: number;
   mae_pct?: number | null;

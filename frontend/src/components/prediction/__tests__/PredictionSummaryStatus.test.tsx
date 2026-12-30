@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import type { IndexPredictionArtifact } from "@/lib/api";
-import { bandSourceLabel, PredictionSummary, rangeHeldLabel } from "../PredictionSummary";
+import { bandSourceLabel, naiveBaseline, PredictionSummary, rangeHeldLabel } from "../PredictionSummary";
 
 // Shapes recorded from the real hub artifact (2026-10-12 run) and the predictor's D401/D410 additions.
 const base = {
@@ -169,5 +169,14 @@ describe("PredictionSummary headline walk-forward", () => {
 
   it("is not shown beside a forecast of another horizon", () => {
     expect(text(artifact(5))).not.toContain("Headline walk-forward");
+  });
+});
+
+describe("the direction rate beside its naive baseline", () => {
+  it("names what always calling the commoner side scores, and says when the model is no better", () => {
+    expect(naiveBaseline(0.62, 0.46)).toBe(" (always saying down: 54%)");
+    expect(naiveBaseline(0.48, 0.48)).toBe(" (always saying down: 52%, no better)");
+    expect(naiveBaseline(0.55, 0.55)).toBe(" (always saying up: 55%, no better)");
+    expect(naiveBaseline(0.55, null)).toBe("");
   });
 });
