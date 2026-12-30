@@ -16,7 +16,7 @@ import {
   type UnownedPosition,
 } from "@/lib/api";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
-import { useLiveStatus } from "@/hooks/useLiveStatus";
+import { useLiveStatus, LIVE_STATUS_POLL_INTERVAL_MS } from "@/hooks/useLiveStatus";
 import { AutonomousAgentCard } from "@/components/autonomous/AutonomousAgentCard";
 import { haltDetail, ResumeHaltButton } from "@/components/common/ResumeHaltButton";
 import { useConfirm } from "@/components/common/useConfirm";
@@ -32,6 +32,43 @@ function closingOrdersNotice(agents: AutonomousAgentInstance[]): string {
   return live > 0
     ? `${live} LIVE agent(s): their closing orders reach your broker with real money.`
     : "Paper only: closing orders go to the OpenAlgo sandbox, no broker.";
+}
+
+/** The switch cancels nothing (D964): what could still fill is named, for the person to cancel in OpenAlgo. */
+function RestingEntries() {
+  const [state, setState] = useState<Awaited<ReturnType<typeof api.getRestingEntries>> | "failed" | null>(null);
+
+  useEffect(() => {
+    const load = () => api.getRestingEntries().then(setState, () => setState("failed"));
+    void load();
+    const timer = window.setInterval(() => void load(), LIVE_STATUS_POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (state === null) return null;
+  const orders = state === "failed" ? null : state.orders;
+  if (orders?.length === 0) return null;
+  return (
+    <div className="basis-full" data-testid="resting-entries">
+      {orders
+        ? "Resting entry orders are not cancelled by the kill switch and can still fill:"
+        : "Resting orders could not be read: check OpenAlgo's order book for entry orders that can still fill."}
+      {orders && (
+        <ul className="ml-4 list-disc">
+          {orders.map((o) => (
+            <li key={o.orderid}>
+              {o.action} {o.quantity} {o.symbol} {o.pricetype} {o.price} (order {o.orderid})
+            </li>
+          ))}
+        </ul>
+      )}
+      {state !== "failed" && (
+        <a className="underline" href={state.order_book_url} target="_blank" rel="noreferrer">
+          {orders ? "Cancel them in OpenAlgo's order book" : "Open OpenAlgo's order book"}
+        </a>
+      )}
+    </div>
+  );
 }
 
 function GlobalHaltBanner({ halt, onResumed }: { halt: LiveStatus["halt"]; onResumed: () => void }) {
@@ -66,6 +103,7 @@ function GlobalHaltBanner({ halt, onResumed }: { halt: LiveStatus["halt"]; onRes
       <span className="ml-auto flex flex-wrap items-center gap-2">
         <ResumeHaltButton resuming={resuming} label="Clear kill switch" onConfirm={handleResume} />
       </span>
+      <RestingEntries />
     </div>
   );
 }

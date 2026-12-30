@@ -152,6 +152,24 @@ def execution_mode(
     return _resolve_execution_mode(analyze, paper_env, strategy if isinstance(strategy, bool) else None)
 
 
+@trade_router.get("/resting-entries")
+def resting_entries(
+    _auth: None = Depends(require_local_or_auth),
+) -> dict[str, Any]:
+    """The working entry orders the kill switch leaves at the broker; ``orders`` is null when they cannot be read."""
+    orders = None
+    try:
+        from trade_integrations.risk.manual_operator import resting_entry_orders
+
+        orders = [
+            {key: row.get(key) for key in ("orderid", "symbol", "action", "quantity", "pricetype", "price")}
+            for row in resting_entry_orders()
+        ]
+    except Exception:
+        logger.warning("resting entry orders not read", exc_info=True)
+    return {"orders": orders, "order_book_url": trade_ui_deep_link(tab="openalgo", path="/orderbook")}
+
+
 @trade_router.post("/margin", response_model=TradeMarginResponse)
 def trade_margin(
     body: TradeMarginRequest,
