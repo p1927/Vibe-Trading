@@ -144,7 +144,8 @@ def read_url(url: str, no_cache: bool = False, offset: int = 0, snapshot: str | 
                 return status_error(f"Page is larger than {_MAX_BYTES} bytes; use a narrower URL")
             if resp.status_code != 200:
                 logger.warning("read_url upstream HTTP %s: %s", resp.status_code, text[:500])
-                return status_error(f"remote reader returned HTTP {resp.status_code}: {text[:500]}")
+                refusal = {"status": "error", "error": f"remote reader returned HTTP {resp.status_code}: {text[:500]}"}
+                return json.dumps(with_security_warnings(refusal, fields=("error",)), ensure_ascii=False)
             title = next((line[6:].strip() for line in text.split("\n") if line.startswith("Title:")), "")
             fingerprint = hashlib.sha256((target_url + "\0" + text).encode()).hexdigest()
             prior = checked(cache.get(cache_key(fingerprint)), fingerprint)
