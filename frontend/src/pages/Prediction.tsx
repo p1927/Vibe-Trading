@@ -200,16 +200,18 @@ export function Prediction() {
 
   const handleExternalApprovePath = useCallback(
     async (sourceId: string) => {
-      await api.approveExternalPredictionPath(sourceId, "NIFTY", horizonDays);
+      const res = await api.approveExternalPredictionPath(sourceId, "NIFTY", horizonDays);
       await reloadExternalPredictions();
+      if (res.status !== "ok") throw new Error(res.message || res.status); // HTTP 200, nothing approved
     },
     [horizonDays, reloadExternalPredictions],
   );
 
   const handleExternalRemoveSource = useCallback(
     async (sourceId: string) => {
-      await api.removeExternalPredictionSource(sourceId, "NIFTY");
+      const res = await api.removeExternalPredictionSource(sourceId, "NIFTY");
       await reloadExternalPredictions();
+      if (res.status !== "ok") throw new Error(res.message || res.status); // HTTP 200, nothing removed
     },
     [reloadExternalPredictions],
   );

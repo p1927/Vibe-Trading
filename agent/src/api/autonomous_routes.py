@@ -395,7 +395,10 @@ def resume_agent(
                     # "failed" and resets it to "running", so no manual
                     # reset is needed here.
                     schedule_agent_bootstrap(agent_id)
-        return {**result, **_scheduler_state_for_resume()}
+        state = _scheduler_state_for_resume()
+        if result.get("warning") and state.get("warning"):  # neither replaces the other
+            state["warning"] = f"{result['warning']} {state['warning']}"
+        return {**result, **state}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except HaltStateUnavailable as exc:

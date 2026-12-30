@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { TradePlanWidgetCard } from "@/components/chat/TradePlanWidgetCard";
-import { api, type TradePlanWidget } from "@/lib/api";
+import { api, ApiError, type TradePlanWidget } from "@/lib/api";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), message: vi.fn() } }));
@@ -175,6 +175,15 @@ describe("TradePlanWidgetCard order safety", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Place paper basket" }));
     expect((await screen.findByRole("alert")).textContent).toContain("only in part");
     expect(screen.getByText("Partly placed").closest("button")).toBeDisabled();
+  });
+
+  it("after an unknown outcome the card keeps Execute off and says to check the order book", async () => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue(paper);
+    vi.spyOn(api, "executeTradeBasket").mockRejectedValue(new ApiError("Order outcome unknown: check the book", 502));
+    render(<TradePlanWidgetCard widget={planWidget} />);
+    fireEvent.click(await screen.findByText("Execute (Paper)"));
+    fireEvent.click(await screen.findByRole("button", { name: "Place paper basket" }));
+    expect((await screen.findByText("Check order book")).closest("button")).toBeDisabled();
   });
 
   it.each(["javascript:alert(1)", "data:text/html,<b>x", "//evil.example/x", "/relative"])(

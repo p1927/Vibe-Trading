@@ -101,7 +101,10 @@ function WingTable({ title, rows, atmStrike, market, showAll }: WingTableProps) 
                       </span>
                     )}
                   </td>
-                  <td className="py-1.5 pe-3 text-end tabular-nums">{fmt(market, row.last_price)}</td>
+                  <td className="py-1.5 pe-3 text-end tabular-nums">
+                    {row.stale && <span className="me-1 text-[10px] font-medium text-warning" title={t("options.chain.staleTitle", { defaultValue: "An earlier session's close, not a current quote" })}>{t("options.chain.stale", { defaultValue: "old close" })}</span>}
+                    {fmt(market, row.last_price)}
+                  </td>
                   <td className="py-1.5 pe-3 text-end tabular-nums">{fmt(market, row.bid)}</td>
                   <td className="py-1.5 pe-3 text-end tabular-nums">{fmt(market, row.ask)}</td>
                   <td className="py-1.5 pe-3 text-end tabular-nums text-muted-foreground">

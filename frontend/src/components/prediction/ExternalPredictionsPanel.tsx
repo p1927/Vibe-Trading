@@ -1,4 +1,4 @@
-import { istTodayIso } from "@/lib/istTime";
+import { istTodayIso, formatIst } from "@/lib/istTime";
 import { useCallback, useState } from "react";
 import { Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { ExternalPredictionCard } from "@/components/prediction/ExternalPredictionCard";
@@ -17,12 +17,7 @@ function fmtTimestamp(iso: string | undefined): string {
   if (!iso) return "Never";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("en-IN", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatIst(d);
 }
 
 interface DiscoverPanelProps {

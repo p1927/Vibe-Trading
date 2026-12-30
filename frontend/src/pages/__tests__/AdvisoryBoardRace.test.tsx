@@ -74,6 +74,17 @@ describe("AdvisoryBoard live candidates", () => {
     expect(exec.mock.calls[0][0]).toMatchObject({ confirmed_mode: "live" });
     finish({ message: "ok", execution_mode: "paper" });
   });
+  it("the confirm dialog lists the orders that will be sent", async () => {
+    vi.spyOn(api, "getAdvisoryCandidates").mockResolvedValue(board("Iron Condor"));
+    vi.spyOn(api, "prepareAdvisoryWidget").mockResolvedValue(
+      { widget_id: "w1", orders: [{ action: "SELL", quantity: 75, symbol: "NIFTY30DEC2624000CE" }] } as never,
+    );
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue({ mode: "paper", analyze_mode: true, paper_env: false, live_allowed: false });
+    renderBoard();
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.getByRole("listitem")).toHaveTextContent(/SELL 75 units NIFTY30DEC2624000CE/));
+  });
+
   it("an earlier Approve whose prepare answers last never replaces the later one", async () => {
     const two = ({ NIFTY: { confidence: { direction: "up", confidence: 0.6, is_stale: false },
       candidates: [candidate("First Spread"), candidate("Second Spread")] } }) as never;

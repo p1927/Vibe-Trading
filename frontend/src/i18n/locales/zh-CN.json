@@ -2734,7 +2734,7 @@
     "haltTrippedReason": "Reason: {{reason}}",
     "haltTrippedAt": "At {{at}}",
     "haltAttributionUnknown": "Who tripped it, why and when were not recorded",
-    "resumeConfirmPrompt": "Clear the kill switch and allow live trading again?",
+    "resumeConfirmPrompt": "Clear the kill switch and allow new orders again?",
     "resumeConfirm": "Yes, resume",
     "resumeKeepHalted": "Keep halted"
   },
