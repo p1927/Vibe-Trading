@@ -87,9 +87,11 @@ class TestConsumersShareTheConvention:
             returns.mean() / returns.std() * math.sqrt(self.expected_bpy), abs=5e-5
         )
 
-    def test_options_metrics_on_the_runs_date_string_index(self):
+    @pytest.mark.parametrize("label_dtype", [object, "string"])
+    def test_options_metrics_on_the_runs_date_string_index(self, label_dtype):
         # run_options_backtest indexes its equity series by str(ts.date()).
-        labels = [str(ts.date()) for ts in self.idx]
+        # pandas may type those labels object or string; both must be parsed.
+        labels = pd.Index([str(ts.date()) for ts in self.idx], dtype=label_dtype)
         equity = pd.Series(_zigzag(120, 100_000.0, 500.0, 5), index=labels)
         metrics = _calc_options_metrics(equity, 100_000.0, [], bars_per_year=None)
 

@@ -939,7 +939,7 @@ def _calc_options_metrics(
     # metrics.
     if bars_per_year is None:
         span_index = equity_vals.index
-        if span_index.dtype == object:
+        if pd.api.types.is_string_dtype(span_index.dtype):  # object or pandas "str"
             # run_options_backtest labels equity rows with "YYYY-MM-DD" strings,
             # whose span cannot be measured until they are parsed back to dates.
             span_index = pd.to_datetime(span_index)
