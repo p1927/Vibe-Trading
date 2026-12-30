@@ -26,6 +26,7 @@ def test_cancelled_scoreboard_run_is_not_a_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(walk_forward, "run_track_walk_forward", walk)
     monkeypatch.setattr(walk_forward, "run_strategy_walk_forward", lambda **_: None)
+    monkeypatch.setattr(walk_forward, "run_factor_group_walk_forward", lambda **_: None)
 
     ex = ScheduledResearchExecutor(store, dispatch=index_jobs.dispatch_index_job)
     asyncio.run(ex._run_job(store.get("sb"), 1_000))
