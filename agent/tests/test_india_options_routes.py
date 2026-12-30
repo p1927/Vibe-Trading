@@ -675,6 +675,7 @@ def _fake_stage_result(*, expiry_date: str | None, underlying_ltp: float | None 
             "expiry_date": expiry_date,
             "atm_strike": 24000.0,
             "chain": [{"strike": 24000.0, "ce": {"ltp": 150.0, "iv": 15.0}, "pe": {"ltp": 140.0, "iv": 15.0}}],
+            "source": "indmoney",
         },
     )
 
@@ -828,6 +829,7 @@ def test_selector_success_returns_ranked_candidates(
     body = response.json()
     assert body["ok"] is True
     assert body["ticker"] == "NIFTY"
+    assert body["chain_source"] == "indmoney"
     assert body["target_profit"] == 500
     assert body["rank_by"] == "pop_per_risk"
     assert body["as_of"] == "2026-10-27T09:30:00+00:00"  # the chain's own read time, not "now"

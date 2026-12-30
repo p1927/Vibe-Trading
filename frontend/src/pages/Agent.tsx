@@ -213,6 +213,17 @@ function projectAttachedKey(event: ProjectAttachedEvent): string {
   return [event.turn_id ?? "", event.reason, event.from ?? "", event.to ?? ""].join(":");
 }
 
+function liveItemId(item: LiveItem): string | undefined {
+  if (item.kind === "live_action") return item.action.audit_id || undefined;
+  return item.kind === "project_attached" ? undefined : item.proposal.proposal_id;
+}
+
+/** A reconnected stream rebuilds these frames with fresh event ids: one card per proposal, one chip per audit id. */
+function withLiveItem(items: LiveItem[], next: LiveItem): LiveItem[] {
+  const id = liveItemId(next);
+  return id && items.some((item) => item.kind === next.kind && liveItemId(item) === id) ? items : [...items, next];
+}
+
 /** One chat line per attach change, whether it arrived live, from history, or both. */
 function withProjectLines(items: LiveItem[], lines: Array<{ timestamp: number; event: ProjectAttachedEvent }>): LiveItem[] {
   const added = lines.filter((line) => !items.some(
@@ -1067,10 +1078,7 @@ export function Agent(props: AgentProps = {}) {
         touch();
         const proposal = d as unknown as MandateProposal;
         if (!proposal.proposal_id || !Array.isArray(proposal.profiles)) return;
-        setLiveItems((items) => [
-          ...items,
-          { kind: "proposal", timestamp: Date.now(), proposal, committed: null },
-        ]);
+        setLiveItems((items) => withLiveItem(items, { kind: "proposal", timestamp: Date.now(), proposal, committed: null }));
         scrollToBottom();
       },
 
@@ -1092,10 +1100,7 @@ export function Agent(props: AgentProps = {}) {
         touch();
         const proposal = d as unknown as ScheduledResearchProposal;
         if (!proposal.proposal_id || !proposal.job) return;
-        setLiveItems((items) => [
-          ...items,
-          { kind: "scheduled_proposal", timestamp: Date.now(), proposal },
-        ]);
+        setLiveItems((items) => withLiveItem(items, { kind: "scheduled_proposal", timestamp: Date.now(), proposal }));
         scrollToBottom();
       },
 
@@ -1122,7 +1127,7 @@ export function Agent(props: AgentProps = {}) {
         touch();
         const action = d as unknown as LiveAction;
         if (!action.kind) return;
-        setLiveItems((items) => [...items, { kind: "live_action", timestamp: Date.now(), action }]);
+        setLiveItems((items) => withLiveItem(items, { kind: "live_action", timestamp: Date.now(), action }));
         liveRuntimeRef.current?.handleLiveAction(action);
         scrollToBottom();
       },

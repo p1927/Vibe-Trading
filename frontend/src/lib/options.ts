@@ -366,6 +366,10 @@ export interface SelectorResponseData {
   underlying_ltp: number;
   /** When the chain behind this response was read (ISO, UTC). */
   as_of?: string | null;
+  /** Who served the chain the candidates were built on, e.g. "indmoney" or "openalgo". */
+  chain_source?: string | null;
+  /** True when that chain is replayed/simulated prices. */
+  simulated?: boolean | null;
   target_profit: number;
   /** False when there was no index data to look up events in. */
   events_checked?: boolean;

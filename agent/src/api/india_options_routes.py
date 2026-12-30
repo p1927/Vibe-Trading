@@ -555,6 +555,9 @@ def register_india_options_routes(app: FastAPI, require_auth: AuthDep) -> None:
             "horizon_days": horizon_days,
             "underlying_ltp": underlying_ltp,
             "as_of": stage.fetched_at.isoformat(),
+            # Who served the chain: this route reads the simulator's chain, not a vendor the caller picks.
+            "chain_source": chain_snapshot.get("source") or stage.vendor,
+            "simulated": chain_snapshot.get("simulated"),
             "target_profit": target_profit,
             "rank_by": rank_by,
             "distribution_type": "physical",

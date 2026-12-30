@@ -153,4 +153,18 @@ describe("Agent research project stream events", () => {
     expect(await screen.findByText("Detached from the research project")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Saved to project Momentum {beta}" })).toHaveLength(1);
   });
+
+  it("shows one mandate card when a reconnect replays the proposal frame", async () => {
+    const handlers = await renderSession();
+    const proposal = {
+      type: "mandate.proposal", proposal_id: `mp_${"a".repeat(32)}`, session_id: "session-one", intent_normalized: "tech",
+      account: { broker: "robinhood", type: "cash", funded_by: "user" }, ceilings_ref: "caps_1",
+      profiles: [{ ordinal: 1, label: "Steady", universe: ["AAPL"], max_order_usd: 250, daily_trade_cap: 2, leverage: "none", instruments: ["equity"] }],
+    };
+    act(() => {
+      handlers["mandate.proposal"](proposal);
+      handlers["mandate.proposal"]({ ...proposal });
+    });
+    expect(screen.getAllByRole("button", { name: i18n.t("mandate.commit", { label: "Steady" }) })).toHaveLength(1);
+  });
 });
