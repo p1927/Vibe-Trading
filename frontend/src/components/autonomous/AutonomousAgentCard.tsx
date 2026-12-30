@@ -169,7 +169,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
               <p className="truncate text-xs text-muted-foreground">
                 {isDraft
                   ? "Draft · tap to continue setup"
-                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${agent.trading_halted ? " · trading halted" : ""} · ${agent.constraints?.mode === "live" ? "LIVE" : "paper"}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${planRejected ? " · plan rejected" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
+                  : `${(agent.symbols ?? []).join(" · ") || "—"} · ${agent.status}${agent.status === "paused" && agent.pause_reason === "restart" ? " by a restart" : ""}${agent.trading_halted ? " · trading halted" : ""} · ${agent.constraints?.mode === "live" ? "LIVE" : "paper"}${waitingForInfra ? " · waiting for infra" : ""}${awaitingPlanApproval ? " · awaiting plan approval" : ""}${planRejected ? " · plan rejected" : ""}${bootstrapFailed ? ` · ${bootstrapFailureLabel(bootstrapError)}` : isBootstrapping && !awaitingPlanApproval ? " · starting" : ""}`}
               </p>
             </div>
           </div>

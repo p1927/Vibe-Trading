@@ -88,3 +88,8 @@ it("says when a held position's stops are not active", () => {
   );
   expect(screen.getByText("STOPS NOT ACTIVE")).toBeInTheDocument();
 });
+
+it("says a pause came from a restart", () => {
+  render(<AutonomousAgentCard agent={baseAgent({ status: "paused", pause_reason: "restart" })} onOpen={() => {}} />);
+  expect(screen.getByText(/paused by a restart/)).toBeTruthy();
+});
