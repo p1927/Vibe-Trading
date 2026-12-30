@@ -2587,6 +2587,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ session_id, broker, seen_tripped_at }),
     }),
+  getRestingEntries: (signal?: AbortSignal) =>
+    request<{ orders: RestingEntry[] | null; order_book_url: string }>("/trade/resting-entries", { signal }),
   // Read the persistent runtime status across all authorized brokers (SPEC §7.5).
   // Polled by the RunnerStatus panel; a plain authenticated GET, never a chat message.
   publicListing: (profile_id: string, symbol: string) => request<{
@@ -8574,6 +8576,8 @@ export interface AutonomousStackHealth {
   /** Whether the anchor agent could actually place a trade right now; `null` when there is no
    * running agent to check (see `cannot_trade_reason` for why, e.g. `"no_running_agent"`). */
   can_trade?: boolean | null;
+  /** Whether alerts can reach the owner's phone; `ok: null` when OpenAlgo cannot say. */
+  phone_alerts?: { ok: boolean | null; problem: string | null; unsent: number };
   /** Why `can_trade` isn't true, e.g. `"broker_session_dead"` or `"no_running_agent"`. */
   cannot_trade_reason?: string | null;
 }
@@ -9001,6 +9005,15 @@ export interface TradingConnectorCheckResponse {
 }
 
 /** Who/why/when a kill switch was tripped; every field null when the sentinel carries no attribution. */
+export interface RestingEntry {
+  orderid: string;
+  symbol: string;
+  action: string;
+  quantity: number;
+  pricetype: string;
+  price: number;
+}
+
 export interface LiveHaltRecord {
   by: string | null;
   reason: string | null;

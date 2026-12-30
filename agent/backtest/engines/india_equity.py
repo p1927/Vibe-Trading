@@ -7,18 +7,18 @@ intraday behaviour.
 
 Market rules:
   - T+1 settlement: shares bought today cannot be sold the same bar (delivery).
-  - No short selling by default: retail cannot hold overnight short delivery
-    positions. Set ``allow_short=True`` to model intraday (MIS) shorting.
+  - No short selling by default. ``allow_short=True`` models intraday (MIS)
+    shorting: a short is bought back at the close of its session's last bar.
   - Circuit bands: per-scrip price bands vary (2/5/10/20%); the exact band is
     not derivable from the symbol alone, so a single configurable band applies
     (default ±20%, the widest common band). Set ``price_limit`` to ``0`` /
     ``None`` to disable.
   - Lot size: 1 share for cash equity (F&O lot sizes are not modelled here).
 
-Cost stack (delivery, discount-broker defaults; all config-driven). NOTE: SEBI/
+Cost stack (delivery; all config-driven). NOTE: SEBI/
 exchange tariffs change periodically — verify ``in_*`` rates against a current
 broker schedule before relying on absolute cost figures:
-  - Brokerage: ₹0 (delivery on discount brokers)            [in_brokerage]
+  - Brokerage: Trade's default broker preset, per order     [in_brokerage, a fraction of value]
   - STT: 0.1% on buy + 0.1% on sell (bilateral)             [in_stt]
   - Exchange transaction charge: NSE 0.00307% with the
     investor protection levy, from 2026-03-01 (bilateral)     [in_exchange_txn]
@@ -26,7 +26,9 @@ broker schedule before relying on absolute cost figures:
   - SEBI turnover fee: ₹10/crore = 0.0001% (bilateral)      [in_sebi_fee]
   - Stamp duty: 0.015% on buy only                          [in_stamp_duty]
   - GST: 18% on (brokerage + exchange txn + SEBI fee)       [in_gst]
-  - DP charge: flat per-scrip on sell (default ₹0)          [in_dp_charge]
+  - DP charge: flat on a delivery sale, the preset's plus
+    GST; a short (``allow_short``) takes none from demat      [in_dp_charge, GST included]
+The preset is ``broker_charges/presets.json`` (``default_broker``); a checkout without the Trade stack has none.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ import pandas as pd
 
 from backtest.engines.base import BaseEngine, bar_date as _bar_date
 from backtest.engines.china_a import _blocked_by_limit
-from backtest.india_market_bridge import cash_exchange_txn
+from backtest.india_market_bridge import cash_broker_fees, cash_exchange_txn
 
 
 class IndiaEquityEngine(BaseEngine):
@@ -56,13 +58,13 @@ class IndiaEquityEngine(BaseEngine):
         self.price_limit = config.get("price_limit", 0.20)
         self.slippage_rate: float = config.get("slippage", 0.001)
         # Cost stack
-        self.in_brokerage: float = config.get("in_brokerage", 0.0)
+        self.in_brokerage: float | None = config.get("in_brokerage")
         self.in_stt: float = config.get("in_stt", 0.001)
         self.in_exchange_txn: float = config.get("in_exchange_txn", 0.0000307)
         self.in_sebi_fee: float = config.get("in_sebi_fee", 0.000001)
         self.in_stamp_duty: float = config.get("in_stamp_duty", 0.00015)
         self.in_gst: float = config.get("in_gst", 0.18)
-        self.in_dp_charge: float = config.get("in_dp_charge", 0.0)
+        self.in_dp_charge: float | None = config.get("in_dp_charge")
         self._txn_configured: bool = "in_exchange_txn" in config
 
     def can_execute(self, symbol: str, direction: int, bar: pd.Series) -> bool:
@@ -78,6 +80,11 @@ class IndiaEquityEngine(BaseEngine):
             True if the trade is allowed.
         """
         return india_can_execute(self, self, symbol, direction, bar)
+
+    def after_rebalance_bar(self, timestamp, data_map, codes) -> bool:
+        """Square off intraday shorts, then run the shared post-fill hooks."""
+        square_off_india_shorts(self, list(self.positions), timestamp, data_map)
+        return super().after_rebalance_bar(timestamp, data_map, codes)
 
     def round_size(self, raw_size: float, price: float) -> float:
         """Cash equity trades in 1-share lots."""
@@ -97,7 +104,7 @@ class IndiaEquityEngine(BaseEngine):
             day = self._bar_ts.date() if self._bar_ts is not None else None
             if (dated := cash_exchange_txn(self._active_symbol, day)) is not None:
                 rates["in_exchange_txn"] = dated
-        return sum(india_fee_components(rates, size * price, is_buy).values())
+        return sum(india_fee_components(rates, size * price, is_buy, short=direction < 0).values())
 
     def apply_slippage(self, price: float, direction: int) -> float:
         """India slippage (configurable)."""
@@ -112,19 +119,27 @@ INDIA_FEE_KEYS = (
 )
 
 
-def india_fee_components(rates, notional, is_buy: bool) -> dict:
+def india_fee_components(rates, notional, is_buy: bool, *, short: bool = False) -> dict:
     """NSE/BSE delivery cost stack, shared by the backtest engine and paper fills.
 
     Args:
         rates: Values for :data:`INDIA_FEE_KEYS`, in the numeric type of ``notional``
-            (float in the engine, ``Decimal`` in the paper ledger).
+            (float in the engine, ``Decimal`` in the paper ledger). ``in_brokerage`` or
+            ``in_dp_charge`` of None takes the broker preset's.
         notional: Traded value in INR.
         is_buy: Whether the fill is a purchase.
+        short: The fill opens or covers a short, which is priced as intraday brokerage with no DP fee.
 
     Returns:
         Charge per component.
     """
-    brokerage = notional * rates["in_brokerage"]
+    number = type(notional)
+    fee, dp = None, rates["in_dp_charge"]
+    if rates["in_brokerage"] is None or dp is None:
+        fee, preset_dp = cash_broker_fees(float(notional), "MIS" if short else "CNC")
+        if dp is None:
+            dp = number(str(preset_dp)) * (1 + rates["in_gst"])
+    brokerage = number(str(fee)) if rates["in_brokerage"] is None else notional * rates["in_brokerage"]
     exchange_txn = notional * rates["in_exchange_txn"]    # bilateral
     sebi_fee = notional * rates["in_sebi_fee"]            # bilateral
     parts = {
@@ -136,8 +151,8 @@ def india_fee_components(rates, notional, is_buy: bool) -> dict:
     }
     if is_buy:
         parts["stamp_duty"] = notional * rates["in_stamp_duty"]   # buy-only
-    else:
-        parts["dp_charge"] = rates["in_dp_charge"]                # sell-only, flat
+    elif not short:
+        parts["dp_charge"] = dp                                   # delivery sale only, flat
     return parts
 
 
@@ -155,9 +170,9 @@ def india_can_execute(state, rules, symbol: str, direction: int, bar: pd.Series)
     if direction == -1 and not rules.allow_short:
         return False
 
-    # 2. T+1: can't sell shares bought today (delivery).
+    # 2. T+1: can't sell shares bought today (delivery). A short is covered the same day.
     pos = state.positions.get(symbol) if direction == 0 else None
-    if pos is not None:
+    if pos is not None and pos.direction == 1:
         bar_date = _bar_date(bar)
         entry_date = pos.entry_time.date() if hasattr(pos.entry_time, "date") else None
         if bar_date is not None and entry_date is not None and bar_date == entry_date:
@@ -180,3 +195,21 @@ def india_can_execute(state, rules, symbol: str, direction: int, bar: pd.Series)
         return False
 
     return True
+
+
+def square_off_india_shorts(state, symbols, ts: pd.Timestamp, data_map) -> None:
+    """Buy back the NSE/BSE cash shorts among ``symbols`` at the close of their session's last bar.
+
+    A cash short cannot be carried overnight. ``state`` is the engine holding the positions.
+    """
+    for symbol in symbols:
+        pos = state.positions.get(symbol)
+        frame = data_map.get(symbol)
+        if pos is None or pos.direction != -1 or frame is None or ts not in frame.index:
+            continue
+        later = frame.index.searchsorted(ts, side="right")
+        if later < len(frame.index) and frame.index[later].date() == ts.date():
+            continue
+        state._active_symbol = symbol
+        price = state._execution_price(float(frame.at[ts, "close"]), 1)
+        state._close_position(symbol, price, ts, "intraday_square_off")

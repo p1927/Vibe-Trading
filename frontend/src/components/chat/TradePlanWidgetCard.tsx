@@ -1073,8 +1073,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             {!legsModified && (
               <p className="text-[10px] text-muted-foreground">
                 {!payoffInputs && (displayRec.net_max_profit != null || displayRec.net_max_loss != null)
-                  ? "Max P / Max L are after estimated charges."
-                  : "Max P / Max L are before charges."}
+                  ? "Max P / Max L are at the plan's prices, after estimated charges."
+                  : "Max P / Max L are at the plan's prices, before charges."}
               </p>
             )}
             {(legs.length > 0 ? strategyLegsToTradePlanLegs(legs) : displayRec.legs || rec.legs || []).length > 0 && (
@@ -1241,7 +1241,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
           blockWhenServerLost
           open={confirmOpen}
           title={!execMode ? "Execute trade plan?" : isPaper ? "Execute trade plan (paper)?" : "Execute trade plan (LIVE)?"}
-          description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo. ${orderModeNotice(execMode)} ${legsModified ? "Edited strikes: premium not known, orders go at market." : `Net debit/credit ${formatInr(charges.net_debit_credit)}.`}`}
+          description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo. ${orderModeNotice(execMode)} ${legsModified ? "Edited strikes: premium not known, orders go at market." : `Net debit/credit ${formatInr(charges.net_debit_credit)} at the plan's prices.`}`}
           confirmLabel={!execMode ? "Order mode unknown" : isPaper ? "Place paper basket" : "Place LIVE order"}
           confirmDisabled={!execMode}
           cancelLabel="Cancel"

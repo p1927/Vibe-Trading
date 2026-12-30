@@ -143,8 +143,20 @@ class TestCommission:
         notional = 100 * 1000.0
         assert comm_buy - comm_sell == pytest.approx(notional * engine.in_stamp_duty, abs=1e-6)
 
-    def test_sell_components_exact(self) -> None:
+    def test_default_charges_are_the_broker_presets(self) -> None:
+        """Delivery brokerage and the sale's DP fee come from Trade's one charge table, not zero."""
+        pytest.importorskip("trade_integrations")
+        from trade_integrations.dataflows.broker_charges.calculate import calculate_equity_leg_charges
+
         engine = _engine()
+        engine._active_symbol, engine._bar_ts = "RELIANCE.NS", pd.Timestamp("2026-12-01")
+        for side, is_open in (("BUY", True), ("SELL", False)):
+            leg = {"symbol": "RELIANCE", "exchange": "NSE", "side": side, "price": 1000.0, "quantity": 10}
+            expected = calculate_equity_leg_charges(leg, as_of="2026-12-01")["total_charges"]
+            assert engine.calc_commission(10, 1000.0, 1, is_open=is_open) == pytest.approx(expected, abs=0.01)
+
+    def test_sell_components_exact(self) -> None:
+        engine = _engine(in_brokerage=0.0003, in_dp_charge=15.34)
         size, price = 100, 1000.0
         notional = size * price
         comm = engine.calc_commission(size, price, 1, is_open=False)  # sell
@@ -174,7 +186,7 @@ class TestCommission:
         short_sell = engine.calc_commission(100, 1000.0, -1, is_open=True)
         short_cover = engine.calc_commission(100, 1000.0, -1, is_open=False)
         # Opening a short is a sale and covering it is a purchase.
-        assert short_sell == pytest.approx(long_sell, abs=1e-6)
+        assert short_sell == pytest.approx(long_sell - 13.5, abs=1e-6)  # nothing leaves demat
         assert short_cover == pytest.approx(long_buy, abs=1e-6)
 
 

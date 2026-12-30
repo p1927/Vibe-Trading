@@ -54,3 +54,15 @@ describe("StackHealthStrip — tradability reason", () => {
     expect(screen.queryByText(/trading (on|off)/)).not.toBeInTheDocument();
   });
 });
+
+describe("StackHealthStrip — phone alerts", () => {
+  it("says when alerts are not reaching the owner, and stays quiet when they are", () => {
+    const { rerender } = render(
+      <StackHealthStrip health={baseHealth({ phone_alerts: { ok: false, problem: "No alert channel is ready.", unsent: 2 } })} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("NOT reaching you: No alert channel is ready. (2 waiting)");
+
+    rerender(<StackHealthStrip health={baseHealth({ phone_alerts: { ok: true, problem: null, unsent: 0 } })} />);
+    expect(screen.queryByText(/phone alerts/)).not.toBeInTheDocument();
+  });
+});

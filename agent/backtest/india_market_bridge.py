@@ -38,6 +38,35 @@ def is_india_equity(code: str) -> bool:
         return False
 
 
+def is_india_index(code: str) -> bool:
+    """Whether ``code`` names an India index (``^NSEI``, ``NIFTY``), which has no traded volume of its own."""
+    if code.startswith("^"):
+        return is_india_equity(code)
+    if not is_india_equity(code):
+        return False
+    from trade_integrations.dataflows.entity_registry import india_index_tickers
+
+    return code.strip().upper().removesuffix(".NS").removesuffix(".BO") in india_index_tickers()
+
+
+def _option_root(underlying: str) -> str:
+    """The exchange's option root of a backtest code (``^NSEI`` -> ``NIFTY``)."""
+    root = underlying.upper().removesuffix(".NS").removesuffix(".BO").lstrip("^")
+    if root == "BSESN":
+        return "SENSEX"
+    return {"NSEI": "NIFTY", "NIFTY50": "NIFTY", "NSEBANK": "BANKNIFTY"}.get(root, root)
+
+
+def option_lot_size(underlying: str, expiry) -> int | None:
+    """Lot of the Indian contract expiring on ``expiry``; None when Trade's dated table has no cited lot."""
+    from trade_integrations.stock_simulator.lot_sizes import LotSizeUnavailable, lot_size
+
+    try:
+        return lot_size(_option_root(underlying), expiry=expiry)
+    except LotSizeUnavailable:
+        return None
+
+
 def cash_exchange_txn(symbol: str, day) -> float | None:
     """NSE (``.BO``: BSE) cash-segment transaction rate on ``day``, from Trade's charge presets.
 
@@ -58,6 +87,26 @@ def cash_exchange_txn(symbol: str, day) -> float | None:
         return dated_rates("nse_equity", exchange=venue, symbol=symbol, as_of=day)["exchange_rate"]
     except ValueError:  # before the first cited row: nothing to cite, so the configured rate stands
         return None
+
+
+def cash_broker_fees(notional: float, product: str) -> tuple[float, float]:
+    """Brokerage and delivery-sale DP fee (both before GST) of Trade's default broker preset on one cash order.
+
+    Args:
+        notional: Traded value in INR.
+        product: ``CNC`` (delivery) or ``MIS`` (intraday).
+
+    Returns:
+        ``(brokerage, dp)``; zeros in a standalone checkout without the Trade stack, which has no preset.
+    """
+    from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
+
+    if trade_repo_root() is None:
+        return 0.0, 0.0
+    ensure_trade_stack_path()
+    from trade_integrations.dataflows.broker_charges.calculate import equity_broker_fees
+
+    return equity_broker_fees(notional, product=product)
 
 
 def option_order_charges(underlying: str, side: str, premium: float, units: float, day) -> float:
@@ -82,8 +131,7 @@ def option_order_charges(underlying: str, side: str, premium: float, units: floa
     code = underlying.upper()
     bse_index = next((name for name in ("BANKEX", "SENSEX") if name in code), "SENSEX" if "BSESN" in code else None)
     exchange = "BFO" if bse_index or code.endswith(".BO") else "NFO"
-    root = code.removesuffix(".NS").removesuffix(".BO").lstrip("^")
-    root = {"NSEI": "NIFTY", "NIFTY50": "NIFTY", "NSEBANK": "BANKNIFTY"}.get(root, root)
+    root = _option_root(code)
     leg = {
         "symbol": bse_index or code,
         "exchange": exchange,

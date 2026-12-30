@@ -75,7 +75,7 @@ export function PredictionControls({
           ) : null}
           {regime ? (
             <span className={cn("text-[11px] font-medium uppercase tracking-wide", regimeTone)}>
-              {regime.replace(/_/g, " ")}
+              {regime.replace(/_/g, " ")} regime
             </span>
           ) : null}
         </div>
