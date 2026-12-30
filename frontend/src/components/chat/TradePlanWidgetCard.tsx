@@ -124,7 +124,7 @@ function ScenarioTile({
       <div className="font-semibold text-foreground">{scenario.name}</div>
       <div className="mt-1 text-muted-foreground line-clamp-2">{scenario.trigger}</div>
       <div className="mt-1 font-mono text-[10px] text-primary">
-        {formatProbability(scenario.probability)} · {scenario.strategy_hint}
+        assumed weight {formatProbability(scenario.probability)} · {scenario.strategy_hint}
       </div>
     </button>
   );
