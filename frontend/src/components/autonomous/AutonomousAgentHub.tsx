@@ -24,6 +24,14 @@ import { cn } from "@/lib/utils";
 const POLL_MS = 15_000;
 const REFRESH_DEBOUNCE_MS = 300;
 
+/** Where the closing orders of these agents go: an agent's own mandate mode decides, not OpenAlgo's toggle. */
+function closingOrdersNotice(agents: AutonomousAgentInstance[]): string {
+  const live = agents.filter((a) => a.constraints?.mode === "live").length;
+  return live > 0
+    ? `${live} LIVE agent(s): their closing orders reach your broker with real money.`
+    : "Paper only: closing orders go to the OpenAlgo sandbox, no broker.";
+}
+
 function GlobalHaltBanner({ halt, onResumed }: { halt: LiveStatus["halt"]; onResumed: () => void }) {
   const { t } = useTranslation();
   const [resuming, setResuming] = useState(false);
@@ -33,10 +41,10 @@ function GlobalHaltBanner({ halt, onResumed }: { halt: LiveStatus["halt"]; onRes
     setResuming(true);
     try {
       await api.resumeLive();
-      toast.success("Live trading resumed");
+      toast.success("Kill switch cleared");
       onResumed();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to resume live trading");
+      toast.error(err instanceof Error ? err.message : "Failed to clear the kill switch");
     } finally {
       setResuming(false);
     }
@@ -45,15 +53,15 @@ function GlobalHaltBanner({ halt, onResumed }: { halt: LiveStatus["halt"]; onRes
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
       <OctagonX className="h-3.5 w-3.5 shrink-0" />
-      <span className="font-medium">Live broker halted</span>
+      <span className="font-medium">Global kill switch on</span>
       <span className="text-destructive/80">
-        Agent controls below won't have any broker-side effect until the global kill switch is cleared.
+        No agent places a new order, paper or live, until it is cleared. Exits still run.
       </span>
       <span className="text-[11px] text-destructive/80" data-testid="halt-detail">
         {haltDetail(halt ?? null, t as never)}
       </span>
       <span className="ml-auto flex flex-wrap items-center gap-2">
-        <ResumeHaltButton resuming={resuming} label="Resume live trading" onConfirm={handleResume} />
+        <ResumeHaltButton resuming={resuming} label="Clear kill switch" onConfirm={handleResume} />
       </span>
     </div>
   );
@@ -311,8 +319,8 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     }
   };
 
-  const confirmFlattenDelete = async (title: string, confirmLabel: string, description: string) =>
-    (await confirm({ title, description, confirmLabel, tone: "destructive" })) &&
+  const confirmFlattenDelete = async (agent: AutonomousAgentInstance, title: string, confirmLabel: string, description: string) =>
+    (await confirm({ title, description: `${description} ${closingOrdersNotice([agent])}`, confirmLabel, tone: "destructive" })) &&
     (await confirm({
       title: "Flatten positions?",
       description: "This will flatten agent-scoped positions before delete. Continue?",
@@ -351,7 +359,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
               : detail.error === "position_lookup_failed"
                 ? `${err.message}\n\nDelete and flatten anyway?`
                 : `This agent has ${held}. Delete and flatten them?`;
-          if (await confirmFlattenDelete("Delete and flatten", "Delete and flatten", flattenPrompt)) {
+          if (await confirmFlattenDelete(agent, "Delete and flatten", "Delete and flatten", flattenPrompt)) {
             try {
               await api.deleteAutonomousAgent(agent.id, { flattenPositions: true });
               await load();
@@ -379,7 +387,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     }
     const prompt =
       count > 0
-        ? `Clear all ${count} autonomous agent(s)? This will flatten open positions, stop Nautilus watch, and remove all agents and bridge artifacts.`
+        ? `Clear all ${count} autonomous agent(s)? This will flatten open positions, stop Nautilus watch, and remove all agents and bridge artifacts. ${closingOrdersNotice(agents)}`
         : "Clear autonomous infrastructure (Nautilus watch, paper session, bridge artifacts)?";
     if (!(await confirm({ title: "Clear all agents", description: prompt, confirmLabel: "Clear all", tone: "destructive" }))) return;
 
@@ -448,7 +456,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
           data-testid="live-status-error"
           className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
         >
-          Live-broker halt state unknown ({liveStatusError}) - do not assume trading is not halted.
+          Kill switch halt state unknown ({liveStatusError}) - do not assume trading is not halted.
         </div>
       )}
 

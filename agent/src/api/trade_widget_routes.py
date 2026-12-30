@@ -53,7 +53,8 @@ def _count_verified_headlines_since(ticker: str, since: datetime) -> int:
     return len({i for i in ids if i}) + ids.count("")
 
 
-def _material_news_count(ticker: str) -> int:
+def _material_news_count(ticker: str) -> int | None:
+    """None when the count could not be read: the panel shows n/a, never a false "0"."""
     try:
         from trade_integrations.dataflows.entity_registry import india_index_tickers
         from trade_integrations.monitor.news_watcher import count_material_headlines_since, news_since
@@ -68,7 +69,7 @@ def _material_news_count(ticker: str) -> int:
         return count_material_headlines_since(key, since)
     except Exception:
         logger.exception("Material news count failed for %s", ticker)
-        return 0
+        return None
 
 
 def _has_open_plan_position(ticker: str) -> bool:
@@ -110,7 +111,7 @@ def get_plan_context(
             "monitor_enabled": True,
             "staleness": {"status": "broken", "reasons": ["monitor_unavailable"], "spot_drift_pct": None},
             "live_context": {"spot": None, "plan_spot": None, "fetched_at": datetime.now(timezone.utc).isoformat()},
-            "material_news_count": 0,
+            "material_news_count": None,
             "open_position": False,
         }
 
