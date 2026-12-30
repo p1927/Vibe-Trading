@@ -238,6 +238,10 @@ export interface OptionsChainData {
    * that don't carry it yet, e.g. indmoney/openalgo or unlisted equities);
    * `undefined` for the US/Yahoo tool, which has no such concept. */
   lot_size?: number | null;
+  /** When the prices are from; `stale` (recorded archive only) once a later session has completed. */
+  as_of?: string | null;
+  stale?: boolean;
+  stale_reason?: string;
   calls_count: number;
   puts_count: number;
   calls: OptionsContractRow[];
@@ -288,6 +292,8 @@ export interface RankedOptionStrategy {
   pop?: number;
   max_profit?: number | null;
   max_loss?: number | null;
+  net_max_profit?: number | null;
+  net_max_loss?: number | null;
   breakevens?: number[];
   legs?: Array<Record<string, unknown>>;
   [key: string]: unknown;
@@ -304,6 +310,8 @@ export interface IndiaOptionsResearchData {
   ranked_strategies: RankedOptionStrategy[];
   recommended: Record<string, unknown>;
   charges: Record<string, unknown>;
+  /** Stages that did not finish cleanly, and whether the prices are a past session's. */
+  warnings?: string[];
 }
 
 export interface IndiaOptionsResearchResponse {
@@ -354,6 +362,7 @@ export interface SelectorCandidate {
   /** An uncapped side: the matching max figure is only the chart window's edge. */
   unlimited_loss?: boolean;
   unlimited_profit?: boolean;
+  breakevens?: number[];
   event_risks: SelectorEventRisk[];
   rationale?: string | null;
 }
@@ -372,6 +381,8 @@ export interface SelectorResponseData {
   chain_source?: string | null;
   /** True when that chain is replayed/simulated prices. */
   simulated?: boolean | null;
+  /** Set when the chain's prices are not live quotes (market shut). */
+  price_note?: string | null;
   target_profit: number;
   /** False when there was no index data to look up events in. */
   events_checked?: boolean;

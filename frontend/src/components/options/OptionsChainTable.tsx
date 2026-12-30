@@ -287,6 +287,12 @@ export function OptionsChainTable({ referenceSpot, market = "us", source, underl
         {atmStrike !== null && <button type="button" className="text-primary underline" onClick={() => setDraft((d) => ({ ...d, showAll: !d.showAll }))}>{t(showAll ? "analysis.nearAtm" : "analysis.allStrikes")}</button>}
       </div>}
 
+      {data?.stale && (
+        <p role="alert" className="mb-3 rounded border border-warning/40 bg-warning/5 p-2 text-xs text-warning">
+          {data.stale_reason}
+        </p>
+      )}
+
       {error && (
         <div className="mb-3 flex items-center justify-between gap-3 rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
           <span>
