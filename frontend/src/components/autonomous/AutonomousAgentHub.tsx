@@ -148,6 +148,17 @@ export function StackHealthStrip({ health }: { health: AutonomousStackHealth | u
               : health.cannot_trade_reason}
         </span>
       )}
+      {health.phone_alerts?.ok === false && (
+        <span role="alert" className="rounded border border-red-500/40 px-1.5 py-0.5 text-red-700">
+          phone alerts are NOT reaching you: {health.phone_alerts.problem}
+          {health.phone_alerts.unsent ? ` (${health.phone_alerts.unsent} waiting)` : ""}
+        </span>
+      )}
+      {health.phone_alerts?.ok === null && (
+        <span className="rounded border border-amber-500/40 px-1.5 py-0.5 text-amber-700">
+          phone alerts: cannot be checked
+        </span>
+      )}
     </div>
   );
 }

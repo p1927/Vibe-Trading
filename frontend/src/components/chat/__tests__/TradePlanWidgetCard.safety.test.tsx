@@ -51,7 +51,7 @@ describe("TradePlanWidgetCard order safety", () => {
     render(<TradePlanWidgetCard widget={planWidget} />);
     await waitFor(() => expect(screen.getByText(/Margin required: .*12,345/)).toBeTruthy());
     expect(quote).toHaveBeenCalledWith(planWidget.recommended?.legs);
-    expect(screen.getByText("Max P / Max L are before charges.")).toBeTruthy();
+    expect(screen.getByText("Max P / Max L are at the plan's prices, before charges.")).toBeTruthy();
   });
 
   it("says when the margin is the paper simulator's estimate", async () => {

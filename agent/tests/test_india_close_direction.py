@@ -64,16 +64,16 @@ def test_fill_side_controls_the_band(
     assert engine.can_execute(SYMBOL, direction, bar) is expected
 
 
-@pytest.mark.parametrize("position_direction", [1, -1], ids=["long", "short"])
+@pytest.mark.parametrize(("position_direction", "allowed"), [(1, False), (-1, True)], ids=["long", "short"])
 @pytest.mark.parametrize("date_field", [None, "date", "trade_date"])
-def test_existing_same_day_close_guard_is_preserved(engine, position_direction, date_field):
-    """The delivery engine blocks same-day closes even with allow_short enabled."""
+def test_same_day_close_blocks_a_delivery_long_and_allows_a_short_cover(engine, position_direction, allowed, date_field):
+    """T+1 is about shares bought; an intraday short is covered the same day."""
     _hold(engine, position_direction)
     bar = pd.Series({"open": 100.0, "close": 100.0}, name=ENTRY_DATE)
     if date_field is not None:
         bar.name = None
         bar[date_field] = ENTRY_DATE.isoformat()
-    assert engine.can_execute(SYMBOL, 0, bar) is False
+    assert engine.can_execute(SYMBOL, 0, bar) is allowed
 
 
 def test_blocked_short_cover_retains_position_until_a_fillable_bar(engine):
