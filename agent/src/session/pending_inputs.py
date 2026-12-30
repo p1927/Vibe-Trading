@@ -310,13 +310,15 @@ class PendingInputQueue:
         path = self._path_for(session_id)
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
+            raw = record.get("inputs") if isinstance(record, dict) else None
+            if not isinstance(raw, list):
+                raise ValueError("no 'inputs' list")
         except FileNotFoundError:
             return []
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            logger.warning("Could not read pending inputs %s (%s)", path, type(exc).__name__)
-            return []
-        raw = record.get("inputs") if isinstance(record, dict) else None
-        if not isinstance(raw, list):
+        except ValueError as exc:  # damaged: keep its bytes aside, or the next enqueue writes over them
+            aside = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
+            path.replace(aside)
+            logger.error("Pending inputs %s unreadable (%s); kept as %s", path, exc, aside.name)
             return []
         parsed = [PendingInput.from_dict(entry) for entry in raw if isinstance(entry, dict)]
         return [item for item in parsed if item is not None]
