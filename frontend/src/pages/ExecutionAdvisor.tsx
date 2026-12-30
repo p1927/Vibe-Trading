@@ -26,6 +26,26 @@ export function adviceAge(advisedAt: string | null | undefined, now: number): { 
   return { label, stale: ms > STALE_ADVICE_MS };
 }
 
+/** The advisor's codes in plain words. It only advises: an exit it recommends has not been placed. */
+const ACTION_WORDS: Record<string, string> = {
+  hold: "Advice: hold",
+  tighten_stop: "Advice: tighten stop",
+  exit: "Advice: exit",
+};
+const STATE_WORDS: Record<string, string> = {
+  in_trade: "In trade",
+  trailing: "Trailing",
+  exit_pending: "Still open - exit due",
+};
+const REASON_WORDS: Record<string, string> = {
+  no_trigger: "Nothing has triggered.",
+  trailing: "The price moved your way, so the stop follows it.",
+  trailing_stop_hit: "The price hit the trailing stop.",
+  confidence_direction_flip: "The forecast has turned against this position.",
+  confidence_below_threshold: "The forecast's confidence in this position is too low.",
+};
+const words = (map: Record<string, string>, code: string) => map[code] ?? code.replace(/_/g, " ");
+
 function actionBadgeClass(action: string): string {
   if (action === "exit") return "bg-danger/10 text-danger";
   if (action === "tighten_stop") return "bg-amber-500/10 text-amber-600 dark:text-amber-400";
@@ -60,11 +80,11 @@ function AdvisoryCard({ advisory, now }: { advisory: ExecutionAdvisorAdvisory; n
             <>
               {advisory.fsm_state ? (
                 <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", fsmStateBadgeClass(advisory.fsm_state))}>
-                  {advisory.fsm_state}
+                  {words(STATE_WORDS, advisory.fsm_state)}
                 </span>
               ) : null}
               <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", actionBadgeClass(advisory.action!))}>
-                {advisory.action}
+                {words(ACTION_WORDS, advisory.action!)}
               </span>
             </>
           )}
@@ -73,7 +93,7 @@ function AdvisoryCard({ advisory, now }: { advisory: ExecutionAdvisorAdvisory; n
       <p className="mb-2 text-[11px] text-muted-foreground">
         {notYetAdvised
           ? "Opened since the last advisory sweep - no advice yet."
-          : advisory.reason.replace(/_/g, " ")}
+          : words(REASON_WORDS, advisory.reason)}
         {age ? (
           <span
             className={cn("ml-1.5", age.stale && "font-medium text-amber-600 dark:text-amber-400")}
@@ -155,7 +175,7 @@ function TrackRecordPanel({ record }: { record: TrackRecordResponse | null }) {
 /**
  * Module 7: read-only, advisory-only view of every open position's FSM state
  * (in_trade → trailing → exit_pending) and recommended action
- * (hold/tighten_stop/exit). Never places, closes, or edits an order — this
+ * (hold/tighten_stop/exit), in plain words. Never places, closes, or edits an order — this
  * page only tells you what the advisor thinks should happen, grouped by
  * strategy so a multi-leg spread reads as one card group instead of N
  * unrelated legs.

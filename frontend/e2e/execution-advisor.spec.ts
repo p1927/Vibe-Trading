@@ -134,8 +134,8 @@ test.describe('Execution Advisor — render baseline (live API)', () => {
       await expect(page.getByText(firstAdvisory.symbol).first()).toBeVisible({
         timeout: 10_000,
       })
-      await expect(page.getByText(firstAdvisory.fsm_state).first()).toBeVisible()
-      await expect(page.getByText(firstAdvisory.action).first()).toBeVisible()
+      // Plain words, never the raw codes; a position opened since the last sweep has no advice yet.
+      await expect(page.getByTestId('advisory-card').first()).toContainText(/Advice: |not yet advised/)
     }
   })
 })
