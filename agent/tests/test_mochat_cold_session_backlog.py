@@ -22,6 +22,9 @@ class _FakeBus:
     async def publish_inbound(self, msg) -> None:
         self.published.append(msg)
 
+    def was_delivered(self, *ids) -> bool:
+        return False
+
 
 def _make_channel() -> tuple[MochatChannel, _FakeBus]:
     config = MochatConfig(enabled=True, claw_token="tok", sessions=["sess1"], allow_from=["*"])

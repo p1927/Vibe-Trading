@@ -20,6 +20,8 @@ const apiMock = vi.hoisted(() => ({
   uploadFile: vi.fn(),
   createSession: vi.fn(),
   sendMessage: vi.fn(),
+  getSessionThread: vi.fn(),
+  listPendingInputs: vi.fn(),
   cancelSession: vi.fn(),
   resumeLive: vi.fn(),
   haltLive: vi.fn(),
@@ -73,6 +75,20 @@ describe("Agent composer (the extracted Composer is the only composer)", () => {
     await waitFor(() => expect(apiMock.sendMessage).toHaveBeenCalledTimes(1));
     expect(String(apiMock.sendMessage.mock.calls[0][1])).toContain("first");
     await waitFor(() => expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(""));
+  });
+
+  it("keeps the draft and leaves the turn idle when the server already had the message", async () => {
+    apiMock.sendMessage.mockResolvedValue({ attempt_id: "a1", message_id: "m1", replayed: true });
+    apiMock.getSessionThread.mockResolvedValue({ items: [], next_after: null, has_more: false });
+    apiMock.listPendingInputs.mockResolvedValue({ items: [] });
+    mountAgent("/?session=s1");
+    const box = await screen.findByRole("textbox");
+    fireEvent.change(box, { target: { value: "buy one lot" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(apiMock.getSessionThread).toHaveBeenCalled());
+    await waitFor(() => expect(useAgentStore.getState().status).toBe("idle"));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("buy one lot");
+    expect(useAgentStore.getState().messages.filter((m) => m.meta?.pendingSend)).toEqual([]);
   });
 
   it("uploads a file, sends it with the prompt, and clears the badge", async () => {

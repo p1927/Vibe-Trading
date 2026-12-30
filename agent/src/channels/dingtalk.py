@@ -151,7 +151,8 @@ class VibeTradingDingTalkHandler(CallbackHandler):
                     sender_name,
                     conversation_type,
                     conversation_id,
-                    message_id=chatbot_msg.message_id,
+                    message_id=chatbot_msg.message_id
+                    or getattr(getattr(message, "headers", None), "message_id", None),
                 )
             )
             self.channel._background_tasks.add(task)
