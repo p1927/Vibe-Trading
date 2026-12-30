@@ -6,6 +6,7 @@ import json
 import sqlite3
 from uuid import uuid4
 
+from src.core.sqlite_store import ensure_sqlite_store
 from src.config.paths import get_runtime_root
 from src.trading.order_terms import order_terms_error
 from src.core.atomic_write import strict_dumps
@@ -47,6 +48,7 @@ class LocalOrders:
         }
         path = self._path()
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        ensure_sqlite_store(path)
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY, symbol TEXT, receipt TEXT)")
             db.execute("INSERT INTO pending VALUES (?, ?, ?)",

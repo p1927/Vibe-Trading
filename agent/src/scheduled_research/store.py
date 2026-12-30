@@ -16,6 +16,7 @@ from typing import Dict, List, Optional
 
 from src.config.paths import get_runtime_root
 from src.core.atomic_write import strict_dumps
+from src.core.sqlite_store import ensure_sqlite_store
 from src.scheduled_research.models import (
     DeliveryStatus,
     ScheduledResearchJob,
@@ -148,9 +149,8 @@ class ScheduledResearchJobStore:
             yield held  # inside transaction(): the outermost block commits
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.path.exists():
-            # Delivery metadata has the same private permissions as the old JSON file.
-            self.path.touch(mode=0o600, exist_ok=True)
+        # Delivery metadata has the same private permissions as the old JSON file (0600).
+        ensure_sqlite_store(self.path)
         with closing(sqlite3.connect(self.path)) as db, db:
             if db.execute("PRAGMA user_version").fetchone()[0] < 2:
                 db.execute("BEGIN IMMEDIATE")
