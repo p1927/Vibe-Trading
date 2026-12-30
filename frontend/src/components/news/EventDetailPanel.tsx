@@ -64,7 +64,7 @@ function EventResultBlock({
   if (!hasActual) {
     return (
       <p className="rounded-md border border-dashed bg-muted/10 px-2.5 py-2 text-[12px] text-muted-foreground">
-        Outcome not yet reconciled from the news hub for this event.
+        No market move is recorded for the source story yet.
         {noForecast ? ` No forecast was issued either — ${noForecast}.` : ""}
       </p>
     );
@@ -73,7 +73,8 @@ function EventResultBlock({
   return (
     <div className="rounded-md border bg-muted/10 px-2.5 py-2 text-[12px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-muted-foreground">Actual move:</span>
+        {/* the story's own reconciled impact, anchored at its publication: not the move on this event's date */}
+        <span className="text-muted-foreground">Nifty after the article was published:</span>
         <span className={cn("font-semibold tabular-nums", directionTone(actualDirection))}>
           {formatReturnPct(actualReturn)}
         </span>
@@ -100,7 +101,7 @@ function dateConfidenceBadge(confidence?: string) {
         : "text-muted-foreground bg-muted";
   return (
     <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium capitalize", tone)}>
-      {value} confidence
+      {value === "unstated" ? "date not stated" : `${value} confidence`}
     </span>
   );
 }
@@ -196,7 +197,7 @@ function NewsEventDetail({ event }: { event: HubNewsCalendarEvent }) {
       {isPastDate(event.date) ? (
         <div>
           <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Result
+            Source article's market move
           </p>
           <EventResultBlock
             predicted={event.articles[0]?.predicted_impact}
