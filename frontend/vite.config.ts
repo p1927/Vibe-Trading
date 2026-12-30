@@ -107,14 +107,13 @@ export default defineConfig(({ mode }) => {
         "react-plotly.js/factory",
       ],
     },
+    // Loopback only: the proxy makes every client look local to the keyless API. Docker passes --host.
     server: {
-      host: true,
       port: 5899,
       strictPort: true,
       proxy,
     },
     preview: {
-      host: true,
       port: 5899,
       strictPort: true,
       proxy,

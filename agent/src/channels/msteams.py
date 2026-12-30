@@ -30,8 +30,9 @@ except ImportError:  # pragma: no cover
     fcntl = None
 
 import httpx
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from src.api.security import _is_loopback_bind_host
 from src.core.atomic_write import write_json_atomic
 from src.channels.bus.events import OutboundMessage
 from src.channels.bus.queue import MessageBus
@@ -115,6 +116,12 @@ class MSTeamsConfig(BaseModel):
     trusted_service_url_hosts: list[str] = Field(
         default_factory=lambda: MSTEAMS_DEFAULT_TRUSTED_SERVICE_URL_HOSTS.copy()
     )
+
+    @model_validator(mode="after")
+    def unauthenticated_inbound_is_loopback_only(self) -> "MSTeamsConfig":
+        if not self.validate_inbound_auth and not _is_loopback_bind_host(self.host):
+            raise ValueError("validate_inbound_auth=false needs a loopback host (127.0.0.1)")
+        return self
 
 
 @dataclass

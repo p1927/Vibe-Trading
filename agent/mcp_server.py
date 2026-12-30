@@ -3354,7 +3354,14 @@ def main():
         # replacing the deprecated two-endpoint SSE transport for modern clients.
         import uvicorn
 
-        allowed_hosts = _parse_allowed_hosts(get_env_config().api.vibe_trading_mcp_allowed_hosts)
+        from src.api.security import _is_loopback_bind_host
+
+        configured = get_env_config().api.vibe_trading_mcp_allowed_hosts
+        # There is no auth: off loopback the Host allow-list is all there is, and its loopback default
+        # would admit any network client that sends ``Host: localhost``.
+        if not _is_loopback_bind_host(args.host) and not (configured or "").strip():
+            parser.error(f"--host {args.host} needs VIBE_TRADING_MCP_ALLOWED_HOSTS (the server has no auth)")
+        allowed_hosts = _parse_allowed_hosts(configured)
         transport = "streamable-http" if args.transport == "http" else "sse"
         app = _build_network_app(transport, allowed_hosts)
         uvicorn.run(app, host=args.host, port=args.port)

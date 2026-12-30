@@ -11,12 +11,14 @@ import uuid
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from websockets.asyncio.server import ServerConnection, serve, unix_serve
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request as WsRequest
 
+from src.api.security import _is_allowed_loopback_host, _is_loopback_bind_host
 from src.channels import websocket_probe
 from src.channels.bus.events import OUTBOUND_META_AGENT_UI, OutboundMessage
 from src.channels.bus.queue import MessageBus
@@ -372,6 +374,8 @@ class WebSocketChannel(BaseChannel):
                 client_id = client_id[:128]
             if not self.is_allowed(client_id):
                 return connection.respond(403, "Forbidden")
+            if not (self.config.websocket_requires_token or self.config.token.strip()) and self._foreign_page(request):
+                return connection.respond(403, "Forbidden")
             return self._authorize_websocket_handshake(connection, query)
 
         token_path = _normalize_config_path(self.config.token_issue_path) if self.config.token_issue_path else ""
@@ -381,9 +385,25 @@ class WebSocketChannel(BaseChannel):
         # Everything else goes to the HTTP handler
         return await self._http_router.dispatch(connection, request)
 
+    def _loopback_bind(self) -> bool:
+        return bool(self.config.unix_socket_path) or _is_loopback_bind_host(self.config.host)
+
+    def _foreign_page(self, request: Any) -> bool:
+        """A DNS-rebinding or cross-site page: it reaches a loopback bind under a foreign Host or Origin."""
+        if self.config.unix_socket_path:
+            return False
+        headers = request.headers
+        origin = headers.get("Origin")
+        return not _is_allowed_loopback_host(headers.get("Host", "")) or bool(
+            origin and not _is_allowed_loopback_host(urlsplit(origin).netloc)
+        )
+
     def _issue_token_response(self, connection: Any, request: WsRequest) -> Any:
         """Issue a short-lived WebSocket token over the configured HTTP path."""
-        secret = self.config.token_issue_secret.strip()
+        secret = self.config.token_issue_secret.strip() or self.config.token.strip()
+        # Without a secret only this machine's own clients get a token.
+        if not secret and (not self._loopback_bind() or self._foreign_page(request)):
+            return connection.respond(401, "Unauthorized")
         if secret:
             auth = request.headers.get("Authorization") or request.headers.get("authorization") or ""
             bearer = "Bearer "
@@ -410,7 +430,7 @@ class WebSocketChannel(BaseChannel):
                 return None
             return connection.respond(401, "Unauthorized")
 
-        if self.config.websocket_requires_token:
+        if self.config.websocket_requires_token or not self._loopback_bind():
             if supplied and self._tokens.take_issued_token_if_valid(supplied):
                 return None
             return connection.respond(401, "Unauthorized")
