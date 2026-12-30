@@ -377,6 +377,11 @@ class CompositeEngine(BaseEngine):
         Returns:
             True to stop the run, which this hook never requests.
         """
+        if "india_equity" in self._rule_engines:
+            from backtest.engines.india_equity import square_off_india_shorts
+
+            india = [s for s in self.positions if self._symbol_market.get(s) == "india_equity"]
+            square_off_india_shorts(self, india, timestamp, data_map)
         stop = super().after_rebalance_bar(timestamp, data_map, codes)
         forex_rules = self._rule_engines.get("forex")
         if forex_rules is not None:
