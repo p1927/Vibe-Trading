@@ -117,3 +117,16 @@ def test_a_bse_share_is_charged_the_bse_rate_of_its_day(day: str, exchange_charg
 
     assert fee.breakdown["exchange_txn"] == Decimal(exchange_charge)
     assert engine.calc_commission(100, 1000.0, 1, is_open=False) == pytest.approx(float(sum(fee.breakdown.values())))
+
+
+@pytest.mark.parametrize("day,rate", [("2024-03-15", 0.0000325), ("2024-08-01", 0.0000322), ("2024-12-02", 0.0000297),
+                                      ("2026-03-02", 0.0000307)])
+def test_nse_equity_exchange_charge_is_the_rate_of_the_fill_day(day: str, rate: float) -> None:
+    engine = IndiaEquityEngine({"initial_cash": 1_000_000})
+    engine._bar_ts, engine._active_symbol = pd.Timestamp(day), "RELIANCE.NS"
+    turnover = 100.0 * 1000.0
+    expected = turnover * (0.001 + rate * 1.18 + 0.000001 * 1.18 + 0.00015)
+    assert engine.calc_commission(100.0, 1000.0, 1, is_open=True) == pytest.approx(expected, abs=1e-6)
+
+    terms = fees.effective_terms(fees.snapshot("engine", "in", {}), "in", date.fromisoformat(day), "RELIANCE.NS")
+    assert float(terms["in_exchange_txn"]) == pytest.approx(rate)

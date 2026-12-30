@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from backtest.engines.india_equity import INDIA_FEE_KEYS, india_fee_components
-from backtest.india_market_bridge import bse_exchange_txn
+from backtest.india_market_bridge import cash_exchange_txn
 
 _CONFIG = yaml.safe_load(Path(__file__).with_name("fees.yaml").read_text(encoding="utf-8"))
 _CENT = Decimal("0.01")
@@ -80,8 +80,8 @@ def effective_terms(params: dict, market: str, day: date, symbol: str = "") -> d
         if period["from"] > day:
             break
         resolved.update({key: value for key, value in period.items() if key != "from"})
-    if market == "in" and (bse := bse_exchange_txn(symbol, day)) is not None:
-        resolved["in_exchange_txn"] = str(bse)
+    if market == "in" and (dated := cash_exchange_txn(symbol, day)) is not None:
+        resolved["in_exchange_txn"] = str(dated)
     resolved.update(params["overrides"])
     if market == "us" and "us_terms" in params:
         resolved.update(params["us_terms"])
@@ -107,7 +107,7 @@ def calculate(params: dict, market: str, day: date, side: str,
         price: Decimal execution price.
         is_etf: Apply fund-specific statutory exemptions.
         order_notional: Exact price times quantity summed over a split order.
-        symbol: Traded code; an India ``.BO`` share pays the BSE transaction rate.
+        symbol: Traded code; India pays the NSE (``.BO``: BSE) transaction rate of ``day``.
 
     Returns:
         Fee total in minor units and its component breakdown.

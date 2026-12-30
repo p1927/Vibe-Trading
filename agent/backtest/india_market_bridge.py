@@ -38,22 +38,26 @@ def is_india_equity(code: str) -> bool:
         return False
 
 
-def bse_exchange_txn(symbol: str, day) -> float | None:
-    """BSE cash-segment transaction rate for a ``.BO`` share on ``day``, from Trade's charge presets.
+def cash_exchange_txn(symbol: str, day) -> float | None:
+    """NSE (``.BO``: BSE) cash-segment transaction rate on ``day``, from Trade's charge presets.
 
-    None keeps the schedule's own (NSE) rate: another symbol, a day before the first cited BSE rate,
-    or a standalone checkout without the Trade stack.
+    None keeps the schedule's own current rate: no day, a day before the presets' first cited
+    rate, or a standalone checkout without the Trade stack.
     """
-    if not symbol.upper().endswith(".BO"):
+    if day is None:
         return None
     from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
 
     if trade_repo_root() is None:
         return None
     ensure_trade_stack_path()
-    from trade_integrations.dataflows.broker_charges.calculate import bse_cash_exchange_rate
+    from trade_integrations.dataflows.broker_charges.calculate import dated_rates
 
-    return bse_cash_exchange_rate(day)
+    venue = "BSE" if symbol.upper().endswith(".BO") else "NSE"
+    try:
+        return dated_rates("nse_equity", exchange=venue, symbol=symbol, as_of=day)["exchange_rate"]
+    except ValueError:  # before the first cited row: nothing to cite, so the configured rate stands
+        return None
 
 
 def option_order_charges(underlying: str, side: str, premium: float, units: float, day) -> float:
