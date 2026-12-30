@@ -829,7 +829,8 @@ class HubNewsCalendarEventArticle(BaseModel):
 
 
 class HubNewsCalendarEvent(BaseModel):
-    date: str = ""
+    date: str = ""  # only a confirmed date; a reported one that is not confirmed is `candidate_date`
+    candidate_date: str = ""
     event: str = ""
     type: str = ""
     timeline_phrase: str = ""

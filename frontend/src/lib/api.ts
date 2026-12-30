@@ -7211,7 +7211,9 @@ export interface HubNewsCalendarEventArticle {
 }
 
 export interface HubNewsCalendarEvent {
+  /** Only a confirmed date. A reported date nothing has confirmed arrives as `candidate_date`. */
   date?: string;
+  candidate_date?: string;
   event?: string;
   type?: string;
   timeline_phrase?: string;

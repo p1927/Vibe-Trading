@@ -41,3 +41,17 @@ describe("EventsCalendar", () => {
     expect(await screen.findByText(/Past structural events could not be loaded.*history 502/)).toBeInTheDocument();
   });
 });
+
+describe("EventsCalendar unconfirmed dates", () => {
+  it("lists a reported date nothing confirmed apart from the days, and says when a job behind it fails", async () => {
+    apiMock.getHubNewsEventsCalendar.mockResolvedValue({
+      events: [{ date: "", candidate_date: istTodayIso(), event: "Tariff deadline", articles: [] }],
+      message: "The news maintenance job that web-checks event dates failed its last 2 run(s).",
+    });
+    render(<EventsCalendar />);
+    expect(await screen.findByText(/No confirmed date \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(`· reported ${istTodayIso()}`)).toBeInTheDocument();
+    expect(screen.getByText("No events for this date.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("web-checks event dates failed");
+  });
+});

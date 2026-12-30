@@ -194,6 +194,33 @@ def test_stopped_collectors_are_raised_without_the_executor(tmp_path, monkeypatc
     assert len(events) == 1
 
 
+def test_a_job_that_never_auto_pauses_still_alerts_when_it_keeps_failing(tmp_path, monkeypatch) -> None:
+    """The evening job (scenario drafting, backups) is exempt from auto-pause by a huge threshold; that
+    number decides when it stops running, never when the owner hears that it fails."""
+    from src.scheduled_research.hub_calibration_jobs import EVENING_NEVER_AUTO_PAUSE
+    from src.scheduled_research.missed_runs import tell_stopped_collectors
+
+    monkeypatch.setenv("STACK_PROFILE", "release")
+    events: list[dict] = []
+    monkeypatch.setattr(
+        "trade_integrations.observability.hooks.safe_emit",
+        lambda module, event, **attrs: events.append({"event": event, **attrs}),
+    )
+    now = 1_800_000_000_000
+    store = ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+    store.create(
+        ScheduledResearchJob(
+            id="evening", prompt="x", schedule=str(_DAY), next_run_at=now + _DAY, status=JobStatus.PENDING,
+            created_at=0, last_run_at=now - _DAY, consecutive_failures=30,
+            config={"job_type": "hub_evening_maintenance", "failure_threshold": EVENING_NEVER_AUTO_PAUSE},
+        )
+    )
+
+    tell_stopped_collectors(store, now)
+
+    assert [e["detail"]["jobs"] for e in events] == [["evening"]]
+
+
 def test_the_watchdog_retries_owed_phone_alerts(monkeypatch) -> None:
     """A retry is otherwise tried only when some process reports something: after a restart, maybe never."""
     from src.trade import job_watchdog

@@ -135,6 +135,10 @@ function NewsEventDetail({ event }: { event: HubNewsCalendarEvent }) {
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {event.date ? (
             <span className="text-[11px] tabular-nums text-muted-foreground">{event.date}</span>
+          ) : event.candidate_date ? (
+            <span className="text-[11px] tabular-nums text-muted-foreground">
+              reported {event.candidate_date}, not confirmed
+            </span>
           ) : event.timeline_phrase ? (
             <span className="text-[11px] text-muted-foreground">{event.timeline_phrase}</span>
           ) : null}
@@ -194,7 +198,7 @@ function NewsEventDetail({ event }: { event: HubNewsCalendarEvent }) {
         </div>
       ) : null}
 
-      {isPastDate(event.date) ? (
+      {isPastDate(event.date || event.candidate_date) ? (
         <div>
           <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
             Source article's market move

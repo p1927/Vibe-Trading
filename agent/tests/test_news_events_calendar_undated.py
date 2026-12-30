@@ -49,3 +49,42 @@ def test_the_current_week_lists_only_recently_reported_undated_claims() -> None:
 def test_a_past_week_lists_no_undated_claims() -> None:
     names, _ = _events("2020-01-06", "2020-01-12")
     assert names == ["dated"]
+
+
+def test_only_a_confirmed_date_is_served_as_a_date() -> None:
+    rows = [
+        {"date": "2026-12-28", "event": status, "verification_status": status}
+        for status in ("fact_check_confirmed", "calendar_corroborated", "single_source_unverified",
+                       "fact_check_unconfirmed", "multi_source", "near_calendar_match")
+    ]
+    with patch(_BRIDGE + "list_extracted_future_events", return_value=rows), patch(
+        _BRIDGE + "query_verified_news", return_value=[]
+    ):
+        res = TestClient(api_server.app, client=("127.0.0.1", 50000)).get("/trade/hub/news-events/calendar")
+    assert res.status_code == 200, res.text
+    served = {e["event"]: (e["date"], e["candidate_date"]) for e in res.json()["events"]}
+    assert served.pop("fact_check_confirmed") == served.pop("calendar_corroborated") == ("2026-12-28", "")
+    assert set(served.values()) == {("", "2026-12-28")}
+
+
+def test_a_failing_date_check_or_drafting_job_is_said(tmp_path, monkeypatch) -> None:
+    from src.scheduled_research import store as store_module
+    from src.scheduled_research.models import ScheduledResearchJob
+
+    store = store_module.ScheduledResearchJobStore(path=tmp_path / "jobs.json")
+    monkeypatch.setattr(store_module, "default_store", lambda: store)
+
+    def message() -> str:
+        with patch(_BRIDGE + "list_extracted_future_events", return_value=[]), patch(
+            _BRIDGE + "query_verified_news", return_value=[]
+        ):
+            res = TestClient(api_server.app, client=("127.0.0.1", 50000)).get("/trade/hub/news-events/calendar")
+        assert res.status_code == 200, res.text
+        return res.json()["message"]
+
+    assert message() == ""
+    for job_id in ("nifty-hub-news-entity-maintenance-slow", "hub-evening-maintenance"):
+        store.create(ScheduledResearchJob(id=job_id, prompt="x", schedule="1000", next_run_at=0, created_at=0,
+                                          consecutive_failures=2))
+    assert "web-checks event dates failed its last 2" in message()
+    assert "drafts event scenarios failed its last 2" in message()

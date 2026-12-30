@@ -233,6 +233,11 @@ def patch_hub_news_pipeline_config(
 
 
 _UNDATED_CLAIM_AGE = timedelta(days=14)
+#: The jobs whose failures leave this calendar behind: what each one does for it.
+_CALENDAR_JOBS = {
+    "nifty-hub-news-entity-maintenance-slow": "The news maintenance job that web-checks event dates",
+    "hub-evening-maintenance": "The evening job that drafts event scenarios",
+}
 _IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -250,6 +255,7 @@ def get_hub_news_events_calendar(
 
         ensure_trade_stack_path()
         from trade_integrations.dataflows.news_hub_bridge import (
+            confirmed_event_date,
             now_instant,
             list_extracted_future_events,
             query_verified_news,
@@ -293,9 +299,11 @@ def get_hub_news_events_calendar(
                 if (end and end[:10] < now.astimezone(_IST).date().isoformat()) or not recent.intersection(event_ids):
                     continue
             articles = [article_by_id[eid] for eid in event_ids if eid in article_by_id]
+            confirmed = confirmed_event_date(row)
             events.append(
                 HubNewsCalendarEvent(
-                    date=str(row.get("date") or ""),
+                    date=confirmed,
+                    candidate_date="" if confirmed else str(row.get("date") or ""),
                     event=str(row.get("event") or ""),
                     type=str(row.get("type") or ""),
                     timeline_phrase=str(row.get("timeline_phrase") or ""),
@@ -307,4 +315,12 @@ def get_hub_news_events_calendar(
                 )
             )
 
-        return HubNewsEventsCalendarResponse(status="ok", events=events)
+        from src.scheduled_research.store import default_store
+
+        store = default_store()
+        failing = [
+            f"{what} failed its last {job.consecutive_failures} run(s)."
+            for job_id, what in _CALENDAR_JOBS.items()
+            if (job := store.get(job_id)) is not None and job.consecutive_failures
+        ]
+        return HubNewsEventsCalendarResponse(status="ok", events=events, message=" ".join(failing))
