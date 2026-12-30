@@ -383,7 +383,7 @@ export function AgentBoard() {
         onConfirm={runConfirmed}
         onCancel={() => setConfirming(null)}
       />
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Agent Board</h1>
           <p className="text-sm text-muted-foreground">
@@ -391,11 +391,11 @@ export function AgentBoard() {
             performance for one autonomous agent.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
           <select
             value={agentId}
             onChange={(e) => setAgentId(e.target.value)}
-            className="rounded-md border bg-background px-3 py-2 text-sm"
+            className="min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
           >
             {agents.length === 0 ? <option value="">No agents</option> : null}
             {agents.map((a) => (
