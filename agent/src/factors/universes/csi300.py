@@ -209,13 +209,18 @@ def load_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
     # that date. Without this the panel carries today's roster back through the
     # whole window, so a name is only present because it survived to the end —
     # every IC is then measured on a set selected with hindsight.
+    unknown_days = 0
     if membership is not None:
+        # A day before the first roster fetched has no known members: it is masked, never given a later
+        # roster (that is the hindsight this mask removes).
+        unknown_days = int((panel["close"].index < membership.index.min()).sum())
+        if unknown_days:
+            logger.warning("csi300: %d day(s) precede the first roster snapshot and are left empty", unknown_days)
         mask = (
             membership.reindex(columns=panel["close"].columns)
             .reindex(index=panel["close"].index.union(membership.index))
             .ffill()
             .reindex(panel["close"].index)
-            .bfill()
             .fillna(False)
             .astype(bool)
         )
@@ -233,6 +238,7 @@ def load_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
         "constituent_source": constituent_source,
         "constituent_source_date": constituent_source_date,
         "constituent_count": len(codes),
+        "membership_unknown_days": unknown_days,
         # Prices are corporate-action adjusted; raw pro.daily is not.
         "price_adjustment": "qfq",
         "dropped_unadjustable": len(dropped),

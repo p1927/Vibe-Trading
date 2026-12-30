@@ -89,6 +89,7 @@ def test_csi300_reports_point_in_time_membership(
         "constituent_source_date": "20240131",
         # The union of both snapshots, not the terminal roster.
         "constituent_count": 3,
+        "membership_unknown_days": 0,
         "price_adjustment": "qfq",
         "dropped_unadjustable": 0,
         # Sector labels attach later in enrich_panel, outside the
@@ -144,6 +145,7 @@ def test_csi300_reports_hand_picked_fallback(
         "constituent_source": "hand-picked fallback",
         "constituent_source_date": None,
         "constituent_count": 2,
+        "membership_unknown_days": 0,
         "price_adjustment": "qfq",
         "dropped_unadjustable": 0,
         "sector_source": None,
