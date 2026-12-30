@@ -78,5 +78,5 @@ it("a replay leg priced from an earlier session is marked on the chain", async (
     data: { ticker: "NIFTY", expiration: 1799280000, expirations: [1799280000], underlying_ltp: 24200,
       calls_count: 2, puts_count: 0, puts: [], calls: [leg(24200), leg(24250, true)] } } as never);
   render(<OptionsChainTable market="india_equity" source="stock_simulator" underlying="NIFTY" />);
-  await waitFor(() => expect(screen.getAllByTitle("An earlier session's close, not a current quote")).toHaveLength(1));
+  await waitFor(() => expect(screen.getAllByTitle("An old price with no recent trade, not a current quote")).toHaveLength(1));
 });

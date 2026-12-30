@@ -280,6 +280,7 @@ def fetch_option_chain(
             "gamma": row.get(f"{prefix}_gamma"),
             "theta": row.get(f"{prefix}_theta"),
             "vega": row.get(f"{prefix}_vega"),
+            **({"stale": True} if row.get(f"{prefix}_stale") else {}),  # an old price: shown, never a quote
         }
 
     strikes = [
@@ -303,6 +304,9 @@ def fetch_option_chain(
         "total_call_oi": total_call_oi,
         "total_put_oi": total_put_oi,
         "source": raw.get("source", "stock_simulator"),
+        # A model (Black-Scholes) chain and a chain the simulator will not vouch for stay labelled.
+        **({"synthetic": True} if raw.get("synthetic") else {}),
+        **({"quality_flags": raw["quality_flags"]} if raw.get("quality_flags") else {}),
     }
 
 
