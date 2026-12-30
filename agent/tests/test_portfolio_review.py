@@ -468,6 +468,26 @@ def test_local_paper_account_book(run, tmp_path):
             run(dict(payload, snapshot_id="sample"))
 
 
+def test_india_paper_book_values_rupees_from_marks(run, tmp_path):
+    from datetime import UTC, datetime
+    from src.paper.ledger import Ledger
+
+    path = tmp_path / "paper" / "paper.db"
+    path.parent.mkdir(exist_ok=True)
+    with Ledger.open(path) as ledger:
+        aid = ledger.create("India", "INR", 80000, datetime(2026, 1, 2, tzinfo=UTC), request_id="in", automatic=False)
+        with ledger.transaction() as db:
+            db.execute("INSERT INTO symbols VALUES ('RELIANCE.NS','in','INR',NULL,0)")
+            db.execute("INSERT INTO positions(account_id,symbol,market,currency,qty,available_qty,avg_cost)"
+                       " VALUES(?,'RELIANCE.NS','in','INR',10,10,'2500')", (aid,))
+    marks = dict(at="2026-09-04T10:00Z", source="file", prices={"RELIANCE.NS": 3200})
+    with pytest.raises(ValueError, match="rates"):
+        run(dict(paper_account=aid, paper_marks=marks))  # no rupee rate: not valued as dollars
+    result = run(dict(paper_account=aid, paper_marks=dict(marks, rates={"USD": 1, "INR": 80})))
+    assert result["book"]["nav_usd"] == 1400  # (80,000 cash + 10 x 3,200) / 80
+    assert not result["book"]["issues"]
+
+
 def test_protection_from_workspace_receipts(tmp_path, monkeypatch):
     from datetime import datetime, timedelta
     from src.config.accessor import get_env_config
