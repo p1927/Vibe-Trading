@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +14,8 @@ from src.trade.symbol_detect import extract_primary_ticker, infer_asset_type
 
 if TYPE_CHECKING:
     from src.memory.store import Note
+
+logger = logging.getLogger(__name__)
 
 _IN_MARKET_MARKERS = frozenset(
     {
@@ -143,6 +146,23 @@ def classify_prefetch_widget_intent(
     if is_autonomous_us_equity_session(session_config) and intent == "execute_refresh":
         return "stock_trade"
     return intent
+
+
+def is_simulation_memory_session(session_config: dict[str, Any] | None) -> bool:
+    """True for a simulation agent's session, whose memory is limited to the user's standing notes. An autonomous
+    agent whose stamp cannot be read is treated as one."""
+    if not is_autonomous_agent_session(session_config or {}):
+        return False
+    try:
+        from src.trade.hub_bridge import ensure_trade_stack_path
+
+        ensure_trade_stack_path()
+        from trade_integrations.autonomous_agents.intent_capabilities import is_simulation_session
+
+        return is_simulation_session(session_config)
+    except Exception:
+        logger.warning("simulation stamp unreadable; recalling standing notes only", exc_info=True)
+        return True
 
 
 def memory_matches_session(

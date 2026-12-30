@@ -343,6 +343,9 @@ class MemoryStore:
         self.root = Path(root or MEMORY_BASE)
         #: Host-set predicate limiting which notes are recalled (autonomous sessions, market bleed).
         self.note_filter: Optional[Callable[[Note], bool]] = None
+        #: Host-set for a simulation agent: recall only the user's standing notes. Facts, views, theses, the index and
+        #: the journal were written in live time and can describe days after the replayed one.
+        self.rules_only = False
         self.notes_dir = self.root / "notes"
         self.theses_dir = self.root / "theses"
         self.journal_dir = self.root / "journal"
@@ -393,6 +396,8 @@ class MemoryStore:
         Returns:
             The index text, or '' when there are no notes or theses.
         """
+        if self.rules_only:  # before the rebuild: MEMORY.md is shared, it is never written filtered
+            return ""
         text = self.rebuild_index()
         lines = text.strip().splitlines()
         if len(lines) <= 2:

@@ -100,6 +100,8 @@ class RememberTool(BaseTool):
         }.get(action)
         if handler is None:
             return _error(f"Unknown action: {action}")
+        if self.memory.rules_only and action in ("thesis", "review"):  # both read today's prices
+            return _error(f"{action} is not available to a simulation agent")
         try:
             return handler(kwargs)
         except MemoryRefused as exc:
@@ -149,7 +151,7 @@ class RememberTool(BaseTool):
         if not query:
             return _error("query required")
         today = utc_now().date()
-        theses = {t.symbol: t for t in list_theses(self.memory)}
+        theses = {} if self.memory.rules_only else {t.symbol: t for t in list_theses(self.memory)}
         known = set(theses) | {s for n in self.memory.notes() for s in n.symbols}
         named = mentioned_symbols(query, known)
         notes = [
@@ -160,7 +162,7 @@ class RememberTool(BaseTool):
             for n in relevant_notes(self.memory, query, named, count=5)
         ]
         found_theses = [theses[s].recall_text(today, 10) for s in sorted(named) if s in theses]
-        entries = journal.search(self.memory, query)
+        entries = [] if self.memory.rules_only else journal.search(self.memory, query)
         extra = {}
         if not (notes or found_theses or entries):
             # Live eval 2026-12-10: after an empty recall the model stopped looking, while the

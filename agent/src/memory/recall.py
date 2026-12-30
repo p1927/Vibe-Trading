@@ -108,6 +108,8 @@ def relevant_notes(store: MemoryStore, query: str, symbols: set[str] = frozenset
     for note in store.notes():
         if store.note_filter and not store.note_filter(note):
             continue
+        if store.rules_only and note.kind not in ("preference", "rule"):
+            continue
         score = len(wanted & note.meta_tokens) * _META_WEIGHT + len(wanted & note.body_tokens)
         if symbols & set(note.symbols):
             score += 100
@@ -130,7 +132,7 @@ def recall_block(store: MemoryStore, message: str, *, new_session: bool, today: 
         The recall block text.
     """
     today = today or utc_now().date()
-    theses = {t.symbol: t for t in list_theses(store)}
+    theses = {} if store.rules_only else {t.symbol: t for t in list_theses(store)}
     notes = store.notes()
     known = set(theses) | {s for note in notes for s in note.symbols}
     named = mentioned_symbols(message, known)
@@ -146,7 +148,7 @@ def recall_block(store: MemoryStore, message: str, *, new_session: bool, today: 
     block = ""
     if lines:
         block = f"{RECALL_HEADER}\n" + "\n".join(lines) + "\n</recalled-memories>\n\n"
-    if new_session:
+    if new_session and not store.rules_only:
         activity = recent(store)
         if activity:
             block += "<recent-activity>\n" + "\n".join(f"- {line}" for line in activity) + "\n</recent-activity>\n\n"

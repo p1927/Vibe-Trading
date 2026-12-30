@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.trade.session_context import memory_matches_session
+from src.trade.session_context import is_simulation_memory_session, memory_matches_session
 from src.product.tool_policy import ToolPolicy
 
 import asyncio
@@ -125,6 +125,7 @@ class SessionAgentFactory:
             # Cross-market memories must not bleed into other sessions' recall.
             if pm is not None:
                 pm.note_filter = lambda note: memory_matches_session(note, session_config)
+                pm.rules_only = is_simulation_memory_session(session_config)
 
             session_id = attempt.session_id
             attempt_id = attempt.attempt_id
