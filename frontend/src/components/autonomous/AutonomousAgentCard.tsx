@@ -90,6 +90,7 @@ interface Props {
   onPause?: () => void;
   onResume?: () => void;
   onDelete?: () => void;
+  onClosePositions?: () => void;
 }
 
 function TermRows({ title, rows }: { title: string; rows?: [string, string][] }) {
@@ -107,7 +108,7 @@ function TermRows({ title, rows }: { title: string; rows?: [string, string][] })
   );
 }
 
-export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete }: Props) {
+export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete, onClosePositions }: Props) {
   const serverLost = useServerLost();
   const [expanded, setExpanded] = useState(false);
   const runtime = agent.runtime;
@@ -395,6 +396,11 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
                   Resume
                 </button>
               )
+            )}
+            {onClosePositions && (
+              <button type="button" onClick={onClosePositions} className="rounded border px-2 py-0.5 hover:bg-muted">
+                Close positions
+              </button>
             )}
             {onDelete && (
               <button

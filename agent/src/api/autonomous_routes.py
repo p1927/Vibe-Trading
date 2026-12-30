@@ -84,6 +84,28 @@ def clear_all_agents_route(
     return clear_all_autonomous_agents(session_service=svc)
 
 
+@autonomous_router.post("/close-positions")
+def close_all_positions_route(
+    _auth: None = Depends(require_local_or_auth),
+) -> Dict[str, Any]:
+    from trade_integrations.autonomous_agents.proposals import close_agent_positions
+
+    return close_agent_positions()
+
+
+@autonomous_router.post("/{agent_id}/close-positions")
+def close_positions_route(
+    agent_id: str,
+    _auth: None = Depends(require_local_or_auth),
+) -> Dict[str, Any]:
+    from trade_integrations.autonomous_agents.proposals import close_agent_positions
+
+    try:
+        return close_agent_positions(agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @autonomous_router.get("/proposals/latest")
 def get_latest_autonomous_proposal(orchestrator_session_id: str) -> Dict[str, Any]:
     from trade_integrations.autonomous_agents.store import load_latest_proposal_for_orchestrator

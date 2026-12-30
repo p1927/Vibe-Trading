@@ -447,6 +447,35 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
   };
 
   // The same global kill switch as the chat panel's Halt (D306); the banner below shows it and lifts it.
+  // The risk-reducing part of a delete or clear-all on its own, so it is offered while the server is lost, like Halt
+  // (D929). Success is said only for a reply that read the book back flat.
+  const handleClosePositions = async (agent?: AutonomousAgentInstance) => {
+    const who = agent ? `“${agent.name}”` : "every agent";
+    const ok = await confirm({
+      title: agent ? "Close positions?" : "Close all positions?",
+      description: `Pauses ${who} and sends orders that close what it holds. Nothing is deleted. If the server is not answering, this may not reach it, or may run later and close what is held then: check OpenAlgo. ${closingOrdersNotice(agent ? [agent] : agents)}`,
+      confirmLabel: agent ? "Close positions" : "Close all positions",
+      tone: "destructive",
+    });
+    if (!ok) return;
+    await once(agent ? `close:${agent.id}` : "close:all", async () => {
+      try {
+        const result = await api.closeAgentPositions(agent?.id);
+        const problems = Object.entries(result.agents)
+          .filter(([, r]) => r.status !== "ok")
+          .map(([id, r]) => `${id}: ${r.error ?? (r.remaining_positions == null ? "positions UNKNOWN, not flat" : `${r.remaining_positions} position(s) remain`)}`);
+        if (result.book_error) problems.push(`Broker position book unreadable (${result.book_error}) - open positions are UNKNOWN`);
+        const unowned = (result.unowned_positions ?? []).map(positionLabel);
+        if (unowned.length) problems.push(`Owned by no agent, not closed - close in OpenAlgo: ${unowned.join(", ")}`);
+        if (result.status === "ok" && !problems.length) toast.success("Agent positions are closed");
+        else toast.warning(`Not all positions are closed. ${problems.join("; ")}`, { duration: Infinity, closeButton: true });
+      } catch (err) {
+        toast.error(errorText(err, "Close positions failed"), { duration: Infinity, closeButton: true });
+      }
+      await load();
+    });
+  };
+
   const handleHaltAll = async () => {
     const ok = await confirm({
       title: "Halt all agents?",
@@ -497,6 +526,14 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
               {halting ? "Halting…" : "Halt all agents"}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => void handleClosePositions()}
+            disabled={!agents.some((a) => a.status !== "draft") && !loadError}
+            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-40"
+          >
+            Close all positions
+          </button>
           <button
             type="button"
             onClick={() => void handleClearAll()}
@@ -588,6 +625,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
                 : undefined
             }
             onDelete={() => void handleDelete(agent)}
+            onClosePositions={() => void handleClosePositions(agent)}
           />
         ))}
       </div>
