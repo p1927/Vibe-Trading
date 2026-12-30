@@ -18,10 +18,17 @@ function viewTone(view: string | null | undefined): string {
 
 /** The band's provenance as the server recorded it (D401); an incomplete run or an old artifact has none. */
 export function bandSourceLabel(range: { half_width_pct?: number; band_source?: string } | null | undefined): string {
-  if (range?.band_source === "walk_forward_oos") return "80% conformal, walk-forward OOS error";
+  if (range?.band_source === "walk_forward_oos") return "80% target, set from past forecast errors";
   if (range?.band_source === "prior") return "prior width, not measured (under 20 OOS evaluations)";
   if (range?.band_source) return `band source: ${range.band_source}`; // a source this page does not know is named, not hidden
   return "width not recorded for this run";
+}
+
+/** How often this band held over matured live forecasts; says nothing under 10, too few to mean anything. */
+export function rangeHeldLabel(accuracy: { range_held_rate?: number | null; range_sample_count?: number } | null | undefined): string {
+  const n = accuracy?.range_sample_count ?? 0;
+  const rate = accuracy?.range_held_rate;
+  return n >= 10 && rate != null ? ` · held ${Math.round(rate * 100)}% of ${n} past forecasts` : "";
 }
 
 interface CardProps {
@@ -323,7 +330,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
       <StatCard
         label="Expected range"
         value={`${formatNumber(range.low, { maximumFractionDigits: 0 })} – ${formatNumber(range.high, { maximumFractionDigits: 0 })}`}
-        sub={`Index points at horizon · ${bandSourceLabel(range)}`}
+        sub={`Index points at horizon · ${bandSourceLabel(range)}${range.band_source === "walk_forward_oos" ? rangeHeldLabel(accuracy) : ""}`}
       />
       <StatCard
         label="Model direction score"
