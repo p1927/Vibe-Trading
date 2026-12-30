@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentBoard } from "../AgentBoard";
+import { AdvisoryBoard } from "../AdvisoryBoard";
+import { ExecutionAdvisor } from "../ExecutionAdvisor";
+import { PositionsBoard } from "../PositionsBoard";
 import { AutonomousAgentHub } from "@/components/autonomous/AutonomousAgentHub";
 import { TradePlanWidgetCard } from "@/components/chat/TradePlanWidgetCard";
 import { IndiaSelectorPanel } from "@/components/options/IndiaSelectorPanel";
@@ -141,5 +144,21 @@ describe("other confirms and warnings", () => {
   it("a stale forecast is stamped in IST with its underlying", () => {
     render(<ForecastStaleNote named group={{ underlying: "NIFTY", forecast_stale_days: 2, forecast_as_of: "2026-12-28T04:00:00+00:00" } as never} />);
     expect(screen.getByText(/NIFTY: Forecast band is 2d stale \(as of 28 Dec 2026, 09:30 IST\)/)).toBeInTheDocument();
+  });
+});
+
+describe("position and approval screens say the order mode", () => {
+  it.each([
+    ["Positions", () => <PositionsBoard />],
+    ["Advisory Board", () => <AdvisoryBoard />],
+    ["Execution Advisor", () => <ExecutionAdvisor />],
+  ])("%s shows paper", async (_name, page) => {
+    vi.spyOn(api, "getTradeExecutionMode").mockResolvedValue({ mode: "paper", analyze_mode: true, live_strategy: false } as never);
+    vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [] });
+    vi.spyOn(api, "getAdvisoryCandidates").mockResolvedValue({});
+    vi.spyOn(api, "getExecutionAdvisorAdvisories").mockResolvedValue({ ok: true, advisories: [], grouped: {} });
+    vi.spyOn(api, "getKnowledgeTrackRecord").mockRejectedValue(new Error("none"));
+    render(page());
+    expect(await screen.findByText("Paper trading")).toBeInTheDocument();
   });
 });

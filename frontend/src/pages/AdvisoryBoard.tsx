@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, orderOutcomeUnknown, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
@@ -242,10 +243,13 @@ export function AdvisoryBoard() {
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Advisory Board</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold">Advisory Board</h1>
+            <ExecutionModeBadge />
+          </div>
           <p className="text-sm text-muted-foreground">
             Live market prediction state and which option strategies would currently be
-            profitable — approve to place a real order. No agent involved.
+            profitable — approve to place an order. No agent involved.
           </p>
         </div>
         <button
