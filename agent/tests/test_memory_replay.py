@@ -58,3 +58,10 @@ def test_a_simulation_agent_cannot_write_or_delete_real_memory(tmp_path):
 @pytest.mark.parametrize("name", ["save_skill", "patch_skill", "delete_skill", "skill_file"])
 def test_a_simulation_agent_has_no_skill_writing_tool(name):
     assert is_hidden_from_simulation(name)
+
+
+def test_the_refusal_does_not_tell_the_agent_it_is_in_a_replay(tmp_path):
+    store = _store(tmp_path)
+    store.rules_only = True
+    reply = json.loads(RememberTool(memory=store).execute(action="save", name="n", content="c", type="rule"))
+    assert not any(word in reply["error"].lower() for word in ("replay", "simulat"))

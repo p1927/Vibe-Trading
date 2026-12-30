@@ -274,3 +274,17 @@ def test_the_margin_quote_is_openalgos_figure_or_an_error_never_zero(answer, sta
             with pytest.raises(HTTPException) as exc:
                 trade_margin(request)
             assert exc.value.status_code == status
+
+
+@pytest.mark.unit
+def test_a_sent_basket_whose_ledger_write_fails_says_so_and_is_kept():
+    from trade_integrations.risk import capital
+
+    with patch(
+        "trade_integrations.monitor.manual_basket.record_manual_execution", side_effect=OSError("disk full")
+    ):
+        response, mock_append, _ = _run_execute_basket(_widget(agent_id=None))
+
+    assert response.status == "partial" and "Do not resend" in response.message
+    mock_append.assert_not_called()  # the settle that books it writes the outcome row
+    assert capital.open_position_count("manual_operator") == 1

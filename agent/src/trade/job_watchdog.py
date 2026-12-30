@@ -1,4 +1,4 @@
-"""Shared stuck-job watchdog for every file-backed job store, and the stop-watcher check (:func:`check_stop_watch`).
+"""Shared stuck-job watchdog for every file-backed job store, plus the stop-watcher and collector checks.
 
 ``index_prediction_run_jobs.py``, ``recording_jobs.py``, and
 ``external_predictions_run_jobs.py`` each implement the identical
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from src.config.accessor import get_env_config
 
@@ -83,6 +84,14 @@ def send_day_reports() -> None:
     send()
 
 
+def check_collectors() -> None:
+    """Phone the owner when a data collector stopped. Here for the same reason as the stop watch."""
+    from src.scheduled_research.missed_runs import tell_stopped_collectors
+    from src.scheduled_research.store import default_store
+
+    tell_stopped_collectors(default_store(), int(time.time() * 1000))
+
+
 def _watchdog_loop(interval_seconds: float) -> None:
     _hydrate_all()
     while not _watchdog_stop.wait(interval_seconds):
@@ -100,6 +109,10 @@ def _watchdog_loop(interval_seconds: float) -> None:
             send_day_reports()
         except Exception:
             logger.exception("end-of-day report failed")
+        try:
+            check_collectors()
+        except Exception:
+            logger.exception("collector check failed")
 
 
 def start_job_watchdog(interval_seconds: float | None = None) -> None:

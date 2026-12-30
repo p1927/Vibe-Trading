@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { evidenceText, oneSideRate } from "@/lib/ledgerAccuracy";
 import type { IndexTrackScoreboardReport } from "@/lib/api";
 import {
   computeTrackEvalStats,
@@ -102,6 +103,12 @@ export function TrackScoreboardEvalPanel({ report, horizonDays }: Props) {
         <div className="text-[11px]">
           <span className="text-muted-foreground">Direction hit rate</span>
           <p className="text-lg font-semibold tabular-nums">{fmtHitRate(stats.hitRate)}</p>
+          {summaryRow?.direction_up_rate != null ? (
+            <p className="text-[10px] text-muted-foreground">always one side: {oneSideRate(summaryRow.direction_up_rate)}</p>
+          ) : null}
+          <p className="text-[10px] text-muted-foreground">
+            {evidenceText(summaryRow?.independent_calls, summaryRow?.direction_ci_low, summaryRow?.direction_ci_high)}
+          </p>
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Direction hits</span>

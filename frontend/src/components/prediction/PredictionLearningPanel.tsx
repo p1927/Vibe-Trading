@@ -19,7 +19,7 @@ export function PredictionLearningPanel({ artifact, history, historyError, horiz
   const sampleCount = accuracy.sample_count ?? null;
   // Live settled headline forecasts, one per issue day and horizon (the forecast-replay table's rows), for the direction
   // rate and the MAE alike; never the walk-forward backtest.
-  const { hitRate, hitSpan, hitCalls, mae, maeSpan, upRate, zeroMae } = ledgerAccuracy(accuracy);
+  const { hitRate, hitSpan, hitCalls, mae, maeSpan, upRate, zeroMae, evidence, notGraded } = ledgerAccuracy(accuracy);
 
   const totalForecasts = history.length;
   const matured = history.filter((r) => r.actual_return_pct != null).length;
@@ -49,8 +49,10 @@ export function PredictionLearningPanel({ artifact, history, historyError, horiz
           {hitRate != null && hitCalls != null ? (
             <p className="text-[10px] text-muted-foreground">
               on {hitCalls} directional calls{upRate != null ? `; market rose in ${Math.round(upRate * 100)}% of them` : ""}
+              {evidence ? `; ${evidence}` : ""}
             </p>
           ) : null}
+          {notGraded ? <p className="text-[10px] text-amber-700 dark:text-amber-400">{notGraded}</p> : null}
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">Live MAE ({maeSpan})</span>

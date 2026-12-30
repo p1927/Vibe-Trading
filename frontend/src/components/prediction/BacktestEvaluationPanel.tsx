@@ -1,3 +1,4 @@
+import { oneSideRate } from "@/lib/ledgerAccuracy";
 import { Fragment, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { IndexBacktestReport } from "@/lib/api";
@@ -58,6 +59,11 @@ export function BacktestEvaluationPanel({
   const macroHitRate = metrics.macro_only_direction_hit_rate ?? metrics.direction_hit_rate;
   const bootstrapCi = metrics.direction_bootstrap_ci ?? undefined;
   const evalProtocol = report.eval_protocol ?? "expanding";
+  // Only the days both made a call compare the two: the archives cover some days, the macro model all of them.
+  const paired =
+    metrics.paired_eval_count && metrics.paired_macro_hit_rate != null && metrics.paired_hybrid_hit_rate != null
+      ? `Same ${metrics.paired_eval_count} days: macro ${Math.round(metrics.paired_macro_hit_rate * 100)}% · hybrid ${Math.round(metrics.paired_hybrid_hit_rate * 100)}%`
+      : null;
 
   return (
     <div className="space-y-4 rounded-xl border bg-card p-4 shadow-sm">
@@ -120,8 +126,9 @@ export function BacktestEvaluationPanel({
         {isHybrid ? (
           <>
             Hybrid walk-forward — macro Ridge overlay plus constituent bottom-up when daily research archives exist.
-            Macro-only direction {macroHitRate != null ? `${Math.round(macroHitRate * 100)}%` : "—"}
-            {hybridHitRate != null ? ` · hybrid ${Math.round(hybridHitRate * 100)}%` : ""}.
+            Macro-only direction {macroHitRate != null ? `${Math.round(macroHitRate * 100)}%` : "—"} over every evaluated day
+            {hybridHitRate != null ? ` · hybrid ${Math.round(hybridHitRate * 100)}% on ${metrics.hybrid_eval_count ?? "an unrecorded number of"} archived calls` : ""}.
+            {paired ? ` ${paired}.` : " Not compared over the same days in this report; re-run the backtest."}
           </>
         ) : (
           <>
@@ -151,6 +158,9 @@ export function BacktestEvaluationPanel({
               : "—"}
           </p>
           {bootstrapCi?.n != null ? <p className="text-[10px] text-muted-foreground">on {bootstrapCi.n} directional calls</p> : null}
+          {metrics.outcome_up_rate != null ? (
+            <p className="text-[10px] text-muted-foreground">always one side on the same calls: {oneSideRate(metrics.outcome_up_rate)}</p>
+          ) : null}
           {bootstrapCi?.ci_lower != null && bootstrapCi?.ci_upper != null ? (
             <p className="text-[10px] text-muted-foreground">
               95% CI {Math.round(bootstrapCi.ci_lower * 100)}–{Math.round(bootstrapCi.ci_upper * 100)}%
@@ -160,11 +170,7 @@ export function BacktestEvaluationPanel({
           <p className="text-[10px] text-muted-foreground">
             {report.horizon_days}d macro direction near 50% is expected; use magnitude and scenarios for sizing.
           </p>
-          {isHybrid && hybridHitRate != null && macroHitRate != null ? (
-            <p className="text-[10px] text-muted-foreground">
-              Macro {Math.round(macroHitRate * 100)}% · hybrid {Math.round(hybridHitRate * 100)}%
-            </p>
-          ) : null}
+          {isHybrid && paired ? <p className="text-[10px] text-muted-foreground">{paired}</p> : null}
         </div>
         <div className="text-[11px]">
           <span className="text-muted-foreground">In-sample R² (train)</span>
