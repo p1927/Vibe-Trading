@@ -140,3 +140,41 @@ def test_watchdog_start_stop_idempotent_under_concurrent_start(monkeypatch) -> N
         assert len(fresh_threads) == 1
     finally:
         job_watchdog.stop_job_watchdog(timeout=5.0)
+
+
+def test_the_loop_checks_the_stop_watch_and_sends_day_reports(monkeypatch) -> None:
+    """The loop is the only caller that runs while the job executor is paused; a failed check must not skip the next."""
+    monkeypatch.setattr(job_watchdog, "_hydrate_all", lambda: None)
+    monkeypatch.setattr(job_watchdog, "reconcile_all_job_stores", lambda: 0)
+    reported = threading.Event()
+
+    checked = threading.Event()
+
+    def check() -> None:
+        checked.set()
+        raise _Boom("scripted stop-watch failure")
+
+    monkeypatch.setattr(job_watchdog, "check_stop_watch", check)
+    monkeypatch.setattr(job_watchdog, "send_day_reports", reported.set)
+
+    job_watchdog.stop_job_watchdog(timeout=5.0)
+    try:
+        job_watchdog.start_job_watchdog(interval_seconds=0.02)
+        assert reported.wait(timeout=5.0)
+        assert checked.is_set()
+    finally:
+        job_watchdog.stop_job_watchdog(timeout=5.0)
+
+
+def test_check_stop_watch_judges_every_agent_not_only_those_halted_at_boot(monkeypatch) -> None:
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.autonomous_agents import proposals
+
+    calls: list[bool] = []
+    monkeypatch.setattr(proposals, "tell_unwatched_positions", lambda *, after_boot: calls.append(after_boot))
+
+    job_watchdog.check_stop_watch()
+
+    assert calls == [False]
