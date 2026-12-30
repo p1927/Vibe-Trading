@@ -61,7 +61,7 @@ modes:
   - '**Volatility Autocorrelation**: GARCH effect validation; assess persistence of high-volatility regimes'
   - |-
     Implied Volatility (IV) Analysis — **ATM Implied Volatility Level**: Front-month / second-month / quarterly ATM IV; compare vs. HV (IV Premium = IV - HV)
-      - IV > HV and high IV Premium: short volatility opportunity
+      - IV > HV and high IV Premium: options are priced for more movement than recently seen (a risk premium, not an edge)
       - IV < HV or IV near historical lows: buy volatility or hold Gamma
   - '**Volatility Surface**: 3D surface analysis with Delta on x-axis and tenor on y-axis'
   - |-
@@ -141,7 +141,7 @@ modes:
   - |-
     Strike and Expiry Selection — **Delta Selection**:
       - Directional buy strategies: slightly OTM (25–35 Delta) for balance of leverage and probability
-      - Premium-selling strategies: OTM (15–25 Delta) for high win rate with modest return
+      - Premium-selling strategies: OTM (15–25 Delta); most trades gain a little and some lose the full amount at risk. A 2007-2026 test of capped-loss NIFTY option selling lost money on average after costs, so never present selling as profitable
       - Neutral strategies: near ATM (45–55 Delta)
   - |-
     **Expiry Selection**:

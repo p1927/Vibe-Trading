@@ -14,6 +14,7 @@ import { OrderLines } from "@/components/common/OrderLines";
 import { orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { formatNumber, formatFractionPercent } from "@/lib/formatters";
+import { MODEL_ESTIMATE_NOTE } from "@/lib/modelEstimateNote";
 
 const DEFAULT_TICKER = "NIFTY";
 
@@ -310,6 +311,8 @@ export function IndiaSelectorPanel({ underlying }: Props) {
           </button>
         </form>
       </div>
+
+      <p className="mb-3 text-xs text-muted-foreground">{MODEL_ESTIMATE_NOTE}</p>
 
       {error && (
         <div className="mb-3 rounded border border-danger/30 bg-danger/5 p-3 text-sm text-danger">

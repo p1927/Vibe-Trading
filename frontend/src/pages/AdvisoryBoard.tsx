@@ -17,6 +17,7 @@ import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { cn } from "@/lib/utils";
 import { formatFractionPercent } from "@/lib/formatters";
 import { formatIst } from "@/lib/istTime";
+import { MODEL_ESTIMATE_NOTE } from "@/lib/modelEstimateNote";
 
 // Mirrors AgentBoard.tsx's poll cadence — candidate scoring reads local cached research +
 // a single ledger parquet read, cheap enough to poll but no reason to hammer it faster than
@@ -239,6 +240,7 @@ export function AdvisoryBoard() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
+      <p className="text-xs text-muted-foreground">{MODEL_ESTIMATE_NOTE}</p>
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
