@@ -71,6 +71,7 @@ function AgentRuntimeStrip({ agent }: { agent: AutonomousAgentInstance }) {
           trading halted · {agent.trading_halt_reason || "no reason recorded"}
         </span>
       )}
+      {agent.bootstrap_status === "plan_rejected" && <span className="font-medium text-red-600">plan rejected</span>}
       {bootstrapFailed && <span className="font-medium text-red-600">{bootstrapFailureLabel(bootstrapError)}</span>}
       {bootstrapFailed && bootstrapError && (
         <span className="max-w-xs truncate text-red-600/80" title={bootstrapError}>
