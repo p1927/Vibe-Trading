@@ -1,4 +1,4 @@
-"""A redelivered chat message or button press reaches the agent once (Trade D920)."""
+"""A redelivered chat message or button press reaches the agent once (Trade D922)."""
 
 from __future__ import annotations
 
