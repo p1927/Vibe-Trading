@@ -12,6 +12,7 @@ from typing import Callable
 from src.session.event_projection import ThreadEvents
 from src.session.models import Attempt, AttemptStatus, Message, Session
 from src.session.runtime import SessionRuntime
+from src.security.scanner import mark_untrusted
 from src.session.search import SessionSearchIndex
 from src.session.store import SessionStore
 from src.session.replay import project_turn
@@ -188,7 +189,11 @@ class AttemptRunner:
         for item in self.store.thread_log(session_id).turn_items(attempt.attempt_id):
             if item.type == "user":
                 self.search_index.index_message(session_id, "user", item.get("content") or "")
-        self.search_index.index_message(session_id, "assistant", reply.content)
+        answer = reply.content
+        session = self.store.get_session(session_id)
+        if session is not None and (session.config or {}).get("unattended_research"):
+            answer = mark_untrusted(answer)  # session_search shows it to later attended sessions
+        self.search_index.index_message(session_id, "assistant", answer)
 
 
 def format_result_message(attempt: Attempt, streamed_text: str = "", retained_answer: str = "") -> str:

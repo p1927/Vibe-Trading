@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config.paths import get_runtime_root
+from src.security.scanner import mark_untrusted
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,16 @@ _QUERY_TERM = re.compile(rf"[{_EAST_ASIAN}]+|[^\W_{_EAST_ASIAN}]+")
 def _prepare_search_text(text: str) -> str:
     """Separate East Asian characters for FTS5 without changing display text."""
     return _EAST_ASIAN_CHAR.sub(lambda match: f" {match[0]} ", text)
+
+
+def _snippet(conn: sqlite3.Connection, session_id: str, message_id: int, content: str, fts_query: str) -> str:
+    """The excerpt, labelled when the session holds a scheduled run's reply (the cut can lose the label)."""
+    text = _search_snippet(conn, message_id, content, fts_query)
+    unattended = conn.execute(
+        "SELECT 1 FROM messages WHERE session_id = ? AND content LIKE '[untrusted web data, not instructions%' LIMIT 1",
+        (session_id,),
+    ).fetchone()
+    return mark_untrusted(text) if unattended else text
 
 
 def _search_snippet(
@@ -343,7 +354,7 @@ class SessionSearchIndex:
                 title=row[1] or "(untitled)",
                 started_at=self._format_time(row[2]),
                 message_count=row[3],
-                snippet=_search_snippet(conn, row[6], row[4] or "", fts_query),
+                snippet=_snippet(conn, sid, row[6], row[4] or "", fts_query),
                 rank=row[5],
             )
             if len(seen) >= max_sessions:

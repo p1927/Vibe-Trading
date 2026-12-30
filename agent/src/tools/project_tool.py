@@ -48,17 +48,24 @@ def _defang(value: Any) -> Any:
     return value
 
 
-def _untrusted_args(kwargs: dict[str, Any]) -> dict[str, Any]:
-    """An unattended run's write arguments: all defanged, the prose also labelled."""
+def _untrusted_args(kwargs: dict[str, Any], structured_note: bool) -> dict[str, Any]:
+    """An unattended run's write arguments: all defanged, the prose also labelled.
+
+    ``structured_note``: the write revises a schema'd note, whose body must stay parseable JSON.
+    """
     args = _defang(kwargs)
 
     def label(fields: dict, names: tuple[str, ...]) -> None:
         for name in names:
-            text = fields.get(name)
-            if isinstance(text, str) and not text.lstrip().startswith("{"):  # a JSON document stays parseable
-                fields[name] = mark_untrusted(text)
+            if isinstance(fields.get(name), str):
+                fields[name] = mark_untrusted(fields[name])
 
-    label(args, _PROSE_FIELDS if args.get("id") else (*_PROSE_FIELDS, "subject"))  # a note series keeps its subject
+    names = _PROSE_FIELDS if args.get("id") else (*_PROSE_FIELDS, "subject")  # a note series keeps its subject
+    label(args, tuple(n for n in names if not (structured_note and n == "body")))
+    for key, fields in (("evidence", ("text", "caveat")), ("runs", ("notes",))):
+        for item in args.get(key) if isinstance(args.get(key), list) else ():
+            if isinstance(item, dict):
+                label(item, fields)
     for key, names in (("definition", _RULE_FIELDS), ("governance", ("intended_use", "limitations"))):
         if isinstance(args.get(key), dict):
             label(args[key], names)
@@ -822,7 +829,11 @@ class ProjectWriteTool(_ProjectStoreAccess, FileBoundTool, BaseTool):
             turn = _turn()
             if turn is not None:
                 turn.check_open()
-            return handler(_untrusted_args(kwargs) if self.source == "unattended" else kwargs)
+            if self.source == "unattended":
+                note_id = str(kwargs.get("id") or "")
+                latest = self.store.latest_revision(note_id) if note_id.startswith("note_") else None
+                kwargs = _untrusted_args(kwargs, bool(latest and latest.schema))
+            return handler(kwargs)
         except ProjectRefused as exc:
             return json.dumps({"status": "refused", "ok": False, "error": str(exc)}, ensure_ascii=False)
         except (KeyError, ValueError) as exc:
