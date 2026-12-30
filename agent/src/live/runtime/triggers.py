@@ -13,7 +13,8 @@ cannot disagree across a session boundary.
 * :func:`market_is_open_at` evaluates a market at the supplied instant.
 * :func:`due_now` evaluates a trigger and any supplied event state.
 
-Imports are stdlib only (``datetime`` / ``zoneinfo``); no other parcel.
+Imports are stdlib only (``datetime`` / ``zoneinfo``); the NSE holiday calendar is imported when an India market is
+evaluated.
 """
 
 from __future__ import annotations
@@ -56,6 +57,16 @@ class _MarketSpec:
     always_open: bool = False
     holidays: frozenset[date] = field(default_factory=frozenset)
     early_closes: Mapping[date, time] = field(default_factory=dict)
+    #: A closure calendar kept elsewhere, for a market that has one; ``holidays`` is then empty.
+    is_holiday: Callable[[date], bool] | None = None
+
+
+def _nse_holiday(day: date) -> bool:
+    """The one NSE calendar (the trading stack's). Without the stack an India market has no calendar here, so it
+    raises rather than call a holiday open."""
+    from nautilus_openalgo_bridge.config import is_nse_trading_holiday
+
+    return is_nse_trading_holiday(day)
 
 
 # US market holidays. LIMITATION: this is a hand-maintained static set (no
@@ -112,6 +123,13 @@ MARKET_SPECS: Mapping[str, _MarketSpec] = {
         weekdays=_WEEKDAYS_MON_FRI,
         holidays=_US_EQUITY_HOLIDAYS,
         early_closes=_US_EQUITY_EARLY_CLOSES,
+    ),
+    "india_equity": _MarketSpec(
+        tz="Asia/Kolkata",
+        open_time=time(9, 15),
+        close_time=time(15, 30),
+        weekdays=_WEEKDAYS_MON_FRI,
+        is_holiday=_nse_holiday,
     ),
     "crypto": _MarketSpec(
         tz="UTC",
@@ -297,7 +315,7 @@ def market_is_open_at(market: str, now_ms: int) -> bool:
     local_dt = _ms_to_aware_dt(now_ms, spec.tz)
     if spec.weekdays and local_dt.weekday() not in spec.weekdays:
         return False
-    if local_dt.date() in spec.holidays:
+    if local_dt.date() in spec.holidays or (spec.is_holiday and spec.is_holiday(local_dt.date())):
         return False
     close = spec.early_closes.get(local_dt.date(), spec.close_time)
     return spec.open_time <= local_dt.time() < close

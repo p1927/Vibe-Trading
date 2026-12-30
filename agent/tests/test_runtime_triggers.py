@@ -325,3 +325,20 @@ def test_market_triggers_share_the_scheduler_instant() -> None:
     assert not due_now(Trigger.market("us_equity"), weekend)
     assert due_now(Trigger.market("crypto"), weekend)
     assert due_now(Trigger.market("us_equity"), weekday)
+
+
+@pytest.mark.parametrize(
+    ("when", "open_"),
+    [
+        ((2026, 9, 7, 9, 14), False),
+        ((2026, 9, 7, 9, 15), True),
+        ((2026, 9, 7, 15, 29), True),
+        ((2026, 9, 7, 15, 30), False),
+        ((2026, 9, 5, 11, 0), False),  # Saturday
+        ((2026, 1, 26, 11, 0), False),  # Republic Day, from the one NSE calendar
+    ],
+)
+def test_india_equity_follows_the_nse_session(when, open_) -> None:
+    pytest.importorskip("nautilus_openalgo_bridge.config")
+    assert market_is_open_at("india_equity", _ms(*when, "Asia/Kolkata")) is open_
+    assert due_now(Trigger.market("india_equity"), _ms(*when, "Asia/Kolkata")) is open_
