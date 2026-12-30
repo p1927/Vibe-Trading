@@ -113,3 +113,20 @@ it("a halted agent says so on the card face, not only inside More", () => {
   render(<AutonomousAgentCard agent={agent as AutonomousAgentInstance} onOpen={() => {}} />);
   expect(screen.getByText(/running · trading halted/)).toBeInTheDocument();
 });
+
+describe("the kill switch banner names the resting entry orders it leaves working", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [[{ orderid: "42", symbol: "NIFTY31DEC3024000CE", action: "BUY", quantity: 65, pricetype: "LIMIT", price: 100 }], /can still fill.*BUY 65 NIFTY31DEC3024000CE LIMIT 100 \(order 42\)/],
+    [null, /could not be read/],
+  ])("orders %j", async (orders, text) => {
+    vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [] } as never);
+    vi.spyOn(api, "getLiveStatus").mockResolvedValue({ global_halted: true, brokers: [] } as never);
+    vi.spyOn(api, "getRestingEntries").mockResolvedValue({ orders, order_book_url: "http://ui/?tab=openalgo" });
+    render(<MemoryRouter><AutonomousAgentHub onCreateAgent={() => {}} /></MemoryRouter>);
+
+    expect(await screen.findByTestId("resting-entries")).toHaveTextContent(text);
+    expect(screen.getByRole("link")).toHaveAttribute("href", "http://ui/?tab=openalgo");
+  });
+});
