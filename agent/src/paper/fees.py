@@ -82,6 +82,8 @@ def effective_terms(params: dict, market: str, day: date, symbol: str = "") -> d
         resolved.update({key: value for key, value in period.items() if key != "from"})
     if market == "in" and (dated := cash_exchange_txn(symbol, day)) is not None:
         resolved["in_exchange_txn"] = str(dated)
+    if market == "in":  # the broker preset's brokerage and DP unless the account overrides them
+        resolved.update(in_brokerage=None, in_dp_charge=None)
     resolved.update(params["overrides"])
     if market == "us" and "us_terms" in params:
         resolved.update(params["us_terms"])
@@ -132,8 +134,10 @@ def _fee_components(resolved, market, side, quantity, price, *, is_etf=False,
         return decimal(resolved.get(key, "0"))
 
     if market == "in":
+        # ponytail: the DP fee is per order here; a broker takes it once per scrip per day.
         components = india_fee_components(
-            {key: rate(key) for key in INDIA_FEE_KEYS}, notional, side == "buy"
+            {key: None if resolved.get(key) is None else rate(key) for key in INDIA_FEE_KEYS},
+            notional, side == "buy",
         )
     elif market == "cn_a":
         components = {

@@ -369,20 +369,24 @@ def run_options_backtest(
             ) * abs(pos.qty) * contract_multiplier
         return total
 
+    def is_india(code: str) -> bool:
+        """Charges and the book are per underlying: an Indian leg beside a US one is still an Indian order."""
+        return _detect_market(code) == "india_equity"
+
     def order_fee(code: str, side: str, price: float, quantity: float, ts: pd.Timestamp) -> float:
         """Charges of one order: Indian underlyings pay the published India stack, not ``commission``."""
         units = abs(quantity) * contract_multiplier
-        if india and price > 0:
+        if is_india(code) and price > 0:
             return option_order_charges(code, side, price, units, ts.date()) * cost_multiplier
         return price * units * commission
 
-    def fill_price(side: str, theoretical: float) -> float:
+    def fill_price(code: str, side: str, theoretical: float) -> float:
         """An Indian order crosses the book; other markets' options have no book model and fill at the premium."""
-        return option_fill_price(side, theoretical) if india else theoretical
+        return option_fill_price(side, theoretical) if is_india(code) else theoretical
 
-    def exercise_fee(intrinsic: float, quantity: float, ts: pd.Timestamp) -> float:
+    def exercise_fee(code: str, intrinsic: float, quantity: float, ts: pd.Timestamp) -> float:
         """Exercise STT of a long Indian option; a writer pays none."""
-        if not india or quantity <= 0 or intrinsic <= 0:
+        if not is_india(code) or quantity <= 0 or intrinsic <= 0:
             return 0.0
         return option_exercise_stt(intrinsic, quantity * contract_multiplier, ts.date()) * cost_multiplier
 
@@ -394,7 +398,7 @@ def run_options_backtest(
             return
         closed = magnitude if pos.qty > 0 else -magnitude
         remaining = pos.qty - closed
-        price = fill_price("SELL" if closed > 0 else "BUY", price)
+        price = fill_price(pos.underlying_code, "SELL" if closed > 0 else "BUY", price)
         gross = price * closed * contract_multiplier
         cash += gross - order_fee(pos.underlying_code, "SELL" if closed > 0 else "BUY", price, closed, ts)
         record = dict(
@@ -476,7 +480,7 @@ def run_options_backtest(
                 if intrinsic > 0 and intrinsic > continuation * 1.02:
                     # Early exercise is optimal
                     settlement = intrinsic * pos.qty * contract_multiplier
-                    cash += settlement - exercise_fee(intrinsic, pos.qty, ts)
+                    cash += settlement - exercise_fee(pos.underlying_code, intrinsic, pos.qty, ts)
                     pnl = (intrinsic - pos.entry_price) * pos.qty * contract_multiplier
                     trade_records.append({
                         "timestamp": date_str,
@@ -581,7 +585,7 @@ def run_options_backtest(
 
                 if action == "open":
                     # Open: long pays premium, short receives premium
-                    opt_price = fill_price("BUY" if qty > 0 else "SELL", opt_price)
+                    opt_price = fill_price(underlying, "BUY" if qty > 0 else "SELL", opt_price)
                     abs_cost = opt_price * abs(qty) * contract_multiplier
                     fee = order_fee(underlying, "BUY" if qty > 0 else "SELL", opt_price, qty, ts)
                     if margin_enabled and not portfolio:
@@ -671,7 +675,7 @@ def run_options_backtest(
 
             # Expiry: recover intrinsic value (entry_price already deducted at open)
             settlement = intrinsic * pos.qty * contract_multiplier
-            cash += settlement - exercise_fee(intrinsic, pos.qty, ts)
+            cash += settlement - exercise_fee(pos.underlying_code, intrinsic, pos.qty, ts)
             pnl = (intrinsic - pos.entry_price) * pos.qty * contract_multiplier
 
             side = "exercise" if intrinsic > 0 else "expire"

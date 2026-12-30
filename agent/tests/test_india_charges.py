@@ -101,7 +101,7 @@ def test_short_option_assigned_at_expiry_pays_no_exercise_stt(tmp_path: Path) ->
 
 
 def test_backtest_equity_charges_the_current_nse_exchange_rate() -> None:
-    engine = IndiaEquityEngine({"initial_cash": 1_000_000})
+    engine = IndiaEquityEngine({"initial_cash": 1_000_000, "in_brokerage": 0.0, "in_dp_charge": 0.0})
     # Rs 1,00,000 sale: STT 100, exchange 3.07, SEBI 0.10, GST 18% of 3.17
     assert engine.calc_commission(100, 1000.0, 1, is_open=False) == pytest.approx(100 + 3.07 + 0.10 + 0.5706)
 
@@ -128,7 +128,7 @@ def test_a_bse_share_is_charged_the_bse_rate_of_its_day(day: str, exchange_charg
 @pytest.mark.parametrize("day,rate", [("2024-03-15", 0.0000325), ("2024-08-01", 0.0000322), ("2024-12-02", 0.0000297),
                                       ("2026-03-02", 0.0000307)])
 def test_nse_equity_exchange_charge_is_the_rate_of_the_fill_day(day: str, rate: float) -> None:
-    engine = IndiaEquityEngine({"initial_cash": 1_000_000})
+    engine = IndiaEquityEngine({"initial_cash": 1_000_000, "in_brokerage": 0.0, "in_dp_charge": 0.0})
     engine._bar_ts, engine._active_symbol = pd.Timestamp(day), "RELIANCE.NS"
     turnover = 100.0 * 1000.0
     expected = turnover * (0.001 + rate * 1.18 + 0.000001 * 1.18 + 0.00015)
@@ -154,3 +154,23 @@ def test_option_orders_are_sliced_at_the_freeze_limit_of_the_trade_day(monkeypat
     option_order_charges("^NSEI", "BUY", 100.0, 65, day)
 
     assert seen == [freeze_quantity("NIFTY", "NFO", day)] != [freeze_quantity("NIFTY", "NFO", date(2026, 12, 30))]
+
+
+def test_an_indian_leg_beside_a_us_code_still_pays_indian_charges(tmp_path):
+    """A second, non-Indian code used to price the NIFTY order at mid with the flat US commission."""
+
+    class _TwoMarkets(_Loader):
+        def fetch(self, codes, start_date, end_date):  # noqa: ANN001
+            return {code: _BARS.copy() for code in codes}
+
+    def cash(codes, out):
+        run_options_backtest(
+            {"codes": codes, "start_date": "2026-06-01", "end_date": "2026-06-04", "engine": "options",
+             "initial_cash": 1_000_000, "commission": 0.001,
+             "options_config": {"default_iv": 0.15, "iv_source": "constant", "same_day_fill": True,
+                                "risk_free_rate": INR_RISK_FREE_RATE}},
+            _TwoMarkets(), _Signal((_DATES[0], "open", 65), (_DATES[1], "close", 65)), out,
+        )
+        return pd.read_csv(out / "artifacts" / "equity.csv")["cash"].iloc[-1]
+
+    assert cash(["^NSEI", "SPY"], tmp_path / "mixed") == pytest.approx(cash(["^NSEI"], tmp_path / "india"))
