@@ -45,7 +45,8 @@ def _is_tool_success(result: str) -> bool:
         data = json.loads(result)
         if isinstance(data, dict):
             status = str(data.get("status") or "").strip().casefold()
-            if status in {"error", "failed", "failure", "cancelled", "canceled"}:
+            if status in {"error", "failed", "failure", "cancelled", "canceled",
+                          "blocked", "rejected", "not_authorized"}:  # a refused order is no success
                 return False
             if data.get("ok") is False or data.get("success") is False:
                 return False

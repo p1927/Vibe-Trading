@@ -471,7 +471,7 @@ class ScheduledResearchExecutor(ForkExecutorBehaviour):
         return self._store.update_current(job, validate=False, notification=prepare(job, result))
 
     def _dispatch_failure(self, job, status):
-        if self._outbox and job.executor_kind == "prompt":
+        if self._outbox:
             event = (f"dispatch:{job.created_at}:{job.last_run_at}:{job.next_run_at}", status, {"created": job.created_at})
             return self._store.update_current(job, validate=False, notification=event)
         return self._store.update_current(job, validate=False)
@@ -1152,6 +1152,12 @@ class ScheduledResearchExecutor(ForkExecutorBehaviour):
             job.status == JobStatus.EXPIRED
             and job.failure_kind == "dispatch"
             and job.execution_result == "failed"
+        ) or (
+            # A barren ingest never pauses or goes terminal, so it is announced once per failure
+            # streak, at the count where another job would have paused.
+            job.failure_kind == "barren_collection"
+            and job.execution_result == "failed"
+            and job.consecutive_failures == _failure_threshold_for(job, self._max_consecutive_failures)
         ):
             return self._dispatch_failure(job, "failed")
         return self._store.update_current(job, validate=False)

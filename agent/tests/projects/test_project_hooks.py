@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from src.security.scanner import mark_untrusted
+
 from src.config.accessor import get_env_config
 from src.projects import ProjectStore, shared
 from src.projects.runrefs import to_ref
@@ -311,7 +313,7 @@ def test_local_project_briefing_survives_channel_failure_and_retries(home, store
     asyncio.run(worker.tick(now_ms=1000))
     job = jobs.get("test")
     assert job.delivery.attempts == int(have_sender) and job.project_note_id
-    assert store.latest_revision(job.project_note_id).content == "Review text"
+    assert store.latest_revision(job.project_note_id).content == mark_untrusted("Review text")
     asyncio.run(worker.sweep_deliveries())
     assert len(store.revisions(job.project_note_id)) == 1
 
@@ -430,7 +432,7 @@ def test_project_filing_retry_survives_restart_without_dispatch_or_send(home, st
     assert len(revisions) == (2 if lost else 1)
     revision = revisions[0]
     assert job.run_history[0]["project_revision"] == revision.filed_reference
-    assert revision.session_id == "original" and revision.content == "Original text"
+    assert revision.session_id == "original" and revision.content == mark_untrusted("Original text")
     assert [link["run_id"] for link in revision.review_links] == ["original-report"]
     assert job.last_verdict.previous is None
 
@@ -495,7 +497,7 @@ def test_project_filing_recovers_paused_completion_or_stops_at_limit(home, store
         assert not job.last_verdict and not store.list_notes(pid)
     else:
         assert entry["project_filing"] == "filed" and entry["filing_attempts"] == 1
-        assert store.latest_revision(job.project_note_id).content == "First reply"
+        assert store.latest_revision(job.project_note_id).content == mark_untrusted("First reply")
         assert store.latest_revision(job.project_note_id).review_links == []
 
 
@@ -554,7 +556,7 @@ def test_each_firing_keeps_its_verified_revision_across_pause_restart_and_retarg
         note = json.loads(ProjectTool().execute(action="get", id=entry["project_revision"]))["note"]
         assert note["session_id"] == entry["session_id"]
         assert note["project_id"] == entry["filed_project_id"]
-        assert note["content"] == replies[note["session_id"]][1]
+        assert note["content"] == mark_untrusted(replies[note["session_id"]][1])
         assert note["data_as_of"] == ("1970-01-01" if note["session_id"] == "first" else "1970-01-02")
     assert json.loads(ProjectTool().execute(action="get", id=note_id))["note"]["session_id"] == "second"
 
@@ -660,7 +662,7 @@ def test_missing_project_recorded_per_firing_does_not_suppress_verdict(home, sto
     assert second.run_history[1]["project_attachment_failed"]
     assert "project_attachment_failed" not in second.run_history[0]
     assert second.run_history[0]["project_filing"] == "filed"
-    assert store.latest_revision(second.project_note_id).content == "Review session-62000"
+    assert store.latest_revision(second.project_note_id).content == mark_untrusted("Review session-62000")
 
 
 @pytest.mark.parametrize("damage", ["links", "legacy", "capture_failure", "wrong_day", "wrong_day_missing"])
@@ -779,7 +781,7 @@ def test_scheduled_review_retry_preserves_last_filed_revision(home, store, damag
     assert [r.filed_reference for r in revisions] == [
         first.filed_reference, second.filed_reference, filed.run_history[0]["project_revision"],
     ]
-    assert revisions[2].content == "Review session-123000"
+    assert revisions[2].content == mark_untrusted("Review session-123000")
     assert len(store.list_notes(pid)) == 1 and not store.list_notes(other)
 
 

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from src.projects.models import NoteRevision
+from src.security.scanner import mark_untrusted, unmark_untrusted
 
 logger = logging.getLogger(__name__)
 
@@ -335,10 +336,10 @@ def recover_briefing(job):
         revision, _ = store.filed_revision(matches[0].filed_reference)
         if (revision.project_id == job.project_id and revision.session_id == job.delivery.session_id
                 and revision.data_as_of == _review_day(job.run_history[0]["briefing_observed_at"])
-                and _matches_snapshot(job, snapshot["links"], revision.content)
-                and _matches_snapshot(job, revision.review_links, revision.content)):
+                and _matches_snapshot(job, snapshot["links"], unmark_untrusted(revision.content))
+                and _matches_snapshot(job, revision.review_links, unmark_untrusted(revision.content))):
             from .research_hooks import scheduled_review
-            scheduled_review(store, job, revision.content, job.run_history[0]["briefing_observed_at"])
+            scheduled_review(store, job, unmark_untrusted(revision.content), job.run_history[0]["briefing_observed_at"])
             return revision
     except Exception:
         logger.warning("Could not verify prior project filing for job %s", job.id)
@@ -379,8 +380,12 @@ def file_briefing(job: Any, session_id: str, text: str, observed_ms: int, *, fro
         else:
             links = _review_links(store, job.project_id, note_id, prior_filing=getattr(job, "_last_project_revision", None))
         as_of = _review_day(observed_ms)
+        # The reply comes from an unattended run that read web pages, and later
+        # attended sessions read this note.
+        stored = mark_untrusted(text.strip())
         revision, _ = store.save_note(
-            content=text,
+            content=stored,
+            source="unattended",
             data_as_of=as_of,
             project_id=job.project_id,
             prior_filing=getattr(job, "_last_project_revision", None),
@@ -396,7 +401,7 @@ def file_briefing(job: Any, session_id: str, text: str, observed_ms: int, *, fro
         # Deduplication can recover a previous write after a crash. Never
         # acknowledge a different reply or damaged evidence as this firing.
         if (revision.project_id != job.project_id or revision.session_id != session_id
-                or revision.content != text.strip() or not revision.filed_reference
+                or revision.content != stored or not revision.filed_reference
                 or revision.revision_id != f"{revision.note_id}_r{revision.revision_number}"
                 or (frozen and snapshot is not None and (
                     revision.data_as_of != as_of or not _matches_snapshot(job, revision.review_links, text)

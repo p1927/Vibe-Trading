@@ -13,7 +13,8 @@ DENIED = ["bash", "backtest", "run_desk", "trading_place_order", "mcp_openalgo_p
           "mcp_openalgo_execute_autonomous_basket", "mcp_openalgo_submit_strike_roll", "save_skill", "skill_file",
           "mcp_openalgo_set_agent_watch_spec", "mcp_openalgo_record_autonomous_decision",
           "mcp_openalgo_build_custom_strategy", "mcp_openalgo_draft_custom_strategy",
-          "mcp_openalgo_create_session_watch", "mcp_openalgo_delete_watch", "mcp_openalgo_stop_autonomous_agents"]
+          "mcp_openalgo_create_session_watch", "mcp_openalgo_delete_watch", "mcp_openalgo_stop_autonomous_agents",
+          "trading_select_connection"]
 KEPT = ["read_url", "web_search", "read_file", "write_file", "trading_positions", "mcp_openalgo_get_quote"]
 
 

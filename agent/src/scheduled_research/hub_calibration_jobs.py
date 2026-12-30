@@ -25,6 +25,9 @@ DEFAULT_EVENING_CRON = "35 18 * * *"
 
 JOB_TYPE_HUB_MORNING_CALIBRATION = "hub_morning_calibration"
 JOB_TYPE_HUB_EVENING_MAINTENANCE = "hub_evening_maintenance"
+#: The evening run takes both nightly backups (Trade D818). Any other failing step fails the run, so it
+#: must never auto-pause: that would stop the backups. The job's own ``failure_threshold`` (docs/DECISIONS.md in Trade).
+EVENING_NEVER_AUTO_PAUSE = 1_000_000_000
 
 HUB_CALIBRATION_JOB_TYPES = frozenset({
     JOB_TYPE_HUB_MORNING_CALIBRATION,
@@ -164,12 +167,30 @@ def register_default_hub_calibration_jobs(store: ScheduledResearchJobStore) -> i
                 next_run_at=now_ms,
                 status=JobStatus.PENDING,
                 created_at=now_ms,
-                config={"job_type": JOB_TYPE_HUB_EVENING_MAINTENANCE},
+                config={"job_type": JOB_TYPE_HUB_EVENING_MAINTENANCE, "failure_threshold": EVENING_NEVER_AUTO_PAUSE},
                 paused=not enabled,
                 auto_paused_reason=None if enabled else "HUB_CALIBRATION_ENABLE_SCHEDULER disabled (D80)",
             )
         )
         logger.info("registered hub calibration job %s (%s, paused=%s)", evening_id, evening_cron, not enabled)
         created += 1
+    else:
+        _keep_evening_job_running(store, evening_id)
 
     return created
+
+
+def _keep_evening_job_running(store: ScheduledResearchJobStore, job_id: str) -> None:
+    """A record registered before the threshold: give it one, and lift the failure auto-pause it may hold.
+    A pause by the operator or a shutdown carries another reason (or none) and stays."""
+    job = store.get(job_id)
+    if job is None or "failure_threshold" in job.config:
+        return
+    job.config["failure_threshold"] = EVENING_NEVER_AUTO_PAUSE
+    store.upsert(job)
+    reason = job.auto_paused_reason or ""
+    if job.paused and reason.startswith("auto-paused:") and "consecutive dispatch failures" in reason:
+        from src.scheduled_research.pause_control import set_job_enabled
+
+        set_job_enabled(job_id, True, store=store)
+        logger.warning("resumed %s: it takes the nightly backups (was %s)", job_id, reason)

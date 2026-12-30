@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any, Iterable
 from src.config.paths import get_runtime_root
 from src.memory.store import find_sensitive
 from src.research_lab.provenance import evidence_json
+from src.security.scanner import unmark_untrusted
 from src.projects.sdm_models import (
     BENCH_TYPES,
     ArtifactStatus,
@@ -233,8 +234,9 @@ def _clip_check(label: str, text: str, cap_name: str) -> str:
     if not isinstance(text, str):
         raise ValueError(f"{label} must be a string")
     cap = limit(cap_name)
-    if len(text) > cap:
-        raise ProjectRefused(f"{label} is {len(text)} characters; the limit is {cap}")
+    length = len(unmark_untrusted(text))  # the untrusted label is not the writer's text
+    if length > cap:
+        raise ProjectRefused(f"{label} is {length} characters; the limit is {cap}")
     return text
 
 
@@ -1294,8 +1296,9 @@ class ProjectStore:
             else:
                 subject = (subject if subject is not None else latest.subject).strip()
                 universe = latest.universe if universe is None else universe.strip()
-                if subject != latest.subject or universe != latest.universe:
+                if unmark_untrusted(subject) != unmark_untrusted(latest.subject) or universe != latest.universe:
                     raise ValueError("a revision must preserve the note subject and universe")
+                subject = latest.subject
                 schema = schema if schema is not None else latest.schema
                 evidence = list(latest.evidence) if evidence is None else list(evidence)
                 unchanged = (

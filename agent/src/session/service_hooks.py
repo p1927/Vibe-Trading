@@ -169,9 +169,9 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
 
 
 #: A scheduled run reads web pages with nobody watching: beyond the agent writes it gets no other
-#: order path, nothing that writes a watch and nothing that writes a skill.
+#: order path, nothing that switches the saved trading connection, writes a watch or writes a skill.
 _UNATTENDED_DENIED = (
-    "create_session_watch", "delete_watch", "paper_trade",
+    "create_session_watch", "delete_watch", "paper_trade", "trading_select_connection",
     "save_skill", "patch_skill", "delete_skill", "skill_file",
 )
 
@@ -295,15 +295,17 @@ def report_undecided_turn(agent_id: str, session: Session, attempt: Any, tools_c
     failed decision call): say so, or the previous HOLD reads as this turn's."""
     from src.trade.autonomous_decision_guard import needs_decision_guard
 
-    config = dict(session.config or {})
-    if not needs_decision_guard(attempt.turn_kind, set(), config):
-        return  # not a turn that owes one
-    if not attempt.guard_retry and needs_decision_guard(attempt.turn_kind, tools_called, config):
-        return  # the guard re-prompts it now; judged when that turn ends
     from src.trade.hub_bridge import ensure_trade_stack_path
 
     ensure_trade_stack_path()
-    from trade_integrations.autonomous_agents.agent_issues import emit_agent_issue
+    from trade_integrations.autonomous_agents.agent_issues import emit_agent_issue, note_model_turn
+
+    config = dict(session.config or {})
+    if not needs_decision_guard(attempt.turn_kind, set(), config):
+        note_model_turn(agent_id, ok=True)  # it completed, so the model answered
+        return  # not a turn that owes one
+    if not attempt.guard_retry and needs_decision_guard(attempt.turn_kind, tools_called, config):
+        return  # the guard re-prompts it now; judged when that turn ends
     from trade_integrations.autonomous_agents.store import get_agent
     from trade_integrations.factors.acquisition.instants import parse_stored
 
@@ -312,11 +314,13 @@ def report_undecided_turn(agent_id: str, session: Session, attempt: Any, tools_c
         return
     decided = parse_stored((agent.get("last_decision") or {}).get("at_wall_clock"))
     started = parse_stored(attempt.created_at)
-    if decided is None or (started is not None and decided < started):
+    undecided = decided is None or (started is not None and decided < started)
+    if undecided:
         emit_agent_issue(agent_id, "agent_turn_no_decision", {
             "turn_kind": attempt.turn_kind,
             "message": f"Agent {agent_id}: its {attempt.turn_kind} turn recorded no decision; the last one shown "
                        "is from an earlier turn (stops and flatten still run)"}, level="error")
+    note_model_turn(agent_id, ok=not undecided)
 
 
 def report_failed_agent_turn(agent_id: str, attempt: Any) -> None:
@@ -324,7 +328,7 @@ def report_failed_agent_turn(agent_id: str, attempt: Any) -> None:
     from src.trade.hub_bridge import ensure_trade_stack_path
 
     ensure_trade_stack_path()
-    from trade_integrations.autonomous_agents.agent_issues import emit_agent_issue
+    from trade_integrations.autonomous_agents.agent_issues import emit_agent_issue, note_model_turn
 
     error = str(attempt.error or "")[:200]
     emit_agent_issue(agent_id, "agent_turn_failed",
@@ -332,6 +336,7 @@ def report_failed_agent_turn(agent_id: str, attempt: Any) -> None:
                       "message": f"Agent {agent_id}: its {attempt.turn_kind or 'agent'} turn failed, the model "
                                  f"decided nothing (stops and flatten still run): {error[:80]}"},
                      level="error")
+    note_model_turn(agent_id, ok=False)
 
 
 def run_as_pace_caller(turn_kind: Optional[str], fn: Callable[[], Any]) -> Any:

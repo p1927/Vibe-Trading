@@ -250,14 +250,14 @@ def build_registry(
                     logger.info("Tool %s disabled for e2e_integration_test session", cls.name)
                     continue
                 agent_id = str((session_config or {}).get("autonomous_agent_id") or "").strip() or None
-                if persistent_memory is not None:
-                    registry.register(cls(memory=persistent_memory, agent_id=agent_id))
-                else:
-                    registry.register(cls(agent_id=agent_id))
+                unattended = bool((session_config or {}).get("unattended_research"))
+                registry.register(cls(memory=persistent_memory, agent_id=agent_id, unattended=unattended))
             elif cls in (BackgroundRunTool, CheckBackgroundTool, CancelBackgroundTool):
                 registry.register(cls(background=bg))
             elif cls in injected_classes:
                 kwargs = {"roots": policy.file_roots} if issubclass(cls, FileBoundTool) else {}
+                if cls.name == "project_write" and (session_config or {}).get("unattended_research"):
+                    kwargs["source"] = "unattended"
                 registry.register(cls(default_session_id=session_id, event_callback=event_callback, **kwargs))
             elif cls.name == "analyze_image":
                 registry.register(cls(policy=policy))
