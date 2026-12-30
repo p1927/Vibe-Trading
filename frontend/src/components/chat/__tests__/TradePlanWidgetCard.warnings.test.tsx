@@ -35,6 +35,11 @@ describe("TradePlanWidgetCard data warnings", () => {
     for (const warning of warnings) expect(screen.getByText(warning)).toBeInTheDocument();
   });
 
+  it("lists the news influence lines on an index card", () => {
+    render(<TradePlanWidgetCard widget={widget({ asset_type: "index", news_influence: ["Story: Oil jumps"] })} />);
+    expect(screen.getByTestId("news-influence")).toHaveTextContent("Story: Oil jumps");
+  });
+
   it("shows the warnings on a pending plan that cannot be drawn", () => {
     render(<TradePlanWidgetCard widget={widget({ asset_type: "options" })} autonomousMode approvalState="pending" />);
     expect(screen.getByRole("alert")).toHaveTextContent("Spot price is stale");

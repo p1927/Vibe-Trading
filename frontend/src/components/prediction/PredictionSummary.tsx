@@ -5,6 +5,7 @@ import { tradeUiDeepLink } from "@/lib/trade-ui";
 import { readDirectionConfidence } from "@/lib/directionConfidence";
 import { ledgerAccuracy } from "@/lib/ledgerAccuracy";
 import { bottomUpHasInputs } from "@/lib/bottomUp";
+import { NewsInfluence } from "./NewsInfluence";
 import { formatIst } from "@/lib/istTime";
 import { formatNumber, formatSignedPercent } from "@/lib/formatters";
 
@@ -388,6 +389,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
         tone={viewTone(String(regime.label || ""))}
         />
       </div>
+      <NewsInfluence lines={artifact.news_influence} />
     </div>
   );
 }

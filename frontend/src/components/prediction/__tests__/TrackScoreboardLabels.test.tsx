@@ -160,3 +160,12 @@ describe("scoreboard states are loud", () => {
     expect(render(<TrackScoreboardPanel report={report} />).container.querySelector('[data-testid="scoreboard-stale"]')).toBeNull();
   });
 });
+
+describe("combiner delta column", () => {
+  it("is labelled as a view hit-rate delta, with the baseline's view rate beside it", () => {
+    const board = { ...report, promotion: { quant_view_hit_rate: 0.4 } } as unknown as IndexTrackScoreboardReport;
+    const text = render(<TrackScoreboardPanel report={board} />).container.textContent ?? "";
+    expect(text).toContain("View Δ vs quant");
+    expect(text).toContain("Quant baseline view hits: 40%");
+  });
+});
