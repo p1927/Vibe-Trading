@@ -328,6 +328,17 @@ def _simulator_mode_is_live_without_a_service(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _nse_listing_is_seeded(monkeypatch):
+    """Market routing (`detect_market`) falls back to NSE's live equity list for a symbol nothing else knows,
+    so a test naming "AAPL" or "RELIANCE" reached nseindia.com. Seed that fallback's one cache."""
+    try:
+        from trade_integrations.dataflows import symbol_registry
+    except ImportError:
+        return
+    monkeypatch.setattr(symbol_registry, "_NSELIB_CACHE", frozenset({"HDFCBANK", "INFY", "RELIANCE", "SBIN", "TCS"}))
+
+
+@pytest.fixture(autouse=True)
 def _reset_run_log_buffer():
     """Every test starts with an empty scheduled-job log buffer.
 
