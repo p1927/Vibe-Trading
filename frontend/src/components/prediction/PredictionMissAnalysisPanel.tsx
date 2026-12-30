@@ -127,6 +127,12 @@ export function PredictionMissAnalysisPanel({
         ) : null}
       </div>
 
+      {error ? (
+        <div role="alert" className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300">
+          {error}
+        </div>
+      ) : null}
+
       {loading ? (
         <div className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-[11px] text-primary">
           Recomputing miss root-cause analysis (T0 vs maturity factor diff)…

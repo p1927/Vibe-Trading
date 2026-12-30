@@ -1090,4 +1090,12 @@ describe("Portfolio page", () => {
     expect(within(row).getAllByRole("cell")[7]).toHaveTextContent("—");
   });
 
+  it("says history is withheld, not empty, when the broker login cannot be confirmed", async () => {
+    mocked.getPortfolioHistory.mockResolvedValue({ status: "ok", history: [], withheld: true });
+    render(<Portfolio />);
+    expect(await screen.findByText(/History is hidden because the latest refresh/)).toBeVisible();
+    expect(screen.getByText("History hidden")).toBeVisible();
+    expect(screen.queryByText("0 complete snapshots")).toBeNull();
+  });
+
 });

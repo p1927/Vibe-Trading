@@ -4153,6 +4153,8 @@
       "title": "Vermögensverlauf",
       "hint": "Nur vollständige Snapshots; Änderungen können Ein- und Auszahlungen enthalten.",
       "fxGap": "Bei zwischengespeicherten oder unbestätigten Wechselkursen bleibt eine Lücke im Diagramm. Diese Werte werden vom Vergleich ausgeschlossen.",
+      "withheld": "Der Verlauf ist ausgeblendet, weil die letzte Aktualisierung die Broker-Anmeldung nicht bestätigen konnte. Er erscheint nach einer vollständigen Aktualisierung wieder.",
+      "withheldShort": "Verlauf ausgeblendet",
       "count": "{{count}} vollständige Snapshots",
       "empty": "Der Verlauf beginnt nach der ersten vollständigen Aktualisierung"
     },
@@ -4412,6 +4414,7 @@
     "manualDraft": "Automatische Abrechnung auslassen.",
     "accountDraft": "Frage nach Markt, Name, Bargeld, Symbolen, Mengen und Kosten. Erstelle das Demokonto erst nach meiner Bestätigung.",
     "checkHoldings": "Konto nicht erstellt. Markt, Symbole, Stückzahlen und Kosten prüfen. Keine doppelten Symbole.",
+    "marketUnavailable": "Konto nicht erstellt, da die Kursquelle nicht erreichbar ist. Ihre Eingaben bleiben erhalten; versuchen Sie es später erneut.",
     "remainingCash": "Bargeld ohne Positionen",
     "replaySpeed": "Wiedergabegeschwindigkeit: {{speed}}×",
     "replay": "Wiedergabe",

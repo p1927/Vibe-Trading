@@ -4093,6 +4093,8 @@
       "title": "Varlık geçmişi",
       "hint": "Yalnızca eksiksiz görüntüler; değişimler nakit akışlarını içerebilir.",
       "fxGap": "Önbellekteki veya doğrulanmamış kurlar grafikte boşluk bırakır. Bu bakiyeler karşılaştırmaya dahil edilmez.",
+      "withheld": "Son yenileme aracı kurum girişini doğrulayamadığı için geçmiş gizlendi. Tam bir yenilemeden sonra geri gelir.",
+      "withheldShort": "Geçmiş gizli",
       "count": "{{count}} eksiksiz görüntü",
       "empty": "Geçmiş, eksiksiz bir yenilemeden sonra başlar"
     },
@@ -4412,6 +4414,7 @@
     "manualDraft": "Otomatik uzlaşmayı kapalı tut.",
     "accountDraft": "Deneme hesabı açmadan önce piyasa, ad, nakit, sembol, adet ve maliyetleri sor ve onayımı bekle.",
     "checkHoldings": "Piyasa, sembol, adet ve maliyeti kontrol edin. Aynı sembolü tekrar girmeyin.",
+    "marketUnavailable": "Fiyat kaynağına ulaşılamadığı için hesap oluşturulamadı. Girdileriniz korunuyor; daha sonra tekrar deneyin.",
     "remainingCash": "Pozisyonlar hariç nakit",
     "replaySpeed": "Oynatma hızı: {{speed}}×",
     "replay": "Tekrar oynat",
