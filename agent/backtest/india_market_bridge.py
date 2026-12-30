@@ -36,3 +36,42 @@ def is_india_equity(code: str) -> bool:
     except Exception as exc:  # noqa: BLE001 — optional cross-repo dependency
         logger.debug("trade_integrations bridge unavailable: %s", exc)
         return False
+
+
+def option_order_charges(underlying: str, side: str, premium: float, units: float, day) -> float:
+    """Charges of one executed Indian option order, at the rates of ``day``.
+
+    The one Trade calculator (``dataflows.broker_charges``): brokerage, sale STT, exchange
+    charge, SEBI fee, stamp duty and GST. Callers use it only for underlyings
+    :func:`is_india_equity` accepted, so the bridge is present.
+
+    Args:
+        underlying: Backtest code of the underlying (``^NSEI``, ``RELIANCE.NS``).
+        side: ``BUY`` or ``SELL``.
+        premium: Premium per unit.
+        units: Units traded (lots times lot size), positive.
+        day: Trade date.
+
+    Raises:
+        ValueError: ``day`` is before the first cited rate, or the price or quantity is unusable.
+    """
+    from trade_integrations.dataflows.broker_charges.calculate import calculate_leg_charges
+
+    code = underlying.upper()
+    bse_index = next((name for name in ("BANKEX", "SENSEX") if name in code), "SENSEX" if "BSESN" in code else None)
+    leg = {
+        "symbol": bse_index or code,
+        "exchange": "BFO" if bse_index or code.endswith(".BO") else "NFO",
+        "side": side,
+        "price": premium,
+        "quantity": units,
+        "segment": "OPTION",
+    }
+    return calculate_leg_charges(leg, as_of=day)["total_charges"]
+
+
+def option_exercise_stt(intrinsic: float, units: float, day) -> float:
+    """STT the purchaser pays when an Indian option is exercised, on its intrinsic value."""
+    from trade_integrations.dataflows.broker_charges.calculate import statutory_rates
+
+    return round(intrinsic * units * statutory_rates("nse_options", day)["stt_exercise_rate"], 2)

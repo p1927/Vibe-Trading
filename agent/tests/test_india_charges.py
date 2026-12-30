@@ -1,0 +1,107 @@
+"""India charges in the backtest and paper engines (Trade fork).
+
+Rates are the published ones recorded in Trade's ``broker_charges/presets.json``; every expected
+figure is written out here, not read from the code under test.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from backtest.engines.india_equity import IndiaEquityEngine
+from backtest.engines.options_portfolio import bs_price, run_options_backtest
+from src.paper import fees
+from src.quantlib.options import INR_RISK_FREE_RATE
+
+_DATES = pd.bdate_range("2026-06-01", periods=4)
+_CLOSES = [24000.0, 24000.0, 24100.0, 24500.0]
+_BARS = pd.DataFrame(
+    {"open": _CLOSES, "high": _CLOSES, "low": _CLOSES, "close": _CLOSES, "volume": [1] * 4},
+    index=_DATES,
+)
+
+
+class _Loader:
+    name = "stock_simulator"
+
+    def fetch(self, codes, start_date, end_date):  # noqa: ANN001
+        return {"^NSEI": _BARS.copy()}
+
+
+class _Signal:
+    def __init__(self, *instructions):
+        self.instructions = instructions
+
+    def generate(self, data_map):  # noqa: ANN001
+        return [
+            {"date": str(day.date()), "action": action, "underlying": "^NSEI",
+             "legs": [{"type": "call", "strike": 24000.0, "expiry": str(_DATES[3].date()), "qty": qty}]}
+            for day, action, qty in self.instructions
+        ]
+
+
+def _run(tmp_path: Path, *instructions) -> pd.DataFrame:
+    run_options_backtest(
+        {"codes": ["^NSEI"], "start_date": "2026-06-01", "end_date": "2026-06-04", "source": "stock_simulator",
+         "engine": "options", "initial_cash": 1_000_000, "commission": 0.001,
+         "options_config": {"default_iv": 0.15, "iv_source": "constant", "same_day_fill": True}},
+        _Loader(), _Signal(*instructions), tmp_path,
+    )
+    return pd.read_csv(tmp_path / "artifacts" / "equity.csv")
+
+
+def _premium(day: int) -> float:
+    years = max((_DATES[3] - _DATES[day]).days / 365.0, 0.001)
+    return bs_price(_CLOSES[day], 24000.0, years, INR_RISK_FREE_RATE, 0.15, "call")
+
+
+def _order(turnover: float, side: str) -> float:
+    """One executed NSE option order: Rs 20, sale STT 0.15%, 0.03553% exchange, Rs 10/crore SEBI,
+    0.003% stamp on a buy, 18% GST on brokerage + exchange + SEBI."""
+    exchange, sebi = turnover * 0.0003553, turnover * 0.000001
+    stt = turnover * 0.0015 if side == "SELL" else 0.0
+    stamp = turnover * 0.00003 if side == "BUY" else 0.0
+    return round(20 + stt + exchange + sebi + stamp + 0.18 * (20 + exchange + sebi), 2)
+
+
+def test_nifty_option_round_trip_pays_indian_charges(tmp_path: Path) -> None:
+    equity = _run(tmp_path, (_DATES[0], "open", 65), (_DATES[2], "close", 65))
+
+    bought, sold = _premium(0) * 65, _premium(2) * 65
+    expected = 1_000_000 - bought + sold - _order(bought, "BUY") - _order(sold, "SELL")
+    assert equity["equity"].iloc[-1] == pytest.approx(expected, abs=0.01)
+
+
+def test_long_option_exercised_at_expiry_pays_stt_on_intrinsic(tmp_path: Path) -> None:
+    equity = _run(tmp_path, (_DATES[0], "open", 65))
+
+    bought = _premium(0) * 65
+    intrinsic = (24500.0 - 24000.0) * 65  # 32,500; STT 0.15% = 48.75
+    expected = 1_000_000 - bought - _order(bought, "BUY") + intrinsic - 48.75
+    assert equity["equity"].iloc[-1] == pytest.approx(expected, abs=0.01)
+
+
+def test_short_option_assigned_at_expiry_pays_no_exercise_stt(tmp_path: Path) -> None:
+    equity = _run(tmp_path, (_DATES[0], "open", -65))
+
+    sold = _premium(0) * 65
+    expected = 1_000_000 + sold - _order(sold, "SELL") - 500.0 * 65
+    assert equity["equity"].iloc[-1] == pytest.approx(expected, abs=0.01)
+
+
+def test_backtest_equity_charges_the_current_nse_exchange_rate() -> None:
+    engine = IndiaEquityEngine({"initial_cash": 1_000_000})
+    # Rs 1,00,000 sale: STT 100, exchange 3.07, SEBI 0.10, GST 18% of 3.17
+    assert engine.calc_commission(100, 1000.0, 1, is_open=False) == pytest.approx(100 + 3.07 + 0.10 + 0.5706)
+
+
+@pytest.mark.parametrize(("day", "exchange"), [(date(2025, 6, 2), "2.97"), (date(2026, 3, 2), "3.07")])
+def test_paper_equity_exchange_rate_follows_the_fill_date(day: date, exchange: str) -> None:
+    fee = fees.calculate(fees.snapshot("engine", "in", {}), "in", day, "sell", 100, Decimal("1000"))
+
+    assert fee.breakdown["exchange_txn"] == Decimal(exchange)

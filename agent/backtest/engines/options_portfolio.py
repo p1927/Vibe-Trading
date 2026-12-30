@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.engines._market_hooks import _detect_market
+from backtest.india_market_bridge import option_exercise_stt, option_order_charges
 from backtest.engines.base import evaluation_start_index
 from backtest.loaders.base import is_intraday_interval
 from backtest.metric_keys import validate_metric_keys
@@ -256,7 +257,8 @@ def run_options_backtest(
     start_date = config.get("start_date", "")
     end_date = config.get("end_date", "")
     initial_cash = config.get("initial_cash", 1_000_000)
-    commission = config.get("commission", 0.001) * config.get("execution_cost_multiplier", 1.0)
+    cost_multiplier = config.get("execution_cost_multiplier", 1.0)
+    commission = config.get("commission", 0.001) * cost_multiplier
     if config.get("extra_slippage_bps", 0):
         raise ValueError("Options simulations do not model option execution slippage; use zero extra_slippage_bps")
     options_cfg = config.get("options_config", {})
@@ -367,6 +369,19 @@ def run_options_backtest(
             ) * abs(pos.qty) * contract_multiplier
         return total
 
+    def order_fee(code: str, side: str, price: float, quantity: float, ts: pd.Timestamp) -> float:
+        """Charges of one order: Indian underlyings pay the published India stack, not ``commission``."""
+        units = abs(quantity) * contract_multiplier
+        if india and price > 0:
+            return option_order_charges(code, side, price, units, ts.date()) * cost_multiplier
+        return price * units * commission
+
+    def exercise_fee(intrinsic: float, quantity: float, ts: pd.Timestamp) -> float:
+        """Exercise STT of a long Indian option; a writer pays none."""
+        if not india or quantity <= 0 or intrinsic <= 0:
+            return 0.0
+        return option_exercise_stt(intrinsic, quantity * contract_multiplier, ts.date()) * cost_multiplier
+
     def close_lot(pos, price, expiry, requested=None, *, reason=None):
         """Use identical cash, commission and P&L accounting on both exit paths."""
         nonlocal cash
@@ -376,7 +391,7 @@ def run_options_backtest(
         closed = magnitude if pos.qty > 0 else -magnitude
         remaining = pos.qty - closed
         gross = price * closed * contract_multiplier
-        cash += gross * (1 - commission if closed > 0 else 1 + commission)
+        cash += gross - order_fee(pos.underlying_code, "SELL" if closed > 0 else "BUY", price, closed, ts)
         record = dict(
             timestamp=date_str, code=pos.underlying_code, option_type=pos.option_type,
             strike=pos.strike, expiry=expiry, side="close", price=round(price, 4), qty=closed,
@@ -456,7 +471,7 @@ def run_options_backtest(
                 if intrinsic > 0 and intrinsic > continuation * 1.02:
                     # Early exercise is optimal
                     settlement = intrinsic * pos.qty * contract_multiplier
-                    cash += settlement
+                    cash += settlement - exercise_fee(intrinsic, pos.qty, ts)
                     pnl = (intrinsic - pos.entry_price) * pos.qty * contract_multiplier
                     trade_records.append({
                         "timestamp": date_str,
@@ -562,19 +577,20 @@ def run_options_backtest(
                 if action == "open":
                     # Open: long pays premium, short receives premium
                     abs_cost = opt_price * abs(qty) * contract_multiplier
+                    fee = order_fee(underlying, "BUY" if qty > 0 else "SELL", opt_price, qty, ts)
                     if margin_enabled and not portfolio:
                         # Buying power: cash already posted as short margin is
                         # not spendable. Longs need the premium; shorts need
                         # the new leg's margin net of the premium it brings in.
                         posted = current_short_margin(ts)
                         if qty > 0:
-                            affordable = cash - posted >= abs_cost * (1 + commission)
+                            affordable = cash - posted >= abs_cost + fee
                         else:
                             leg_margin = short_margin_per_unit(
                                 leg_type, spot, strike, opt_price
                             ) * abs(qty) * contract_multiplier
                             affordable = (
-                                cash + abs_cost * (1 - commission)
+                                cash + abs_cost - fee
                                 >= posted + leg_margin
                             )
                         if not affordable:
@@ -593,10 +609,7 @@ def run_options_backtest(
                                 "reason": "insufficient buying power",
                             })
                             continue
-                    if qty > 0:
-                        cash -= abs_cost * (1 + commission)
-                    else:
-                        cash += abs_cost * (1 - commission)
+                    cash += (-abs_cost if qty > 0 else abs_cost) - fee
 
                     positions.append(OptionPosition(
                         option_type=leg_type,
@@ -652,7 +665,7 @@ def run_options_backtest(
 
             # Expiry: recover intrinsic value (entry_price already deducted at open)
             settlement = intrinsic * pos.qty * contract_multiplier
-            cash += settlement
+            cash += settlement - exercise_fee(intrinsic, pos.qty, ts)
             pnl = (intrinsic - pos.entry_price) * pos.qty * contract_multiplier
 
             side = "exercise" if intrinsic > 0 else "expire"
