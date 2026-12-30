@@ -4,8 +4,8 @@ Domain: `2026-08-21-agent-api-route-coverage-audit`. `watch_routes.py` is a thin
 `trade_integrations.watch_registry.api`'s `mcp_*` functions — real file-backed CRUD, no broker
 calls — so these drive the real store through the real HTTP surface, isolated to a tmp hub dir.
 
-Mutating routes (create/update/delete) require `require_local_or_auth`; reads stay open, same
-as the other read-only boards. The guard test is `tests/test_mutating_routes_auth.py`.
+Every route, reads included, requires `require_local_or_auth` (D942). The guard test is
+`tests/test_mutating_routes_auth.py`.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def test_create_list_update_delete_session_watch_round_trip(client: TestClient) 
     create = client.post(
         "/watches/session/s1",
         json={
-            "watch_spec": {"rules": [{"field": "price", "op": ">", "value": 100}]},
+            "watch_spec": {"rules": [{"symbol": "AAPL", "field": "price", "op": ">", "value": 100}]},
             "symbols": ["AAPL"],
             "label": "test watch",
         },

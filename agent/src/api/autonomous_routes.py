@@ -15,7 +15,10 @@ from src.trade.hub_bridge import ensure_trade_stack_path, trade_repo_root
 
 logger = logging.getLogger(__name__)
 
-autonomous_router = APIRouter(prefix="/autonomous-agents", tags=["autonomous-agents"])
+# Router-wide: reads expose the account too (D942).
+autonomous_router = APIRouter(
+    prefix="/autonomous-agents", tags=["autonomous-agents"], dependencies=[Depends(require_local_or_auth)]
+)
 
 if trade_repo_root() is not None:  # standalone vibetrading has no Trade stack; a broken one raises
     ensure_trade_stack_path()
