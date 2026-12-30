@@ -285,9 +285,8 @@ export function MultiMarketReplayPanel() {
             </p>
             {recordingError ? <p className="text-[11px] text-destructive">{recordingError}</p> : null}
             {recordingGroups.length === 0 ? (
-              <p className="text-[11px] text-muted-foreground">
-                No recorder categories reported — stock_simulator may be unreachable.
-              </p>
+              // A failed or unreachable read has its own message above.
+              recordingError ? null : <p className="text-[11px] text-muted-foreground">No recorders are registered on this simulator.</p>
             ) : (
               <div className="space-y-2.5">
                 {recordingGroups.map(([recorderName, entries]) => (
