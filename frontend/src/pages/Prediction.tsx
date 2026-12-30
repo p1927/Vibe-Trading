@@ -28,6 +28,7 @@ import { SectorBreadthPanel } from "@/components/prediction/SectorBreadthPanel";
 import { PredictionLearningPanel } from "@/components/prediction/PredictionLearningPanel";
 import { PredictionPipelinePanel } from "@/components/prediction/PredictionPipelinePanel";
 import { PredictionRunningStrip } from "@/components/prediction/PredictionRunningStrip";
+import { ReplayBanner } from "@/components/prediction/ReplayBanner";
 import { DerivativesFactorsPanel } from "@/components/prediction/DerivativesFactorsPanel";
 import { ForecastEngineSection } from "@/components/prediction/ForecastEngineSection";
 import { PredictionScheduledJobsPanel } from "@/components/prediction/PredictionScheduledJobsPanel";
@@ -675,6 +676,7 @@ export function Prediction() {
           predictionMode={predictionMode}
           onGoToAnalysis={() => setPredictionMode("analysis")}
         />
+        <ReplayBanner />
         <div className="flex flex-wrap items-center gap-1 whitespace-nowrap rounded-xl border border-border/60 bg-card/40 p-1">
           <button
             type="button"

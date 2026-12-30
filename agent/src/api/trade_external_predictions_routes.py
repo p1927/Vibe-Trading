@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
-from src.api.helpers import bad_gateway_on_error, redacted_error_detail
+from src.api.helpers import bad_gateway_on_error, redacted_error_detail, refuse_in_armed_replay
 from src.api.security import require_local_or_auth
 from typing import Any
 from .trade_routes import ExternalPredictionSourceRequest, ExternalPredictionSourcesResponse, ExternalPredictionsRefreshActiveResponse, ExternalPredictionsRefreshJobResponse, ExternalPredictionsRefreshRequest, ExternalPredictionsRefreshStartResponse, ExternalPredictionsResponse, _INDEX_PREDICTION_RUN_HEARTBEAT_SECONDS, _INDEX_PREDICTION_RUN_POLL_SECONDS, _external_prediction_source_health, _external_predictions_status, _index_prediction_run_sse_frame, _sse_event_stream, _ticker_key, logger, trade_router
@@ -22,6 +22,7 @@ def get_external_predictions(
 ) -> ExternalPredictionsResponse:
     """Return cached third-party NIFTY forecasts (no live fetch)."""
     key = _ticker_key(ticker)
+    refuse_in_armed_replay("The third-party forecast view (today's scrape)")
     with bad_gateway_on_error(logger, "get external predictions failed for %s", key):
         from src.trade.hub_bridge import ensure_trade_stack_path
         from trade_integrations.dataflows.index_research.external_predictions.store import (
@@ -49,6 +50,7 @@ def refresh_external_predictions(
 ) -> ExternalPredictionsResponse:
     """Fetch latest third-party forecasts from watchlisted sources."""
     key = _ticker_key(body.ticker)
+    refuse_in_armed_replay("Refreshing third-party forecasts")
     with bad_gateway_on_error(logger, "refresh external predictions failed for %s", key):
         from src.trade.hub_bridge import ensure_trade_stack_path
         from trade_integrations.dataflows.index_research.external_predictions.refresh import (
@@ -152,6 +154,8 @@ def start_external_predictions_refresh(
 ) -> ExternalPredictionsRefreshStartResponse:
     """Queue external-predictions refresh and return a trackable job_id."""
     from src.trade.hub_bridge import ensure_trade_stack_path
+
+    refuse_in_armed_replay("Refreshing third-party forecasts")
 
     ensure_trade_stack_path()
     job_id, job_status, reused = _kick_external_predictions_refresh(body)
@@ -338,6 +342,7 @@ def discover_external_prediction_sources(
     _auth: None = Depends(require_local_or_auth),
 ) -> ExternalPredictionSourcesResponse:
     key = _ticker_key(ticker)
+    refuse_in_armed_replay("Searching the web for new sources")
     with bad_gateway_on_error(logger, "discover external prediction sources failed"):
         from src.trade.hub_bridge import ensure_trade_stack_path
         from trade_integrations.dataflows.index_research.external_predictions.discover import (

@@ -85,9 +85,12 @@ function formatStreamError(msg: string): string {
 /** Module-level refs so runPredictionAnalysis works outside Layout. */
 const abortRef = { current: null as AbortController | null };
 const attachGenRef = { current: 0 };
+/** Highest generation the user cancelled: a start still in flight then must cancel the job it gets back. */
+const cancelledGenRef = { current: 0 };
 
 export function cancelPredictionRunClient(tickerKey: string, message = "Analysis cancelled") {
   abortRef.current?.abort();
+  cancelledGenRef.current = attachGenRef.current;
   attachGenRef.current += 1;
   clearStoredRunJobId(tickerKey);
   abortPredictionRunClient(message);
@@ -325,6 +328,15 @@ export async function runPredictionAnalysis(
 
   try {
     const start = await api.startIndexPredictionRun(body);
+    if (gen <= cancelledGenRef.current) {
+      // Cancelled before the server had named the job: cancel it now, or it runs on unseen.
+      await api.cancelIndexPredictionRun(start.job_id).catch((e) => {
+        usePredictionRunStore
+          .getState()
+          .setRunError(`Cancel did not reach the server: ${e instanceof Error ? e.message : "request failed"}`);
+      });
+      return;
+    }
     if (gen !== attachGenRef.current) return;
     await attachToJob(key, start.job_id, gen, {
       reattach: Boolean(start.reused),

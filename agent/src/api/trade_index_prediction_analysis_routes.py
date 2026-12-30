@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException
-from src.api.helpers import bad_gateway_on_error, redacted_error_detail
+from src.api.helpers import bad_gateway_on_error, hidden_in_replay, redacted_error_detail
 from src.api.security import require_local_or_auth
 from trade_integrations.market_registry import market_for_ticker
 from .trade_routes import IndexCounterfactualResponse, IndexDataAuditResponse, IndexExecutionBacktestResponse, IndexLedgerMissesResponse, IndexMissAnalysisResponse, IndexNewsImpactResponse, IndexQuantReviewResponse, _ticker_key, logger, trade_router
@@ -27,6 +27,8 @@ def get_index_execution_backtest(
             message="Set INDEX_PREDICTION_EXEC_SIM_ENABLED=1",
         )
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The execution backtest"):
+        return IndexExecutionBacktestResponse(status="unavailable", ticker=key, message=hidden)
     with bad_gateway_on_error(logger, "index-prediction execution-backtest failed for %s", key):
         from trade_integrations.dataflows.index_research.execution_sim.runner import (
             execution_backtest_path,
@@ -64,6 +66,8 @@ def get_index_prediction_miss_analysis(
 ) -> IndexMissAnalysisResponse:
     """Load cached prediction miss RCA or recompute from backtest eval rows."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The miss analysis"):
+        return IndexMissAnalysisResponse(status="unavailable", ticker=key, message=hidden)
     with bad_gateway_on_error(logger, "index-prediction miss-analysis failed for %s", key):
         from trade_integrations.dataflows.index_research.prediction_miss_analysis import (
             load_miss_analysis_report,
@@ -104,6 +108,8 @@ def get_index_prediction_fan_delta(
 ) -> IndexMissAnalysisResponse:
     """Latest per-horizon delta and miss analysis of the newest forecast fan (written by the ledger reconcile pass)."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The forecast-fan report"):
+        return IndexMissAnalysisResponse(status="unavailable", ticker=key, message=hidden)
     try:
         from trade_integrations.dataflows.index_research.fan_delta_analysis import load_fan_delta_report
         from src.trade.hub_bridge import ensure_trade_stack_path
@@ -124,6 +130,8 @@ def get_index_ledger_misses(
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexLedgerMissesResponse:
     """The live ledger's wrong-direction misses with their RCA, counterfactual and surprise flag (how much, why)."""
+    if hidden := hidden_in_replay("The live ledger's miss list"):
+        return IndexLedgerMissesResponse(status="unavailable", ticker="NIFTY", message=hidden)
     try:
         from trade_integrations.dataflows.prediction_ledger_bridge import read_ledger_misses
         from src.trade.hub_bridge import ensure_trade_stack_path
@@ -220,6 +228,8 @@ def get_index_prediction_counterfactual(
 ) -> IndexCounterfactualResponse:
     """Load cached counterfactual decomposition or recompute from backtest eval rows."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The counterfactual report"):
+        return IndexCounterfactualResponse(status="unavailable", ticker=key, message=hidden)
     with bad_gateway_on_error(logger, "index-prediction counterfactual failed for %s", key):
         from trade_integrations.dataflows.index_research.prediction_counterfactual import (
             load_counterfactual_report,

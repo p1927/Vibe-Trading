@@ -14,3 +14,9 @@ export function pickNewestArtifact(
   if (!Number.isFinite(bTime)) return a;
   return aTime >= bTime ? a : b;
 }
+
+/** A run made while the simulator replayed (its own warning says so): stamped with the replayed instant, so its age
+ * against the wall clock means nothing. */
+export function isReplayRun(artifact: { data_warnings?: string[] | null }): boolean {
+  return artifact.data_warnings?.some((w) => w.startsWith("Forecast is a replay")) ?? false;
+}

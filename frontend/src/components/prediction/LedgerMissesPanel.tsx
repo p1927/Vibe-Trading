@@ -27,7 +27,14 @@ export function LedgerMissesPanel() {
       report={res?.report ?? null}
       counterfactual={res?.counterfactual}
       loading={!res && !error}
-      error={error ?? (res?.status === "empty" ? "No reconciled wrong-direction call in the ledger yet." : null)}
+      error={
+        error ??
+        (res?.status === "empty"
+          ? "No reconciled wrong-direction call in the ledger yet."
+          : res && res.status !== "ok"
+            ? res.message || "Ledger misses unavailable"
+            : null)
+      }
     />
   );
 }
@@ -48,7 +55,7 @@ export function LedgerMissesSummary() {
           {top ? `, mostly ${top[0].replace(/_/g, " ")}` : ""}
         </p>
       ) : (
-        <p className="mt-1 text-muted-foreground">{error ?? (res ? "None reconciled yet." : "Loading…")}</p>
+        <p className="mt-1 text-muted-foreground">{error ?? (res ? res.message || "None reconciled yet." : "Loading…")}</p>
       )}
     </div>
   );

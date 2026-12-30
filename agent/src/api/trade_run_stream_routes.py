@@ -240,6 +240,14 @@ def _kick_index_prediction_run(body: RunIndexPredictionRequest) -> tuple[str, st
         refresh_constituents=body.refresh_constituents,
         run_forecast_lab=body.run_forecast_lab,
     )
+    if reused:
+        from trade_integrations.dataflows.index_research.pipeline_cancel import cancel_requested
+
+        if cancel_requested(job_id):  # handing back the cancelled run would swallow this new request
+            raise HTTPException(
+                status_code=409,
+                detail="The cancelled run is still stopping. Press Run analysis again in a moment.",
+            )
     _STORE.ensure_worker(job_id, reused, spawn_worker)
     from src.trade.index_prediction_run_jobs import get_job
 

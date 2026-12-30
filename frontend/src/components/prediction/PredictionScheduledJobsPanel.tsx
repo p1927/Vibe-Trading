@@ -130,8 +130,9 @@ export function PredictionScheduledJobsPanel() {
     setBusyId(id);
     setError(null);
     try {
-      await api.triggerIndexPredictionJob(id);
+      const res = await api.triggerIndexPredictionJob(id);
       await load();
+      if (res.status === "error") setError(res.message || "Trigger failed"); // HTTP 200, nothing done (paused, not running)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Trigger failed");
     } finally {
@@ -145,8 +146,9 @@ export function PredictionScheduledJobsPanel() {
     setBusyId(id);
     setError(null);
     try {
-      await api.cancelIndexPredictionJob(id);
+      const res = await api.cancelIndexPredictionJob(id);
       await load();
+      if (res.status === "error") setError(res.message || "Cancel failed"); // HTTP 200, nothing done (paused, not running)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cancel failed");
     } finally {

@@ -17,11 +17,37 @@ const TIER_CLASS: Record<string, string> = {
   ephemeral: "bg-amber-500/15 text-amber-800 dark:text-amber-200",
 };
 
+const SKIP_TEXT: Record<string, string> = {
+  nse_closed: "NSE is closed",
+  simulator_replaying: "the simulator is replaying",
+  capture_disabled: "capture is off",
+  disabled: "capture is off",
+  gate_closed: "capture is off for the option chain",
+};
+
+/** What a capture/backfill actually did. The routes answer 200 for a skipped or half-failed run. */
+function captureOutcome(res: Record<string, unknown>, done: string): { ok: boolean; text: string } {
+  type Part = { status?: string; reason?: string; error?: string; errors?: unknown; had_errors?: boolean };
+  const parts = Object.entries((res.entities ?? res.steps ?? {}) as Record<string, Part>);
+  // `had_errors` outranks `reason`: a step with nothing left to do can still have failed a source sync
+  const why = (p: Part) =>
+    p.error || (Array.isArray(p.errors) ? p.errors.join("; ") : "") || (p.had_errors ? "some sources failed" : p.reason || p.status);
+  const skipped = res.status === "skipped" ? (res as Part) : parts.every(([, p]) => p.status === "skipped") ? parts[0]?.[1] : null;
+  if (skipped) return { ok: false, text: `Nothing was captured: ${SKIP_TEXT[skipped.reason ?? ""] ?? why(skipped)}.` };
+  const bad = parts.filter(([, p]) => p.status !== "ok" && p.status !== "skipped");
+  if (bad.length || res.status !== "ok") {
+    const detail = bad.map(([name, p]) => `${name.replace(/_/g, " ")} (${String(why(p)).slice(0, 160)})`).join(", ");
+    return { ok: false, text: `${done} did not fully succeed: ${detail || String(res.status)}` };
+  }
+  return { ok: true, text: `${done} finished.` };
+}
+
 export function DataCapturePanel() {
   const [data, setData] = useState<CaptureRegistryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const beginLoad = useLatestRequest();
 
   const entity = useMemo(
@@ -68,9 +94,11 @@ export function DataCapturePanel() {
   const runBackfill = async () => {
     setBusy("backfill");
     setError(null);
+    setOutcome(null);
     try {
-      await api.runCaptureBackfill({ entity_id: "NIFTY", days: 365 });
+      const res = await api.runCaptureBackfill({ entity_id: "NIFTY", days: 365 });
       await load();
+      setOutcome(captureOutcome(res, "Backfill"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Backfill failed");
     } finally {
@@ -81,9 +109,11 @@ export function DataCapturePanel() {
   const runIntraday = async () => {
     setBusy("intraday");
     setError(null);
+    setOutcome(null);
     try {
-      await api.runCaptureIntraday("NIFTY");
+      const res = await api.runCaptureIntraday("NIFTY");
       await load();
+      setOutcome(captureOutcome(res, "Chain capture"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Intraday capture failed");
     } finally {
@@ -116,6 +146,11 @@ export function DataCapturePanel() {
 
       {error ? (
         <p className="mb-2 text-[11px] text-destructive">{error}</p>
+      ) : null}
+      {outcome ? (
+        <p role="status" className={cn("mb-2 text-[11px]", outcome.ok ? "text-muted-foreground" : "text-amber-700 dark:text-amber-400")}>
+          {outcome.text}
+        </p>
       ) : null}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">

@@ -6,7 +6,7 @@ import asyncio
 import json
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from src.api.helpers import redacted_error_detail
+from src.api.helpers import redacted_error_detail, refuse_in_armed_replay
 from src.api.security import require_local_or_auth
 from typing import Any
 from .trade_routes import ForecastEngineArtifactResponse, ForecastEngineEvaluationResponse, ForecastEngineRecipeInfo, ForecastEngineRecipesResponse, ForecastEngineRunJobResponse, ForecastEngineRunJobSnapshot, ForecastEngineRunListResponse, ForecastEngineRunStartRequest, ForecastEngineRunStartResponse, ForecastEngineRunSummary, _sse_event_stream, _ticker_key, logger, trade_router
@@ -180,6 +180,8 @@ def start_forecast_engine_run(
     """Queue an on-demand forecast_engine evaluation run over a user-chosen date range and
     return a trackable job_id + the run_id it will be filed under once done."""
     from src.trade.hub_bridge import ensure_trade_stack_path
+
+    refuse_in_armed_replay("A forecast-engine run (it trains on all stored data)")
 
     ensure_trade_stack_path()
     from src.trade.forecast_engine_run_jobs import kick_forecast_engine_run

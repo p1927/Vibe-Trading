@@ -226,3 +226,29 @@ def bad_gateway_on_error(log: logging.Logger, message: str, *args: object):
     except Exception as exc:
         log.exception(message, *args)
         raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
+
+
+def armed_replay() -> tuple[str, str] | None:
+    """``(replayed IST day, "4 Nov 2026, 11:00 IST")`` while a replay is armed, else None."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.autonomous_agents.replay_clock import armed_replay_as_of, ist_label
+    from trade_integrations.market_registry import market_zone
+
+    at = armed_replay_as_of("IN")
+    return (at.astimezone(market_zone("IN")).date().isoformat(), ist_label(at)) if at else None
+
+
+def hidden_in_replay(what: str) -> str | None:
+    """The message for a stored report built from data after an armed replay's instant, else None (serve it)."""
+    replay = armed_replay()
+    if replay is None:
+        return None
+    return f"{what} is hidden while the simulator replays {replay[1]}: it is built from later data. Stop the replay to see it."
+
+
+def refuse_in_armed_replay(what: str) -> None:
+    """409 for an action that only makes sense on today's data (it fetches or overwrites it) during an armed replay."""
+    if replay := armed_replay():
+        raise HTTPException(status_code=409, detail=f"{what} is off while the simulator replays {replay[1]}. Stop the replay first.")

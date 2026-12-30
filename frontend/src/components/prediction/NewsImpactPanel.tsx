@@ -288,6 +288,8 @@ export function NewsImpactPanel({
         </div>
       ) : null}
 
+      {report?.ingest_note ? <p className="text-[11px] text-muted-foreground">{report.ingest_note}</p> : null}
+
       {pipelineError && !ingestPaused ? (
         <p className="text-[11px] text-amber-700 dark:text-amber-400">
           News pipeline status unknown ({pipelineError}) — ingest may be paused.

@@ -1,3 +1,4 @@
+import { isReplayRun } from "@/lib/predictionArtifactUtils";
 import type { IndexBacktestReport, IndexPredictionArtifact } from "@/lib/api";
 import { bottomUpHasInputs } from "@/lib/bottomUp";
 import { formatIst } from "@/lib/istTime";
@@ -188,7 +189,7 @@ export function runPredictionUiAudit(
 
   const spotOk = artifact.spot != null && Number.isFinite(artifact.spot);
   // 3 calendar days, as the summary's stale flag: a Friday run is still current on Monday.
-  const spotStale = Boolean(artifact.as_of) && Date.now() - new Date(artifact.as_of!).getTime() > 3 * 24 * 60 * 60 * 1000;
+  const spotStale = !isReplayRun(artifact) && Boolean(artifact.as_of) && Date.now() - new Date(artifact.as_of!).getTime() > 3 * 24 * 60 * 60 * 1000;
   rows.push({
     id: "spot-live",
     component: "Live spot (OpenAlgo)",

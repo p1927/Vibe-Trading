@@ -1,3 +1,4 @@
+import { isReplayRun } from "@/lib/predictionArtifactUtils";
 import { cn } from "@/lib/utils";
 import type { IndexPredictionArtifact } from "@/lib/api";
 import { tradeUiDeepLink } from "@/lib/trade-ui";
@@ -139,7 +140,7 @@ export function PredictionSummary({ artifact, flashReturn, horizonDays = 14 }: P
   const constituentsStale = constituentsAgeDays != null && constituentsAgeDays > 3;
   // 3 calendar days, as for constituents: a Friday run is still current on Monday.
   const forecastAgeDays = artifact.as_of ? (Date.now() - new Date(artifact.as_of).getTime()) / (24 * 60 * 60 * 1000) : null;
-  const forecastStale = forecastAgeDays != null && forecastAgeDays > 3;
+  const forecastStale = !isReplayRun(artifact) && forecastAgeDays != null && forecastAgeDays > 3;
 
   return (
     <div className="space-y-2">

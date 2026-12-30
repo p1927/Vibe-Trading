@@ -7907,6 +7907,8 @@ export interface NewsFactorRollupEntry {
 export interface IndexNewsImpactReport {
   /** Set when the factor rollup read failed: `top_factors` is then unknown, not empty. */
   top_factors_error?: string;
+  /** What an "Ingest new" did, or why it did nothing. */
+  ingest_note?: string;
   status?: string;
   as_of?: string;
   ticker?: string;

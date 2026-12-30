@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Request
-from src.api.helpers import bad_gateway_on_error
+from src.api.helpers import bad_gateway_on_error, hidden_in_replay
 from src.api.security import require_local_or_auth
 from typing import Any, Dict
 from .trade_routes import IndexBacktestResponse, IndexForecastLabResponse, IndexPlaygroundContextResponse, SimulateIndexPredictionRequest, SimulateIndexPredictionResponse, _ticker_key, logger, trade_router
@@ -125,6 +125,8 @@ def get_index_prediction_backtest(
 ) -> IndexBacktestResponse:
     """Load cached walk-forward backtest or recompute from factor history."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The walk-forward backtest"):
+        return IndexBacktestResponse(status="unavailable", ticker=key, message=hidden)
     with bad_gateway_on_error(logger, "index-prediction backtest failed for %s", key):
         from trade_integrations.dataflows.index_research.backtest_runner import (
             load_backtest_report,

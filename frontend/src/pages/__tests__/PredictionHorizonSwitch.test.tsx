@@ -18,6 +18,7 @@ vi.mock("@/hooks/useIndexPrediction", () => ({ useIndexPrediction: () => ({ arti
 vi.mock("@/hooks/useExternalPredictions", () => ({ useExternalPredictions: () => ({}) }));
 vi.mock("@/hooks/useIndexPredictionLive", () => ({ useIndexPredictionLive: () => ({}) }));
 vi.mock("@/components/prediction/PredictionRunningStrip", () => ({ PredictionRunningStrip: () => null }));
+vi.mock("@/components/prediction/ReplayBanner", () => ({ ReplayBanner: () => null }));
 vi.mock("@/components/prediction/TrackScoreboardProgressPanel", () => ({ TrackScoreboardProgressPanel: () => null }));
 vi.mock("@/components/prediction/TrackScoreboardPanel", () => ({
   TrackScoreboardPanel: ({ report, error, onHorizonChange }: { report: { label: string } | null; error: string | null; onHorizonChange: (d: number) => void }) => (

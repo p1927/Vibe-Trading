@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
-from src.api.helpers import bad_gateway_on_error, is_unsafe_path_component, redacted_error_detail, safe_path_component
+from src.api.helpers import armed_replay, bad_gateway_on_error, is_unsafe_path_component, redacted_error_detail, safe_path_component
 from src.api.security import require_local_or_auth
 from trade_integrations.trade_widgets.store import load_trade_widget
 
@@ -1171,6 +1171,21 @@ def _attach_latest_forecast_fan(artifact: dict[str, Any] | None, ticker: str) ->
         artifact["prediction"]["forecast_fan"] = fan_band
 
 
+def _no_index_research_message(key: str) -> str:
+    """Why there is no forecast to show. A replay hides every run made after its instant: that is not "none yet"."""
+    from trade_integrations.autonomous_agents.replay_clock import current_replay_as_of, ist_label
+    from trade_integrations.context.hub import load_index_research_json
+    from trade_integrations.market_registry import market_for_ticker
+
+    replay_at = current_replay_as_of(market_for_ticker(key))
+    if replay_at is not None and load_index_research_json(key, latest=True) is not None:
+        return (
+            f"No forecast existed at {ist_label(replay_at)}, the replayed instant. Later ones are hidden until the "
+            "replay is over."
+        )
+    return "No index research yet: press Run analysis to create the first forecast."
+
+
 @trade_router.get("/index-prediction", response_model=IndexPredictionResponse)
 def get_index_prediction(
     ticker: str = "NIFTY",
@@ -1198,7 +1213,7 @@ def get_index_prediction(
         raise HTTPException(status_code=502, detail=redacted_error_detail(exc)) from exc
 
     if artifact is None:
-        return IndexPredictionResponse(status="not_found", ticker=key, message="No index research yet: press Run analysis to create the first forecast.")
+        return IndexPredictionResponse(status="not_found", ticker=key, message=_no_index_research_message(key))
     _attach_latest_forecast_fan(artifact, key)
     return IndexPredictionResponse(
         status="ok",
@@ -1481,6 +1496,10 @@ def get_index_day_attribution(
     _auth: None = Depends(require_local_or_auth),
 ) -> DayAttributionResponse:
     """Explain factor and calendar drivers for one Nifty trading day."""
+    if (replay := armed_replay()) and date >= replay[0]:
+        return DayAttributionResponse(
+            status="not_found", date=date, message=f"{date} had not closed at {replay[1]}, the replayed instant."
+        )
     with bad_gateway_on_error(logger, "day-attribution failed for %s", date):
         from trade_integrations.dataflows.index_research.day_attribution import explain_nifty_day
         from src.trade.hub_bridge import ensure_trade_stack_path

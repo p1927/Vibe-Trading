@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import Depends
-from src.api.helpers import bad_gateway_on_error
+from src.api.helpers import bad_gateway_on_error, hidden_in_replay, refuse_in_armed_replay
 from src.api.security import require_local_or_auth
 from src.trade import scoreboard_refresh
 from typing import Any, Dict
@@ -22,6 +22,8 @@ def get_index_track_scoreboard(
     A GET never recomputes (the walk-forward takes minutes; an inline recompute never returned in 170 s,
     D198): refresh is `POST /index-prediction/track-scoreboard/refresh`."""
     key = _ticker_key(ticker)
+    if hidden := hidden_in_replay("The track scoreboard"):
+        return IndexTrackScoreboardResponse(status="unavailable", ticker=key, message=hidden)
     with bad_gateway_on_error(logger, "index-prediction track-scoreboard failed for %s", key):
         from trade_integrations.dataflows.index_research.prediction_algorithms.evaluator.scoreboard import (
             load_scoreboard,
@@ -59,5 +61,6 @@ def refresh_index_track_scoreboard(
 
     A run already in flight is returned as-is (`started: false`); poll GET track-scoreboard's
     `report.refresh_job` until `state` is `done`/`failed`, then read the new report."""
+    refuse_in_armed_replay("Recomputing the track scoreboard")
     started, job = scoreboard_refresh.start_refresh(_ticker_key(ticker), days, horizon_days, eval_step)
     return {"status": "ok", "started": started, "job": job}
