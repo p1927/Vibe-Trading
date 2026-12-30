@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { announceBasketResult } from "@/lib/basketResult";
 import { api, orderOutcomeUnknown, type AdvisoryCandidate, type AdvisoryCandidatesResponse } from "@/lib/api";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { OrderLines } from "@/components/common/OrderLines";
@@ -216,13 +217,7 @@ export function AdvisoryBoard() {
         orders: pending.orders,
         confirmed_mode: execMode.mode === "paper" ? "paper" : "live",
       });
-      const mode = result.execution_mode === "paper" ? " (paper)" : "";
-      if (result.status === "partial") {
-        // Some legs are live, some refused: stays on screen until dismissed.
-        toast.error(result.message || "Basket only partly placed. Do not resend; check positions.", { duration: Infinity, closeButton: true });
-      } else {
-        toast.success((result.message || "Basket order submitted") + mode);
-      }
+      announceBasketResult(result);
     } catch (err) {
       const unknown = orderOutcomeUnknown(err);
       if (unknown) {

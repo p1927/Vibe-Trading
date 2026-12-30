@@ -49,6 +49,7 @@ import { useLivePlanContext } from "@/hooks/useLivePlanContext";
 import { useConfirm } from "@/components/common/useConfirm";
 import { liveStrategyWarning, orderModeNotice, useExecutionMode } from "@/hooks/useExecutionMode";
 import { safeHttpUrl } from "@/lib/safeUrl";
+import { announceBasketResult } from "@/lib/basketResult";
 import { NewsInfluence } from "@/components/prediction/NewsInfluence";
 
 const PayoffChart = lazy(() =>
@@ -144,6 +145,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
   const [executed, setExecuted] = useState(false);
   const [partlyPlaced, setPartlyPlaced] = useState<string | null>(null);
   const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [queued, setQueued] = useState<string | null>(null);
   const [legs, setLegs] = useState<StrategyLeg[]>([]);
   const baselineLegsRef = useRef<TradePlanLeg[]>([]);
   const widgetIdRef = useRef(widget.widget_id);
@@ -158,6 +160,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
     setExecuted(false);
     setOutcomeUnknown(false);
     setPartlyPlaced(null);
+    setQueued(null);
     setExecuting(false);
     setConfirmOpen(false);
   }, [widget.widget_id]);
@@ -470,15 +473,10 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
         confirmed_mode: execMode.mode === "paper" ? "paper" : "live",
       });
       setExecuted(true);
-      const mode = result.execution_mode === "paper" ? " (paper)" : "";
-      if (result.status === "partial") {
-        // Some legs are live, some refused: stays on the card and on screen, and Execute stays off.
-        const message = result.message || "Basket only partly placed. Do not resend; check positions.";
-        setPartlyPlaced(message);
-        toast.error(message, { duration: Infinity, closeButton: true });
-      } else {
-        toast.success((result.message || "Basket order submitted") + mode);
-      }
+      const outcome = announceBasketResult(result);
+      // Stays on the card too, and Execute stays off: queued is not placed, partial is partly live.
+      if (outcome === "queued") setQueued(result.message || "Queued for approval in Action Center. Not placed; do not resend.");
+      if (outcome === "partial") setPartlyPlaced(result.message || "Basket only partly placed. Do not resend; check positions.");
     } catch (err) {
       // status === 0 means the client aborted (timeout/network) before ever
       // getting an HTTP response — the basket POST may well have reached
@@ -1132,6 +1130,12 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
           </div>
         )}
 
+        {queued && (
+          <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+            {queued}
+          </p>
+        )}
+
         {partlyPlaced && (
           <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             {partlyPlaced}
@@ -1205,8 +1209,8 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
             onClick={() => setConfirmOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
           >
-            {executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : executed ? <Check className="h-3.5 w-3.5" /> : null}
-            {outcomeUnknown ? "Check order book" : partlyPlaced ? "Partly placed" : executed ? "Submitted" : executeLabel}
+            {executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : executed && !queued ? <Check className="h-3.5 w-3.5" /> : null}
+            {outcomeUnknown ? "Check order book" : partlyPlaced ? "Partly placed" : queued ? "Awaiting approval" : executed ? "Submitted" : executeLabel}
           </button>
           ) : isWatcherRevision ? (
             <p className="text-[11px] text-muted-foreground italic">
