@@ -650,7 +650,9 @@ export function Hub() {
   const pipelineBaseline = useRef<HubNewsPipelineConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); // the page load's own failure
+  // Kept apart from `error`: every action reloads the page, and load() clears the load error.
+  const [actionError, setActionError] = useState<string | null>(null);
   const [secondaryError, setSecondaryError] = useState<string | null>(null);
   const [newsFilter, setNewsFilter] = useState<NewsFilter>("all");
   const [showQueue, setShowQueue] = useState(false);
@@ -824,7 +826,7 @@ export function Hub() {
       return;
     }
     setBusy(discardSimilar ? "discard-similar" : "discard");
-    setError(null);
+    setActionError(null);
     try {
       await api.discardHubNews({
         entity_id: "NIFTY",
@@ -834,7 +836,7 @@ export function Hub() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("hub.discardFailed"));
+      setActionError(err instanceof Error ? err.message : t("hub.discardFailed"));
     } finally {
       setBusy(null);
     }
@@ -844,12 +846,12 @@ export function Hub() {
     const discardId = item.discard_id || item.id;
     if (!discardId) return;
     setBusy("undo-discard");
-    setError(null);
+    setActionError(null);
     try {
       await api.undoHubNewsDiscard({ entity_id: "NIFTY", discard_id: discardId });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("hub.undoFailed"));
+      setActionError(err instanceof Error ? err.message : t("hub.undoFailed"));
     } finally {
       setBusy(null);
     }
@@ -857,15 +859,17 @@ export function Hub() {
 
   const drainStaging = async () => {
     setBusy("drain");
-    setError(null);
+    setActionError(null);
     try {
       const res = await api.drainHubStaging("NIFTY", 20);
       if (res.status === "paused") {
-        setError(res.message || t("hub.drainPaused"));
+        setActionError(res.message || t("hub.drainPaused"));
+      } else if (res.status === "partial") {
+        setActionError(res.message || t("hub.drainFailed"));
       }
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("hub.drainFailed"));
+      setActionError(err instanceof Error ? err.message : t("hub.drainFailed"));
     } finally {
       setBusy(null);
     }
@@ -873,15 +877,15 @@ export function Hub() {
 
   const runIngest = async (mode: "full" | "light") => {
     setBusy(`ingest-${mode}`);
-    setError(null);
+    setActionError(null);
     try {
       const res = await api.runHubNewsIngest({ mode, ticker: "NIFTY" });
       if (res.status === "paused") {
-        setError(res.message || t("hub.ingestPaused"));
+        setActionError(res.message || t("hub.ingestPaused"));
       }
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t(mode === "full" ? "hub.ingestFullFailed" : "hub.ingestLightFailed"));
+      setActionError(err instanceof Error ? err.message : t(mode === "full" ? "hub.ingestFullFailed" : "hub.ingestLightFailed"));
     } finally {
       setBusy(null);
     }
@@ -889,14 +893,14 @@ export function Hub() {
 
   const runMaintenance = async () => {
     setBusy("maintenance");
-    setError(null);
+    setActionError(null);
     setMaintainerSummary(null);
     try {
       const res = await api.runHubNewsMaintenance("NIFTY", 365);
       if (res.status === "paused") {
-        setError(res.message || t("hub.maintainerPaused"));
+        setActionError(res.message || t("hub.maintainerPaused"));
       } else if (res.summary?.had_errors) {
-        setError(t("hub.maintainerErrors"));
+        setActionError(t("hub.maintainerErrors"));
       }
       const summary = res.summary;
       if (summary && typeof summary === "object") {
@@ -914,7 +918,7 @@ export function Hub() {
       }
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("hub.maintainerFailed"));
+      setActionError(err instanceof Error ? err.message : t("hub.maintainerFailed"));
     } finally {
       setBusy(null);
     }
@@ -923,7 +927,7 @@ export function Hub() {
   const savePipelineConfig = async () => {
     if (!pipelineDraft) return;
     setBusy("save-pipeline");
-    setError(null);
+    setActionError(null);
     try {
       const changes = {
         full_ingest_cron: pipelineDraft.full_ingest_cron,
@@ -958,7 +962,7 @@ export function Hub() {
         pipelineBaseline.current = res.config;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("hub.savePipelineFailed"));
+      setActionError(err instanceof Error ? err.message : t("hub.savePipelineFailed"));
     } finally {
       setBusy(null);
     }
@@ -998,6 +1002,7 @@ export function Hub() {
           type="button"
           onClick={() => {
             setLoading(true);
+            setActionError(null);
             void load();
           }}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm hover:bg-muted/50"
@@ -1008,6 +1013,11 @@ export function Hub() {
       </div>
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {actionError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {actionError}
+        </p>
+      ) : null}
       {secondaryError ? (
         <p role="alert" className="text-sm text-destructive">
           {secondaryError}

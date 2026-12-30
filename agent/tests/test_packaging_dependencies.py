@@ -155,6 +155,7 @@ def test_research_paper_and_broker_runtime_files_are_packaged() -> None:
         if path.is_file()
     }
     required = {
+        "desk/fork_presets/india_quant_reviewer.yaml",
         "projects/projects.yaml",
         "paper/calendars_extra.yaml",
         "paper/daily.yaml",

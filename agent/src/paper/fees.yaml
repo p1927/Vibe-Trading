@@ -4,7 +4,7 @@ schedules:
     cn_a: {commission_rate: "0.00025", commission_min: "5", stamp_tax: "0.0005", transfer_fee: "0.00001"}
     hk: {hk_commission: "0.00015", hk_stamp_tax: "0.001", hk_levy: "0.0000565", hk_settlement: "0.00002"}
     us: {commission_per_share: "0", commission_min: "0", sec_fee_rate: "0"}
-    # NSE/BSE delivery; keys and values mirror IndiaEquityEngine so a backtest config overrides them.
+    # NSE/BSE delivery; keys mirror IndiaEquityEngine so a backtest config overrides them. Dated rates: history.in.
     in: {in_brokerage: "0", in_stt: "0.001", in_exchange_txn: "0.0000297", in_sebi_fee: "0.000001", in_stamp_duty: "0.00015", in_gst: "0.18", in_dp_charge: "0"}
   legacy_v1:
     cn_a: {commission_rate: "0.00025", commission_min: "5", stamp_tax: "0.0005", transfer_fee: "0.00001"}
@@ -34,6 +34,10 @@ history:
 # Local share trades. Keep previously captured engine and legacy_v1 orders unchanged.
 # https://www.hkex.com.hk/Services/Rules-and-Forms-and-Fees/Fees/Securities-%28Hong-Kong%29/Trading/Transaction
 # https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2025/ce_HKSCC_SET_022_2025.pdf
+  in:
+    # NSE/FA/73061: exchange charge with the investor protection levy.
+    # https://nsearchives.nseindia.com/content/circulars/FA73061.pdf
+    - {from: 2026-03-01, in_exchange_txn: "0.0000307"}
 hk_exchange:
   - {from: 2023-01-01, trading: "0.0000565", sfc: "0.000027", afrc: "0.0000015", settlement: "0.00002", minimum: "2", maximum: "100"}
   - {from: 2025-06-30, trading: "0.0000565", sfc: "0.000027", afrc: "0.0000015", settlement: "0.000042"}

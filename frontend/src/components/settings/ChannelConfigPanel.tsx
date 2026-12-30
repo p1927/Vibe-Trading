@@ -23,6 +23,7 @@ import {
   type ChannelPutResult,
   type ChannelTestBody,
   type ChannelTestResult,
+  writeOutcomeUnknown,
 } from "@/lib/api";
 
 const fieldClass =
@@ -217,15 +218,13 @@ export function ChannelConfigPanel({
   const [enableAnyway, setEnableAnyway] = useState(false);
   const [applyResult, setApplyResult] = useState<ChannelPutResult | null>(null);
 
+  // A refresh re-seeds non-secret fields only when the server's values differ, so a re-read after a
+  // failed save keeps both the error on screen and, if nothing was stored, the typed edits.
+  const serverValues = JSON.stringify(entry.values);
   useEffect(() => {
-    // A freshly fetched entry re-seeds non-secret fields (typed secret drafts
-    // survive a refresh until they are saved or cleared).
     setValues(initialFormValues(entry));
     setTestResult(null);
-    setError(null);
-    setErrorDetail(null);
-    setEnableAnyway(false);
-  }, [entry]);
+  }, [serverValues]);
 
   const enabled = Boolean(entry.values.enabled);
   const busy = saving || toggling || testing;
@@ -462,6 +461,7 @@ export function ChannelConfigPanel({
         });
       showError(message);
       toast.error(message);
+      if (writeOutcomeUnknown(saveError)) await onChanged();
     } finally {
       setSaving(false);
     }
@@ -532,6 +532,7 @@ export function ChannelConfigPanel({
           });
         showError(message);
         toast.error(message);
+        if (writeOutcomeUnknown(toggleError)) await onChanged();
       }
     } finally {
       setToggling(false);

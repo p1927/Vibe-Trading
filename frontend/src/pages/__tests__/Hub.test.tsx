@@ -18,6 +18,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getHubNewsPipelineConfig: vi.fn(),
       getObservabilitySummary: vi.fn(),
       updateHubNewsPipelineConfig: vi.fn(),
+      drainHubStaging: vi.fn(),
     },
   };
 });
@@ -227,5 +228,20 @@ describe("Hub page", () => {
   it("cards can shrink, so one long error word does not widen the phone column and clip the cards below", async () => {
     render(<Hub />);
     expect((await screen.findByText("Source health")).parentElement).toHaveClass("min-w-0");
+  });
+
+  it.each([
+    ["answers partial", () => mocked.drainHubStaging.mockResolvedValue({ status: "partial", message: "2 groups failed" })],
+    ["answers paused", () => mocked.drainHubStaging.mockResolvedValue({ status: "paused", message: "2 groups failed" })],
+  ])("a drain that %s keeps its message through the reload that follows it", async (_name, arrange) => {
+    arrange();
+    render(<Hub />);
+    const drain = await screen.findByRole("button", { name: "Drain staging (20)" });
+    const loads = mocked.getHubStatus.mock.calls.length;
+    fireEvent.click(drain);
+    expect(await screen.findByText("2 groups failed")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Refresh")); // a later reload the user asks for clears it
+    await waitFor(() => expect(mocked.getHubStatus.mock.calls.length).toBeGreaterThan(loads));
+    expect(screen.queryByText("2 groups failed")).toBeNull();
   });
 });

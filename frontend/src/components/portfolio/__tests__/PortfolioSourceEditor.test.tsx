@@ -56,3 +56,24 @@ describe("PortfolioSourceEditor unsaved edits", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("PortfolioSourceEditor save failure", () => {
+  afterEach(cleanup);
+
+  it("shows it inside the drawer that covers the page", () => {
+    render(<PortfolioSourceEditor open settings={a} catalog={[]} saving={false} error="Save refused"
+      onClose={vi.fn()} onSave={vi.fn()} onConnectionsChanged={vi.fn()} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Save refused");
+  });
+});
+
+describe("PortfolioSourceEditor source missing from the catalog", () => {
+  afterEach(cleanup);
+
+  it("is not labelled as a paper account", async () => {
+    await i18n.changeLanguage("en");
+    render(ui(a));
+    expect(screen.getByText("Unknown connector profile")).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("portfolio.env.paper"))).not.toBeInTheDocument();
+  });
+});

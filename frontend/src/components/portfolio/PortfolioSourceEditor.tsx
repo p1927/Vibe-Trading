@@ -16,6 +16,8 @@ interface Props {
   settings: PortfolioSettings | null;
   catalog: PortfolioSourceCatalogItem[];
   saving: boolean;
+  /** The last save failure: the page's own banner sits behind this drawer. */
+  error?: string | null;
   onClose: () => void;
   hasRate: (currency: string) => boolean;
   onSave: (settings: PortfolioSettings, displayOnly: boolean) => Promise<void>;
@@ -29,7 +31,7 @@ const fieldClass = "w-full rounded-md border bg-background px-3 py-2 text-sm out
  * how they are displayed. It never collects or stores credentials — those live
  * in the connection center and, ultimately, in the OS credential vault.
  */
-export function PortfolioSourceEditor({ open, hasRate, displayCurrencies = ["USD", "CNY", "HKD", "EUR"], settings, catalog, saving, onClose, onSave, onConnectionsChanged }: Props) {
+export function PortfolioSourceEditor({ open, hasRate, displayCurrencies = ["USD", "CNY", "HKD", "EUR"], settings, catalog, saving, error, onClose, onSave, onConnectionsChanged }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<PortfolioSettings | null>(settings);
   const [connectionToAdd, setConnectionToAdd] = useState("");
@@ -166,7 +168,7 @@ export function PortfolioSourceEditor({ open, hasRate, displayCurrencies = ["USD
               return <article key={source.connection_id} className="rounded-lg border bg-card p-4">
                 <div className="flex items-start gap-3">
                   <input type="checkbox" disabled={connection?.paper_reads_unverified || connection?.margin_limits_only} checked={source.enabled} onChange={(event) => updateSource(index, { enabled: event.target.checked })} className="mt-2 h-4 w-4 accent-primary" aria-label={t("portfolio.editor.enableAccount")} />
-                  <div className="min-w-0 flex-1"><input value={source.label} onChange={(event) => updateSource(index, { label: event.target.value })} className={fieldClass} aria-label={t("portfolio.editor.accountLabel")} /><div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground"><span>{connection?.connector.toUpperCase()}</span><span>·</span><span>{source.source_kind === "extraetf" ? t("portfolio.imports.source") : connection?.environment === "live" ? t("portfolio.env.live") : t("portfolio.env.paper")}</span><span>·</span><span>{connection?.transport}</span></div></div>
+                  <div className="min-w-0 flex-1"><input value={source.label} onChange={(event) => updateSource(index, { label: event.target.value })} className={fieldClass} aria-label={t("portfolio.editor.accountLabel")} /><div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">{source.source_kind === "extraetf" || connection ? <><span>{connection?.connector.toUpperCase()}</span><span>·</span><span>{source.source_kind === "extraetf" ? t("portfolio.imports.source") : connection?.environment === "live" ? t("portfolio.env.live") : t("portfolio.env.paper")}</span><span>·</span><span>{connection?.transport}</span></> : <span className="text-warning">{t("runtime.unknownProfile")}</span>}</div></div>
                   <div className="flex gap-1"><button type="button" onClick={() => move(index, -1)} disabled={index === 0} className="rounded p-1.5 hover:bg-muted disabled:opacity-30" aria-label={t("portfolio.editor.moveUp")}><ArrowUp className="h-4 w-4" /></button><button type="button" onClick={() => move(index, 1)} disabled={index === draft.sources.length - 1} className="rounded p-1.5 hover:bg-muted disabled:opacity-30" aria-label={t("portfolio.editor.moveDown")}><ArrowDown className="h-4 w-4" /></button><button type="button" onClick={() => remove(index)} className="rounded p-1.5 text-danger hover:bg-danger/10" aria-label={t("portfolio.editor.removeAccount")}><Trash2 className="h-4 w-4" /></button></div>
                 </div>
                 {connection?.connector === "toss" &&
@@ -187,6 +189,7 @@ export function PortfolioSourceEditor({ open, hasRate, displayCurrencies = ["USD
         <ExtraEtfImport onImported={onConnectionsChanged} />
       </div>
 
+      {error && <p role="alert" className="border-t px-5 py-3 text-sm text-danger">{error}</p>}
       {paperCount > 0 && <p role="alert" className="border-t px-5 py-3 text-sm text-warning">{t("runtime.paperScope")}</p>}
       <footer className="flex items-center justify-between gap-3 border-t p-5"><p className="text-xs text-muted-foreground">{t(displayOnly ? "portfolio.editor.currencyHint" : "portfolio.editor.footerHint")}</p><div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-md border px-4 py-2 text-sm">{t("portfolio.editor.cancel")}</button><button type="button" disabled={saving || mixed} onClick={() => void onSave(displayOnly ? draft : { ...draft, sources: draft.sources.map((source, order) => ({ ...source, order })) }, displayOnly)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"><Save className="h-4 w-4" />{saving ? t("portfolio.editor.saving") : t(displayOnly ? "portfolio.editor.saveCurrency" : "portfolio.editor.save")}</button></div></footer>
     </section>}

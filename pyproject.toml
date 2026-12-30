@@ -138,6 +138,7 @@ include = ["src*", "backtest*", "cli*", "evals.harness", "vibe_trading*"]
     "desk/lead.yaml",
     "desk/roles/*.yaml",
     "desk/templates/*.yaml",
+    "desk/fork_presets/*.yaml",
     "shadow_account/assets/*.ttf",
     "shadow_account/assets/*.txt",
     "shadow_account/assets/*.md",

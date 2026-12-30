@@ -71,7 +71,7 @@ export function HistoryStorageSettings() {
     <div className="flex flex-wrap items-end gap-3">
       <label className="grid gap-1 text-sm">{t("history.quota")}<input className={field} type="number" min="4" max="10240" disabled={!storage} value={quota ?? ""} onChange={e => setQuota(Number(e.target.value))} /></label>
       <label className="grid gap-1 text-sm">{t("history.retention")}<input className={field} type="number" min="1" max="365" disabled={!storage} value={days ?? ""} onChange={e => setDays(Number(e.target.value))} /></label>
-      <button className={button} disabled={busy || !storage} onClick={() => quota != null && days != null && void act(() => api.saveHistoryStorage(quota * 1024 ** 2, days))}>{t("history.save")}</button>
+      <button className={button} disabled={busy || !storage} onClick={() => quota != null && days != null && void act(() => api.saveHistoryStorage(quota * 1024 ** 2, days).finally(() => { setQuota(undefined); setDays(undefined); }))}>{t("history.save")}</button>
       <button className={button} disabled={busy} onClick={() => void act(api.pruneHistory)}>{t("history.clean")}</button>
     </div>
     <p className="text-xs text-muted-foreground">{t("history.cleanup")}</p>

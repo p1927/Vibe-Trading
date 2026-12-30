@@ -25,6 +25,7 @@ vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
     info: vi.fn(),
+    warning: vi.fn(),
     error: vi.fn(),
   },
 }));
@@ -1181,5 +1182,51 @@ describe("ChannelSettings config panel", () => {
 
     expect(await screen.findByText("This channel has no configurable fields.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /setup guide/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ChannelSettings lost save reply", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  it("re-reads the channel when an enable may have been applied", async () => {
+    const config = (enabled: boolean) => ({
+      config_path: "~/.vibe-trading/agent.json", writable: true, runtime_running: false,
+      channels: { dingtalk: dingtalkEntry({ values: { ...dingtalkEntry().values, enabled } }) },
+    });
+    apiMock.getChannelStatus.mockResolvedValue({ ...channelStatus(), channels: {} });
+    apiMock.getChannelsConfig.mockResolvedValueOnce(config(false)).mockResolvedValue(config(true));
+    apiMock.putChannelConfig.mockRejectedValue(new ApiError("Request failed", 0, "network_error"));
+    render(<ChannelSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Configure DingTalk" }));
+    const toggle = screen.getByRole("checkbox", { name: "Enable channel" });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Enable channel" })).toBeChecked());
+    expect(screen.getByText(/Failed to enable the channel/)).toBeInTheDocument();
+  });
+});
+
+describe("ChannelSettings start with a channel that did not load", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  it("names it instead of reporting that channels started", async () => {
+    const channels = { dingtalk: { ...channelStatus().channels.dingtalk, enabled: true, loaded: false } };
+    apiMock.getChannelStatus.mockResolvedValue(channelStatus({ channels }));
+    apiMock.getChannelsConfig.mockResolvedValue({ config_path: "", writable: true, runtime_running: false, channels: {} });
+    apiMock.startChannels.mockResolvedValue({ status: "started", ...channelStatus({ channels, running: true }) });
+    render(<ChannelSettings />);
+    const start = await screen.findByRole("button", { name: "Start channels" });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Not loaded: DingTalk"));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

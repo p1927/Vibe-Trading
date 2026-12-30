@@ -20,7 +20,8 @@ exchange tariffs change periodically — verify ``in_*`` rates against a current
 broker schedule before relying on absolute cost figures:
   - Brokerage: ₹0 (delivery on discount brokers)            [in_brokerage]
   - STT: 0.1% on buy + 0.1% on sell (bilateral)             [in_stt]
-  - Exchange transaction charge: NSE ~0.00297% (bilateral)  [in_exchange_txn]
+  - Exchange transaction charge: NSE 0.00307% with the
+    investor protection levy, from 2026-03-01 (bilateral)     [in_exchange_txn]
   - SEBI turnover fee: ₹10/crore = 0.0001% (bilateral)      [in_sebi_fee]
   - Stamp duty: 0.015% on buy only                          [in_stamp_duty]
   - GST: 18% on (brokerage + exchange txn + SEBI fee)       [in_gst]
@@ -55,7 +56,7 @@ class IndiaEquityEngine(BaseEngine):
         # Cost stack
         self.in_brokerage: float = config.get("in_brokerage", 0.0)
         self.in_stt: float = config.get("in_stt", 0.001)
-        self.in_exchange_txn: float = config.get("in_exchange_txn", 0.0000297)
+        self.in_exchange_txn: float = config.get("in_exchange_txn", 0.0000307)
         self.in_sebi_fee: float = config.get("in_sebi_fee", 0.000001)
         self.in_stamp_duty: float = config.get("in_stamp_duty", 0.00015)
         self.in_gst: float = config.get("in_gst", 0.18)

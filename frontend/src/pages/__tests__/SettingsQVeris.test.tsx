@@ -171,6 +171,17 @@ describe("Settings QVeris card", () => {
     expect(screen.getByText("sec_filings")).toBeInTheDocument();
   });
 
+  it("lets only the server key field take a saved password: third-party key fields are new-password", async () => {
+    mockQVerisFetch();
+    const view = render(<Settings />);
+    await screen.findByPlaceholderText("sk-...8TI");
+    await screen.findAllByText(/Tushare token/);
+
+    const fields = Array.from(view.container.querySelectorAll('input[type="password"]'))
+      .filter((input) => input.getAttribute("autocomplete") === "current-password");
+    expect(fields).toHaveLength(1);
+  });
+
   it("sends the configured PUT payload when saving with a new API key", async () => {
     const fetchMock = mockQVerisFetch(qverisConfig({ enabled: false, mode: "free" }), qverisStatus({ recent: [] }));
     render(<QVerisSettings />);
