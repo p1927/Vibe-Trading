@@ -69,3 +69,15 @@ def test_index_artifact_carries_the_runs_headlines(tmp_path, monkeypatch) -> Non
     doc = hub._index_doc_from_json({"ticker": "NIFTY", "as_of": "2026-12-29T05:00:00+00:00",
                                     "news_impact": {"items": [{"title": "x"}]}})
     assert _index_doc_to_panel(doc)["news_impact"]["items"] == [{"title": "x"}]
+
+
+def test_a_failed_refresh_is_said_with_and_without_a_stored_forecast(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TRADE_STACK_HUB_DIR", str(tmp_path))
+    fe.write_refresh_status("NIFTY", fe.RefreshStatus(
+        "r", "2026-10-06T15:00:00+00:00", fe.PartOutcome("error", "engine failed"), fe.PartOutcome("ok")))
+    body = _get("forecast-engine-latest")
+    assert not body["available"] and body["refresh_problem"] == "engine failed" and body["refresh_at"].startswith("2026-10-06")
+    fe.write_latest_forecast(fe.ForecastArtifact(
+        "NIFTY", "r", "v1", "ck", 5, "2026-10-05", "2026-10-05T12:00:00+00:00", 25000.0, 1.2, {}, [], []))
+    assert _get("forecast-engine-latest")["refresh_problem"] == "engine failed"
+    assert _get("forecast-engine-evaluation")["refresh_problem"] == ""  # its part succeeded

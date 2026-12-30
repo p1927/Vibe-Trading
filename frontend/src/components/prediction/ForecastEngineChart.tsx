@@ -1,3 +1,4 @@
+import { formatIst } from "@/lib/istTime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { initEChart } from "@/lib/echarts";
 import { getChartTheme } from "@/lib/chart-theme";
@@ -257,6 +258,11 @@ export function ForecastEngineChart({ ticker = "NIFTY", recipe }: Props) {
         Dataset the model saw (left axis) vs Nifty 50 (right axis), with its point forecast (dashed
         line) and p10-p90 band, both anchored on the spot of its "As of" date.
       </p>
+      {artifact?.refresh_problem ? (
+        <p role="alert" className="mt-3 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300">
+          The forecast refresh at {formatIst(artifact.refresh_at)} did not succeed: {artifact.refresh_problem}
+        </p>
+      ) : null}
       {loading ? (
         <p className="mt-3 text-[11px] text-muted-foreground">Loading forecast engine artifact…</p>
       ) : error ? (

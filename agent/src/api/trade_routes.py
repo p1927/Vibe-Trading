@@ -503,6 +503,8 @@ class ForecastEngineArtifactResponse(BaseModel):
     stale: bool = False
     stale_sessions: int = 0
     message: str = ""
+    refresh_problem: str = ""  # the last refresh's forecast part, when it did not succeed
+    refresh_at: str = ""
 
 
 class ForecastEngineRecipeInfo(BaseModel):
@@ -538,6 +540,8 @@ class ForecastEngineEvaluationResponse(BaseModel):
     observations: List[Dict[str, Any]] = Field(default_factory=list)
     stale: bool = False  # the latest evaluation was computed more than a trading session ago
     message: str = ""
+    refresh_problem: str = ""  # the last refresh's backtest part, when it did not succeed
+    refresh_at: str = ""
 
 
 class ForecastEngineRunStartRequest(BaseModel):
