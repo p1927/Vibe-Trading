@@ -174,3 +174,18 @@ def test_an_indian_leg_beside_a_us_code_still_pays_indian_charges(tmp_path):
         return pd.read_csv(out / "artifacts" / "equity.csv")["cash"].iloc[-1]
 
     assert cash(["^NSEI", "SPY"], tmp_path / "mixed") == pytest.approx(cash(["^NSEI"], tmp_path / "india"))
+
+
+def test_an_indian_leg_beside_a_us_code_still_trades_whole_lots_only(tmp_path):
+    class _TwoMarkets(_Loader):
+        def fetch(self, codes, start_date, end_date):  # noqa: ANN001
+            return {code: _BARS.copy() for code in codes}
+
+    run_options_backtest(
+        {"codes": ["^NSEI", "SPY"], "start_date": "2026-06-01", "end_date": "2026-06-04", "engine": "options",
+         "initial_cash": 1_000_000,
+         "options_config": {"default_iv": 0.15, "iv_source": "constant", "same_day_fill": True}},
+        _TwoMarkets(), _Signal((_DATES[0], "open", 10)), tmp_path,
+    )
+
+    assert "not a whole number of lots" in (tmp_path / "artifacts" / "trades.csv").read_text()

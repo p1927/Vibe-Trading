@@ -312,7 +312,8 @@ def _binding_terms(db, account):
         rates = effective_terms(params, market, day)
         return dict(status="verified", first_session=row[0], market=market, schedule=params["schedule"],
                     price_basis=differences["paper_source"], slippage_bps=10000 * differences["paper_slippage"],
-                    rates={key: str(value) for key, value in rates.items()},
+                    # None: India's brokerage or DP the account does not override (fees.effective_terms).
+                    rates={key: "broker preset" if value is None else str(value) for key, value in rates.items()},
                     report_sha256=binding.receipt.get("report_sha256"),
                     execution_sha256=binding.receipt["execution_sha256"])
     except (TypeError, KeyError, ValueError, OSError, RuntimeError):
