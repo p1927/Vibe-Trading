@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { announceBasketResult } from "@/lib/basketResult";
 import { cn } from "@/lib/utils";
 import { api, orderOutcomeUnknown } from "@/lib/api";
 import type { SelectorCandidate, SelectorRankBy, SelectorResponseData } from "@/lib/options";
@@ -231,13 +232,7 @@ export function IndiaSelectorPanel({ underlying }: Props) {
         orders: pending.orders,
         confirmed_mode: execMode.mode === "paper" ? "paper" : "live",
       });
-      const mode = result.execution_mode === "paper" ? " (paper)" : "";
-      if (result.status === "partial") {
-        // Some legs are live, some refused: stays on screen until dismissed.
-        toast.error(result.message || "Basket only partly placed. Do not resend; check positions.", { duration: Infinity, closeButton: true });
-      } else {
-        toast.success((result.message || "Basket order submitted") + mode);
-      }
+      announceBasketResult(result);
     } catch (err) {
       const unknown = orderOutcomeUnknown(err);
       if (unknown) {
