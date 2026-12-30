@@ -2623,6 +2623,7 @@
     "cancelGoal": "目標をキャンセル",
     "describeGoal": "このセッションに添付するリサーチ目標を記述してください",
     "placeholder": "例: 000001.SZ で単純な移動平均戦略を2024年について検証する",
+    "autonomousPlaceholder": "エージェントに指示するか、何をしているか尋ねてください",
     "send": "送信",
     "answerPlaceholder": "回答を入力",
     "toolResultImageAlt": "ツールの結果",

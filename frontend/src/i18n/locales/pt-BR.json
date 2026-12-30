@@ -2629,6 +2629,7 @@
     "cancelGoal": "Cancelar meta",
     "describeGoal": "Descreva o objetivo da pesquisa a ser anexado a esta sessão",
     "placeholder": "por exemplo Teste uma estratégia simples de média móvel em 000001.SZ ao longo de 2024",
+    "autonomousPlaceholder": "Oriente este agente ou pergunte o que ele está fazendo",
     "send": "Enviar mensagem",
     "answerPlaceholder": "Digite uma resposta",
     "toolResultImageAlt": "Resultado da ferramenta",

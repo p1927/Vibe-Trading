@@ -2623,6 +2623,7 @@
     "cancelGoal": "목표 취소",
     "describeGoal": "이 세션에 첨부할 리서치 목표를 설명하세요",
     "placeholder": "예: 000001.SZ의 단순 이동평균 전략을 2024년 구간에서 테스트",
+    "autonomousPlaceholder": "에이전트에게 지시하거나 무엇을 하는지 물어보세요",
     "send": "보내기",
     "answerPlaceholder": "답변 입력",
     "toolResultImageAlt": "도구 결과",

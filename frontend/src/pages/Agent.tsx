@@ -2078,6 +2078,7 @@ export function Agent(props: AgentProps = {}) {
               canQueue={sessionId != null && !goalComposerActive}
               activityLabel={activity ? t(`agent.activity.verbs.${activity.verb}` as never) : undefined}
               hasCompletedTurn={hasCompletedTurn}
+              idlePlaceholder={props.autonomousAgent && props.autonomousAgent.status !== "draft" ? t("agent.autonomousPlaceholder") : undefined}
               showExport={sessionId != null}
               canExport={messages.length > 0}
               goalComposerActive={goalComposerActive}
