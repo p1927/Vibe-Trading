@@ -466,6 +466,16 @@ class TelegramChannel(BaseChannel):
 
         return sid in allow_list or username in allow_list
 
+    def is_named_sender(self, sender_id: str) -> bool:
+        """Base rule, plus Telegram's ``id|username`` form."""
+        if super().is_named_sender(sender_id):
+            return True
+        sid, _, username = str(sender_id).partition("|")
+        allow_list = getattr(self.config, "allow_from", None) or []
+        return sid.isdigit() and bool(username) and "*" not in (sid, username) and (
+            sid in allow_list or username in allow_list
+        )
+
     @staticmethod
     def _normalize_telegram_command(content: str) -> str:
         """Map Telegram-safe command aliases back to canonical vibe-trading commands."""

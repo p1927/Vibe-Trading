@@ -163,6 +163,8 @@ def filter_registry_for_session(registry: Any, session_config: Optional[Dict[str
     elif session_config.get("no_order_tools"):
         # A request that may be re-sent with no id to recognise it (OpenBB Workspace): no order path.
         kept = _strip_unattended_writers(kept, keep_code=True)
+    if session_config.get("channel_guest"):
+        kept = _read_only_registry(kept)
     if kept is not registry:
         # The narrowed registry keeps the lifecycle hooks and background scope of the full one.
         for name in ("hooks", "background"):
@@ -200,6 +202,27 @@ def _strip_unattended_writers(registry: Any, *, keep_code: bool = False) -> Any:
         spawn = copy.copy(spawn)
         spawn._registry = filtered
         filtered.register(spawn)
+    return filtered
+
+
+#: Marked read-only, but each files something the owner can later confirm.
+_GUEST_DENIED = frozenset({"scheduled_research", "propose_autonomous_agent", "propose_mandate_profiles"})
+_GUEST_MCP_READS = ("get_", "search_", "list_")
+
+
+def _read_only_registry(registry: Any) -> Any:
+    """A chat sender the owner never named reads; it places, saves and schedules nothing."""
+    from src.agent.tools import ToolRegistry
+
+    filtered = ToolRegistry(policy=registry.policy)
+    for name, tool in registry._tools.items():
+        if name.startswith("mcp_"):  # every remote tool is marked as writing, so go by its verb
+            spec = getattr(tool, "_spec", None)
+            keep = spec is not None and spec.remote_name.startswith(_GUEST_MCP_READS)
+        else:
+            keep = tool.is_readonly and name not in _GUEST_DENIED
+        if keep:
+            filtered.register(tool)
     return filtered
 
 

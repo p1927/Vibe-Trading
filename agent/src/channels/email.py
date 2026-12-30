@@ -1097,6 +1097,10 @@ class EmailChannel(BaseChannel):
         from_domain = from_domain.strip().lower().rstrip(".")
         return bool(candidate and from_domain and candidate == from_domain)
 
+    def is_named_sender(self, sender_id: str) -> bool:
+        """With SPF and DKIM both unchecked, From is whatever the sender typed: nobody is named."""
+        return (self.config.verify_spf or self.config.verify_dkim) and super().is_named_sender(sender_id)
+
     @classmethod
     def _check_authentication_results(
         cls, parsed_msg: Any, trusted_authserv_id: str = ""

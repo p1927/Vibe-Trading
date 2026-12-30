@@ -457,3 +457,12 @@ def test_a_sent_or_refused_basket_leaves_no_send_record(env) -> None:
 
     _run(env, widget=_widget(), orders=[dict(ORDER)])
     assert waiting_records("manual_operator") == []
+
+
+@pytest.mark.unit
+def test_a_close_that_stopped_being_one_is_not_sent_without_the_account_lock(env, monkeypatch) -> None:
+    """Judged a close before the locks, then flattened: the gate read an opening order and it was sent unlocked."""
+    monkeypatch.setenv("ACCOUNT_MAX_BUDGET_INR", "10000000")
+    monkeypatch.setattr("trade_integrations.risk.capital.account_committed_capital_inr", lambda *a, **k: 0.0)
+    monkeypatch.setattr("trade_integrations.risk.manual_operator.only_closes", lambda orders, mode: True)
+    _refused(env, 409)

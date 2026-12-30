@@ -18,7 +18,7 @@ import httpx
 from pydantic import Field, computed_field, field_validator
 
 from src.utils.markdown_tables import render_plain_table
-from src.channels.bus.events import InboundMessage, OutboundMessage
+from src.channels.bus.events import GUEST_SENDER_META_KEY, InboundMessage, OutboundMessage
 from src.channels.bus.queue import MessageBus
 from src.channels.base import BaseChannel
 from src.channels.utils import get_media_dir
@@ -356,6 +356,11 @@ class SignalChannel(BaseChannel):
             self.logger.warning("allow_from is empty — all access denied")
         return False
 
+    def is_named_sender(self, sender_id: str) -> bool:
+        """A DM allow list entry or a pairing approval; an allowed group's id names no sender."""
+        allow_list = [entry for entry in self.config.dm.allow_from if entry != "*"]
+        return self._sender_matches_allowlist(sender_id, allow_list) or self._sender_approved_via_pairing(sender_id)
+
     def _sender_approved_via_pairing(self, sender_id: str) -> bool:
         """Return True if any normalized variant of sender_id is in the pairing store.
 
@@ -393,6 +398,7 @@ class SignalChannel(BaseChannel):
         meta = metadata or {}
         if self.supports_streaming:
             meta = {**meta, "_wants_stream": True}
+        meta = {**meta, GUEST_SENDER_META_KEY: not self.is_named_sender(sender_id)}
         await self.bus.publish_inbound(
             InboundMessage(
                 channel=self.name,
