@@ -43,6 +43,13 @@ logger = logging.getLogger(__name__)
 _HALT_FILENAME = "HALT"
 
 
+#: The one refusal of a new order under the kill switch (D756). A sell can be a close, but the gate cannot prove it
+#: (pending sells, short selling), so it is refused too and the message says where to close. Cancels are never refused.
+HALTED_REASON = (
+    "live trading halted: no order is sent, sells included, because a sell cannot be proven to only close a position "
+    "here. Cancels still go through; close a position in the broker's own app."
+)
+
 def halt_path() -> Path:
     """Return the path to the global kill-switch sentinel.
 
