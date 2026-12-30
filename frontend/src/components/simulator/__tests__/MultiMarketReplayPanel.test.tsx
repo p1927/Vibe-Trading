@@ -255,4 +255,12 @@ describe("MultiMarketReplayPanel", () => {
     expect(Array.from(speed.querySelectorAll("option")).map((o) => o.value)).toEqual(["1", "2", "5"]);
     expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   });
+
+  it("shows a session armed before the tab opened, with its Stop and its own speed", async () => {
+    apiMock.getMultiMarketStatus.mockResolvedValue({ ...STATUS, clock: { ...STATUS.clock, speed: 5 } });
+    render(<MultiMarketReplayPanel />);
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Arm / })).not.toBeInTheDocument();
+    expect((screen.getByLabelText("Replay speed") as HTMLSelectElement).value).toBe("5");
+  });
 });
