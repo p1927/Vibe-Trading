@@ -645,6 +645,10 @@ def _historical_close(
     close_arr = getattr(state, "_close_arr", None)
     col = getattr(state, "_code_to_col", {}).get(symbol)
     row = getattr(state, "_bar_idx", 0) - 1
+    days = getattr(state, "_close_days", None)
+    if days is not None and row >= 0:
+        # Intraday bars: the band is set off the previous day's close, not the previous bar.
+        row = int(days.searchsorted(days[row + 1])) - 1
     if close_arr is not None and col is not None and row >= 0:
         value = close_arr[row, col]
         if pd.notna(value) and float(value) > 0:
@@ -1543,6 +1547,7 @@ class BaseEngine(ABC):
         _code_to_col = {c: j for j, c in enumerate(codes)}
         # Store as instance attrs for use in _calc_equity / _safe_price
         self._close_arr = _close_arr
+        self._close_days = dates.normalize()
         self._val_arr = _val_arr
         self._code_to_col = _code_to_col
         self.actual_position_snapshots = []
@@ -1763,6 +1768,7 @@ class BaseEngine(ABC):
 
         # Clean up temporary instance attributes
         self._close_arr = None
+        self._close_days = None
         self._val_arr = None
         self._code_to_col = None
 

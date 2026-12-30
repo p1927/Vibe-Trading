@@ -187,3 +187,31 @@ def test_closing_a_short_is_judged_as_a_buy_after_slippage() -> None:
     assert booked > upper, "fixture no longer exercises the slippage gap"
     bar = _bar(open_=just_inside, close=_BASE * 1.01, base_field="pre_settle")
     assert engine.can_execute("IF2406.CFFEX", 0, bar) is False
+
+
+def test_intraday_band_is_set_off_the_previous_day_close(tmp_path):
+    """A minute run must not reset the daily circuit band on every bar."""
+    index = pd.DatetimeIndex(
+        ["2024-01-01 15:29", "2024-01-02 09:15", "2024-01-02 09:16", "2024-01-02 09:17"]
+    )
+    prices = [100.0, 115.0, 125.0, 126.0]  # +25% on the day, +9% on the bar
+    frame = pd.DataFrame(
+        {"open": prices, "high": prices, "low": prices, "close": prices, "volume": 1000.0},
+        index=index,
+    )
+
+    class Loader:
+        def fetch(self, *args, **kwargs):
+            return {"TCS.NS": frame.copy()}
+
+    class Buy:
+        def generate(self, data):
+            # Decide on the 09:15 bar, so the order fills at the 09:16 open.
+            return {c: pd.Series((f.index >= index[1]).astype(float), index=f.index)
+                    for c, f in data.items()}
+
+    config = {"codes": ["TCS.NS"], "interval": "1m", "initial_cash": 100_000}
+    engine = IndiaEquityEngine(config)
+    engine.run_backtest(config, Loader(), Buy(), tmp_path, emit_metrics=False)
+
+    assert engine.fill_records == []

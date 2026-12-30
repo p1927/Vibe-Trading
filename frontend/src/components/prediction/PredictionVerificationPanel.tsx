@@ -95,7 +95,7 @@ export function PredictionVerificationPanel({ artifact, external }: Props) {
                   return (
                     <tr key={row.id} className="border-b border-border/60 last:border-0">
                       <td className="py-2 pr-3">
-                        <Icon className={cn("h-4 w-4", STATUS_TONE[row.status])} aria-hidden />
+                        <Icon className={cn("h-4 w-4", STATUS_TONE[row.status])} role="img" aria-label={row.status} />
                       </td>
                       <td className="py-2 pr-3 font-medium">{row.component}</td>
                       <td className="py-2 pr-3">

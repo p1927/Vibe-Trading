@@ -16,7 +16,8 @@ from src.tools.options_payoff_tool import OptionsPayoffTool
 
 
 def _engine(**config) -> IndiaEquityEngine:
-    engine = IndiaEquityEngine({"initial_cash": 1_000_000, **config})
+    # brokerage is zeroed: these tests are about the taxes
+    engine = IndiaEquityEngine({"initial_cash": 1_000_000, "in_brokerage": 0.0, **config})
     engine._active_symbol = "RELIANCE.NS"
     engine._bar_ts = pd.Timestamp("2026-06-01")
     return engine
