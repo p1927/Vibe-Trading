@@ -11,3 +11,14 @@ it("ages the last watch by the host clock, not the replay's sim instant", () => 
   );
   expect(screen.getByText("watch just now")).toBeInTheDocument();
 });
+
+describe("replay revision stamp", () => {
+  it("shows the simulator's time, not an age against the wall clock", () => {
+    render(<AutonomousAgentCard onOpen={() => {}} agent={{
+      id: "aa", name: "a", status: "running", symbols: ["NIFTY"],
+      last_watch_at: "2026-07-02T04:47:35Z", last_watch_wall_at: new Date().toISOString(),
+      last_revision_at: "2026-07-02T04:48:09Z",
+    }} />);
+    expect(screen.getByText(/^revise 0?2 Jul 2026, 10:18 IST \(replay\)$/)).toBeInTheDocument();
+  });
+});
