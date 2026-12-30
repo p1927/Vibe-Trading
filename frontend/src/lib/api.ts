@@ -6766,6 +6766,8 @@ export interface ForecastEngineRunSummary {
 export interface ForecastEngineRunListResponse {
   status: string;
   runs?: ForecastEngineRunSummary[];
+  /** Why no runs are listed (an armed replay withholds them). */
+  message?: string;
 }
 
 export interface ConstituentHistoryPoint {

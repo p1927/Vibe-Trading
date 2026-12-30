@@ -598,6 +598,7 @@ class ForecastEngineRunSummary(BaseModel):
 class ForecastEngineRunListResponse(BaseModel):
     status: str = "ok"
     runs: List[ForecastEngineRunSummary] = Field(default_factory=list)
+    message: str = ""
 
 
 class ConstituentHistoryResponse(BaseModel):

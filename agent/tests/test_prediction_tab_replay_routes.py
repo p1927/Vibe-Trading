@@ -22,6 +22,11 @@ def test_later_reports_are_hidden_and_live_actions_refused(monkeypatch):
         assert (body["status"], body.get("report")) == ("unavailable", None), route
         assert "4 Nov 2026, 11:00 IST" in body["message"], route
 
+    for route in ("forecast-engine-evaluation", "forecast-engine-runs", "forecast-engine-run-detail?run_id=r1"):
+        body = client.get(f"/trade/index-prediction/{route}").json()
+        assert not body.get("available") and not body.get("runs"), route
+        assert "4 Nov 2026, 11:00 IST" in body["message"], route
+
     refused = [
         client.post("/trade/index-prediction/track-scoreboard/refresh"),
         client.post("/trade/index-prediction/external-predictions/refresh/start", json={"ticker": "NIFTY"}),
