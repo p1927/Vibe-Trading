@@ -66,7 +66,7 @@ from src.quantlib.options import bs_greeks
 from src.quantlib.volatility import diagnose_iv_surface, implied_volatility_surface
 from src.tools.options_chain_tool import OptionsChainTool
 from src.quantlib.options import INR_RISK_FREE_RATE
-from src.tools.options_payoff_tool import OptionsPayoffTool, _coerce_legs, _shared_grid
+from src.tools.options_payoff_tool import OptionsPayoffTool, _coerce_legs, _shared_grid, payoff_charges
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,7 @@ class PayoffRequest(BaseModel):
     multiplier: float = Field(1.0, gt=0)
     underlying_qty: float = Field(0.0, allow_inf_nan=False)
     price_as_of: str | None = None
+    underlying: str | None = Field(None, max_length=40)
     commission_rate: float = Field(0.001, ge=0, lt=1)
     spot_min: float | None = Field(None, ge=0)
     spot_max: float | None = Field(None, gt=0)
@@ -259,6 +260,7 @@ def _time_surface(payload: PayoffRequest):
                                  payload.risk_free_rate, payload.volatility)
         fixed = [OptionLeg(leg.option_type, leg.strike, leg.qty, float(premium))
                  for leg, premium in zip(legs, premiums, strict=True)]
+        charges = payoff_charges(fixed, params)
         pnl, greeks = [], []
         for remaining in days:
             years = float(remaining) / 365
@@ -266,7 +268,7 @@ def _time_surface(payload: PayoffRequest):
                 fixed, spots, np.array([payload.volatility]), entry_spot=payload.entry_spot,
                 time_to_expiry=years, rate=payload.risk_free_rate, entry_iv=payload.volatility,
                 multiplier=payload.multiplier, commission_rate=payload.commission_rate,
-                underlying_qty=payload.underlying_qty,
+                underlying_qty=payload.underlying_qty, **charges,
             )
             pnl.append(row[0].round(8).tolist())
             greeks.append([_greeks_at(payload, fixed, float(spot), years) for spot in spots])

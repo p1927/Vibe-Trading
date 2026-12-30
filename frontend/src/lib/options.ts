@@ -58,6 +58,8 @@ export interface OptionsPayoffRequest {
   /** Signed stock units per multiplier; 1 covers one option contract. */
   underlying_qty?: number;
   price_as_of?: string;
+  /** An Indian underlying pays India's option charges and exercise STT instead of commission_rate. */
+  underlying?: string;
   /** Fraction in [0, 1), default 0.001. */
   commission_rate?: number;
   spot_min?: number;
@@ -145,6 +147,7 @@ export interface OptionsStrategyCompareRequest {
   volatility?: number;
   multiplier?: number;
   underlying_qty?: number;
+  underlying?: string;
   commission_rate?: number;
   spot_min?: number;
   spot_max?: number;
@@ -695,6 +698,7 @@ export const MAX_OPTION_LEGS = 20;
 export function buildPayoffRequest(
   legs: OptionLeg[],
   p: OptionsLabParams,
+  underlying?: string,
 ): OptionsPayoffRequest | null {
   if (!Number.isFinite(p.entry_spot) || p.entry_spot <= 0) return null;
   if (!Number.isFinite(p.expiry_days) || p.expiry_days < 0) return null;
@@ -730,6 +734,7 @@ export function buildPayoffRequest(
     multiplier: p.multiplier,
     underlying_qty: p.underlying_qty ?? 0,
     commission_rate: pctToFraction(p.commission_rate_pct),
+    ...(underlying ? { underlying } : {}),
   };
 }
 

@@ -262,18 +262,21 @@ export function StrategyBuilder({
             className={cn(INPUT_CLS, "tabular-nums")} />
           <span className="text-[10px] text-muted-foreground/70">{t("options.builder.underlyingQtyHint")}</span>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="option-commission_rate_pct" className="text-[11px] text-muted-foreground">{t("options.builder.commissionRate")}</label>
-          <input
-            type="number"
-            min={0}
-            step="any"
-            id="option-commission_rate_pct"
-            value={Number.isFinite(params.commission_rate_pct) ? params.commission_rate_pct : ""}
-            onChange={(e) => setParam({ commission_rate_pct: parseFloat(e.target.value) })}
-            className={cn(INPUT_CLS, "tabular-nums")}
-          />
-        </div>
+        {/* India charges its published rates, not a fraction of premium. */}
+        {market !== "india_equity" && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor="option-commission_rate_pct" className="text-[11px] text-muted-foreground">{t("options.builder.commissionRate")}</label>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              id="option-commission_rate_pct"
+              value={Number.isFinite(params.commission_rate_pct) ? params.commission_rate_pct : ""}
+              onChange={(e) => setParam({ commission_rate_pct: parseFloat(e.target.value) })}
+              className={cn(INPUT_CLS, "tabular-nums")}
+            />
+          </div>
+        )}
       </div>
 
       </details>

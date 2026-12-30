@@ -154,9 +154,9 @@ function StrategyLab() {
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const req = useMemo(() => {
-    const primary = buildPayoffRequest(legs, params);
+    const primary = buildPayoffRequest(legs, params, market === "india_equity" ? underlying : undefined);
     return primary ? { ...primary, label, alternatives } : null;
-  }, [legs, params, label, alternatives]);
+  }, [legs, params, market, underlying, label, alternatives]);
   const signature = req ? JSON.stringify(req) : null;
   const currentSignature = useRef(signature);
   currentSignature.current = signature;
