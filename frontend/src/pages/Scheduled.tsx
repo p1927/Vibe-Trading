@@ -1016,7 +1016,8 @@ export function Scheduled() {
                               </Link>
                             ) : formatInZone(entry.at, zone, locale)}
                             <span>{entry.result === "queued" ? t("automation.queued") :
-                              entry.result === "completed" ? t("scheduled.statusCompleted") : t("scheduled.statusFailed")}</span>
+                              entry.result === "completed" ? t("scheduled.statusCompleted") :
+                              entry.result === "cancelled" ? t("scheduled.statusCancelled") : t("scheduled.statusFailed")}</span>
                             {entry.project_attachment_failed && index > 0 && <span>{t("scheduled.filing.unattached")}</span>}
                             {entry.project_filing && index > 0 && <span>{t(`scheduled.filing.${entry.project_filing}`)}</span>}
                             {entry.project_filing === "filed" && entry.filed_project_id && entry.project_revision && (

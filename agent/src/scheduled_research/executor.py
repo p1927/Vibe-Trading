@@ -622,7 +622,9 @@ class ScheduledResearchExecutor(ForkExecutorBehaviour):
         advances past completion instead of re-firing immediately.
         """
         job.last_run_at = now_ms
-        if dispatch_error:
+        if was_cancelled:  # a run the user stopped did not complete; the job stays on its schedule
+            job.execution_result = "cancelled"
+        elif dispatch_error:
             job.execution_result = "failed"
             # A failed dispatch has no session. Earlier delegated receipts
             # remain available from notification history.
@@ -649,6 +651,7 @@ class ScheduledResearchExecutor(ForkExecutorBehaviour):
             job.status = (
                 JobStatus.EXPIRED
                 if job.end_at is not None and scheduled_next_run > job.end_at
+                else JobStatus.PENDING if was_cancelled
                 else JobStatus.COMPLETED
             )
             job.failure_kind = None

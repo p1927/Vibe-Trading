@@ -76,7 +76,7 @@ export function ForecastHistorySection({
       {view.error ? (
         <p className="text-[11px] text-red-600 dark:text-red-400">Forecast history failed: {view.error}</p>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-2" data-testid="forecast-history-charts">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" data-testid="forecast-history-charts">
         <IndexForecastLevelChart rows={chartRows} horizonDays={horizonDays} height={240} error={view.error} />
         <IndexForecastReturnChart rows={chartRows} horizonDays={horizonDays} height={240} error={view.error} />
       </div>

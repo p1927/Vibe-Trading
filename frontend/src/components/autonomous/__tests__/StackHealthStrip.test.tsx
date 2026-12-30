@@ -46,4 +46,11 @@ describe("StackHealthStrip — tradability reason", () => {
     expect(screen.getByText(/trading on/)).toBeInTheDocument();
     expect(screen.queryByText(/trading live/)).not.toBeInTheDocument();
   });
+
+  it("never says trading is on when the halt state cannot be read", () => {
+    render(<StackHealthStrip health={baseHealth({ agent_trading_enabled: null })} />);
+
+    expect(screen.getByText(/trading halt state unknown/)).toBeInTheDocument();
+    expect(screen.queryByText(/trading (on|off)/)).not.toBeInTheDocument();
+  });
 });

@@ -494,6 +494,9 @@ _FORBIDDEN_IMPORT_MODULES = frozenset(
 _FORBIDDEN_IMPORT_PREFIXES = (
     "src.trading",
     "src.live",
+    # Trade's own modules: agent records, approvals and the OpenAlgo order client.
+    "trade_integrations",
+    "nautilus_openalgo_bridge",
     "agent.src.trading",
     "agent.src.live",
     "trading.connectors",

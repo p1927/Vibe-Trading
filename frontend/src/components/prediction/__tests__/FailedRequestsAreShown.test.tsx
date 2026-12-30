@@ -38,6 +38,14 @@ describe("a failed request is shown in its section", () => {
     />
   );
 
+  it("a refresh where every source failed is not called cached or never fetched", () => {
+    const nothing = { ...snapshot, fetched_at: "2026-12-30T04:00:00+00:00", sources_ok: 0, sources_error: 8, sources_not_found: 2 };
+    const { container } = render(panel({ snapshot: nothing }));
+    expect(container.textContent).toContain("The last refresh found no forecast: 8 source(s) failed, 2 had none.");
+    expect(container.textContent).not.toContain("No cached forecasts");
+    expect(container.textContent).not.toContain("Cached");
+  });
+
   it("discovering sources fails loudly instead of becoming an unhandled rejection", async () => {
     const onDiscover = vi.fn().mockRejectedValue(new Error("search backend down"));
     const { getByText, container } = render(panel({ onDiscover }));

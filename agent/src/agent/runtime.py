@@ -48,6 +48,7 @@ from src.product.write_directives import WriteTargetState
 from src.providers.chat import ChatLLM
 from src.providers.response import ProviderStreamError, reported_model_source
 from src.session.autonomous_agent_profile import is_autonomous_agent_session, scheduler_turn_kind
+from src.session.news_scenario_profile import bound_symbols
 from src.providers.session_context import bind_llm_session_id, reset_llm_session_id
 from src.projects.session import DEFAULT_ATTACH_POLICY, SessionProject, attach_policy
 from src.projects.session import bind as bind_session_project
@@ -415,7 +416,9 @@ class AgentRuntime:
             seed_prompt_symbols=trace.queued_input_id is None and trace.answer_to_question_id is None,
             restored_state=(trace.identity_state if self._local_thread_path is None else None),
             agent_symbols=(
-                list(session_config.get("symbols") or []) if is_autonomous_agent_session(session_config) else None
+                list(session_config.get("symbols") or [])
+                if is_autonomous_agent_session(session_config)
+                else bound_symbols(session_config)
             ),
         )
         self._session_project = SessionProject(

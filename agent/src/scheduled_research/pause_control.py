@@ -126,10 +126,8 @@ def cancel_running_job(
 
     Distinct from :func:`set_job_enabled`: this only affects the current run
     (sets ``status = CANCELLED``) and leaves ``paused`` untouched, so the
-    job's future schedule is unaffected. Best-effort/cooperative — it sets a
-    ``_cancel_requested`` scratch flag in ``config`` that a dispatch
-    coroutine may poll between stages; it does not preemptively interrupt a
-    dispatch already in flight. That dispatch still ends on its own, and the
+    job's future schedule is unaffected. It raises the job's cancel flag: a child-process dispatch is killed, an
+    in-process one stops at its next ``check_pipeline_cancel()`` checkpoint (one with none ends on its own). The
     executor's completion write accepts a CANCELLED record (``_persist_completion``),
     so the job returns to its schedule; a CANCELLED record left by a process that
     died first is put back on schedule at the next executor start.
@@ -151,6 +149,11 @@ def cancel_running_job(
         raise JobNotRunningError(
             f"job {job_id} is not running (status={job.status.value})"
         )
+    # The flag the running dispatch polls (`pipeline_job_scope(job.id)`): a child process is killed, an in-process
+    # one stops at its next checkpoint. Without it the record said "cancelled" while the run went on and wrote.
+    from trade_integrations.dataflows.index_research.pipeline_cancel import request_pipeline_cancel
+
+    request_pipeline_cancel(f"user_cancel:{job_id}", job_id=job_id)
     return store.update_run_state(
         job_id,
         status=JobStatus.CANCELLED,

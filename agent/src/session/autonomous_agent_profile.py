@@ -33,6 +33,10 @@ from src.tools import _SHELL_TOOL_NAMES
 
 logger = logging.getLogger(__name__)
 
+# Tools that run code the model wrote (a backtest's signal_engine.py; a desk's workers write and run one too): the
+# same reach as the shell, so no turn of an agent's session has them either.
+_CODE_RUNNING_TOOLS = frozenset({"backtest", "run_desk"})
+
 # Capability fallback when the trade stack's capability resolver cannot be imported.
 _BLOCKED_TOOL_FRAGMENTS = (
     "get_options_trade_widget",
@@ -177,7 +181,7 @@ def filter_registry_for_autonomous_agent(
         simulated = is_simulation_session(session_config)
     filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
-        if name in _SHELL_TOOL_NAMES:
+        if name in _SHELL_TOOL_NAMES or name in _CODE_RUNNING_TOOLS:
             continue
         if turn_kind and not tool_in_turn_kind(name, turn_kind):
             continue

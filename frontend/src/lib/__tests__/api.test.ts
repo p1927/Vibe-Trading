@@ -263,6 +263,28 @@ describe("api request helper", () => {
   });
 });
 
+describe("a 403 that is not about the API key", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["Cross-site request denied", "Cross-site request denied", false],
+    ["API_AUTH_KEY is required for non-local API access", null, true],
+  ])("%s", async (detail, message, asksForKey) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail }), { status: 403, headers: { "content-type": "application/json" } }),
+      ),
+    );
+    const apiModule = await loadApiModule();
+
+    const error = await apiModule.api.getCorrelationAnalysis("A,B", 90, "pearson", false).catch((e: unknown) => e);
+
+    expect((error as ApiError).message).toBe(message ?? apiModule.AUTH_REQUIRED_MESSAGE);
+    expect(apiModule.isAuthRequiredError(error)).toBe(asksForKey);
+  });
+});
+
 describe("API failure recovery", () => {
   beforeEach(() => {
     vi.useFakeTimers();
