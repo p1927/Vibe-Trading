@@ -5,6 +5,7 @@ import type { NiftyIntradayResponse } from "@/lib/niftyIntraday";
 import { authHeaders, withAuthTicket } from "@/lib/apiAuth";
 import { apiLabel, resolveApiBase } from "@/lib/apiBase";
 import { fetchWithTimeout, RequestTimeoutError, REQUEST_TIMEOUT_MS, fetchStream } from "@/lib/apiTransport";
+import { STALL_MS, watchForStall } from "@/stores/connection";
 import type {
   ExecutionAdvisorResponse,
   IndiaOptionsResearchResponse,
@@ -72,6 +73,9 @@ async function performRequest<T>(
   read: (response: Response) => Promise<T>,
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<T> {
+  // Only reads keep a screen current. One given its own long timeout is expected to be slow.
+  const isRead = !options.method || options.method.toUpperCase() === "GET";
+  const answered = isRead && (timeoutMs <= STALL_MS || timeoutMs === REQUEST_TIMEOUT_MS) ? watchForStall() : undefined;
   try {
     return await fetchWithTimeout(`${BASE}${path}`, options, async (response) => {
       if (!response.ok) throw await errorFromResponse(response);
@@ -89,6 +93,8 @@ async function performRequest<T>(
       throw new ApiError(i18n.t(mutation ? "connection.requestFailedMutation" : "connection.requestFailed"), 0, "network_error");
     }
     throw error;
+  } finally {
+    answered?.();
   }
 }
 

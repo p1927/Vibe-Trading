@@ -1745,6 +1745,9 @@
     "chooseDate": "Pilih tanggal"
   },
   "connection": {
+    "serverLost": "Server tidak merespons sejak {{time}}. Semua yang tampil berasal dari sebelum itu. Memasang order, menerapkan, memulai, melanjutkan, dan menghapus dinonaktifkan sampai server merespons.",
+    "serverStalled": "Sebuah permintaan belum dijawab selama 30 detik. Sebagian angka di layar ini mungkin sudah lama.",
+    "serverBlocked": "Server tidak merespons — ini tidak dapat dikirim sekarang.",
     "reconnecting": "Menghubungkan kembali…",
     "disconnected": "Koneksi terputus. Muat ulang halaman untuk menghubungkan kembali.",
     "reload": "Muat Ulang",

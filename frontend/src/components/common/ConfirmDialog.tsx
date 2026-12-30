@@ -1,3 +1,5 @@
+import { useServerLost } from "@/stores/connection";
+import { useTranslation } from "react-i18next";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -14,6 +16,9 @@ interface ConfirmDialogProps {
   onCancel: () => void;
   /** Keeps the confirm button disabled until the dialog's content is complete. */
   confirmDisabled?: boolean;
+  /** For an action that changes agents, orders or money: off while the server is not answering, because what the
+   * user is confirming is old and a hung server would run it late. Never set it on a halt, stop or exit. */
+  blockWhenServerLost?: boolean;
   initialFocus?: "confirm" | "cancel";
   /** Extra summary content rendered between the description and the action buttons. */
   children?: ReactNode;
@@ -34,6 +39,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   confirmDisabled = false,
+  blockWhenServerLost = false,
   initialFocus = "confirm",
   children,
 }: ConfirmDialogProps) {
@@ -42,6 +48,9 @@ export function ConfirmDialog({
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const inFlight = useRef(false);
+  const { t } = useTranslation();
+  const lost = useServerLost();
+  const serverBlocked = blockWhenServerLost && lost;
   // A running action cannot be cancelled: closing here would look like it was, while it still goes out.
   const cancel = () => {
     if (!inFlight.current) onCancel();
@@ -53,7 +62,7 @@ export function ConfirmDialog({
   // One confirm = one action. Orders, mandates and agent commits all confirm through here; the second click of a
   // double click lands before the caller's own "executing" state has re-rendered, so the guard lives in the dialog.
   const confirm = () => {
-    if (inFlight.current) return;
+    if (inFlight.current || serverBlocked) return;
     const result = onConfirm();
     if (!result || typeof (result as Promise<unknown>).then !== "function") return;
     inFlight.current = true;
@@ -131,6 +140,7 @@ export function ConfirmDialog({
         </h2>
         {description && <p id={`${id}-description`} className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>}
         {children && <div className="mt-3 max-h-[55vh] overflow-y-auto break-words">{children}</div>}
+        {serverBlocked && <p role="alert" className="mt-3 text-xs font-medium text-destructive">{t("connection.serverBlocked")}</p>}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             type="button"
@@ -145,7 +155,7 @@ export function ConfirmDialog({
             ref={confirmRef}
             type="button"
             onClick={confirm}
-            disabled={busy || confirmDisabled}
+            disabled={busy || confirmDisabled || serverBlocked}
             aria-busy={busy || undefined}
             className={[
               "rounded-lg px-3 py-1.5 text-xs font-medium transition-opacity hover:opacity-90 disabled:opacity-40",

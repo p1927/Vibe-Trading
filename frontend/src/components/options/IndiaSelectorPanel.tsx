@@ -390,6 +390,7 @@ export function IndiaSelectorPanel({ underlying }: Props) {
       )}
 
       <ConfirmDialog
+        blockWhenServerLost
         open={pending != null}
         title={t("options.india.selector.placeOrder", { defaultValue: "Place order" })}
         description={

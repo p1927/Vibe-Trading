@@ -1,5 +1,5 @@
 import { renderHook, act } from "@testing-library/react";
-import { useSSE } from "../useSSE";
+import { STREAM_SILENCE_MS, useSSE } from "../useSSE";
 
 // ── Mock EventSource ──────────────────────────────────────
 
@@ -420,5 +420,27 @@ describe("useSSE — SSE ticket auth (VT-003)", () => {
     expect(MockEventSource.instances).toHaveLength(1);
     expect(MockEventSource.latest.url).toContain("session-b/events");
     expect(MockEventSource.latest.url).toContain("ticket=TICKET-B");
+  });
+});
+
+describe("useSSE — silent stream", () => {
+  it("drops and reopens a stream that is open but sends nothing, and keeps one that heartbeats", () => {
+    const { result } = renderHook(() => useSSE());
+    const status = vi.fn();
+    act(() => {
+      result.current.onStatusChange(status);
+      result.current.connect("http://test/events", {});
+    });
+    act(() => MockEventSource.latest.onopen?.());
+    for (let i = 0; i < 4; i += 1) {
+      act(() => vi.advanceTimersByTime(STREAM_SILENCE_MS - 1));
+      act(() => MockEventSource.latest.emit("heartbeat", {}));
+    }
+    expect(MockEventSource.instances).toHaveLength(1);
+
+    act(() => vi.advanceTimersByTime(STREAM_SILENCE_MS));
+    expect(status).toHaveBeenLastCalledWith("reconnecting");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(MockEventSource.instances).toHaveLength(2);
   });
 });

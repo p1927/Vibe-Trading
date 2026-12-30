@@ -1,3 +1,4 @@
+import { useOnServerRecovered } from "@/stores/connection";
 import { useCallback, useEffect, useState } from "react";
 import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { RefreshCw } from "lucide-react";
@@ -149,6 +150,7 @@ export function PositionsBoard() {
     const timer = window.setInterval(() => load(agentId), BOARD_POLL_MS);
     return () => window.clearInterval(timer);
   }, [agentId, load]);
+  useOnServerRecovered(() => agentId && load(agentId));
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">

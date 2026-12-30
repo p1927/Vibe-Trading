@@ -9,6 +9,8 @@ export interface ConfirmOptions {
   tone?: "primary" | "destructive";
   /** What the action covers, shown under the description. */
   details?: ReactNode;
+  /** See `ConfirmDialog.blockWhenServerLost`. */
+  blockWhenServerLost?: boolean;
 }
 
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -50,6 +52,7 @@ export function useConfirm(): readonly [(options: ConfirmOptions) => Promise<boo
       confirmLabel={pending?.confirmLabel ?? "Confirm"}
       cancelLabel={pending?.cancelLabel ?? "Cancel"}
       tone={pending?.tone}
+      blockWhenServerLost={pending?.blockWhenServerLost}
       onConfirm={() => settle(true)}
       onCancel={() => settle(false)}
     >

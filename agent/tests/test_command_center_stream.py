@@ -39,7 +39,7 @@ def _drive(agent_id: str, ticker: str, alive_ticks: int) -> list[tuple[str, str]
         frames: list[tuple[str, str]] = []
         request = _FakeRequest(alive_ticks)
         async for frame in routes._command_center_event_stream(agent_id, ticker, request):
-            if frame.startswith(": keepalive"):
+            if frame.startswith("event: heartbeat"):
                 frames.append(("keepalive", ""))
                 continue
             event_line, data_line = frame.split("\n", 1)

@@ -279,6 +279,7 @@ function BrokerRow({
           title: i18n.t("runnerStatus.startRunnerTitle"),
           description: summarizeLimits(mandate?.limits) || undefined,
           confirmLabel: i18n.t("runnerStatus.startRunner"),
+          blockWhenServerLost: true,
           cancelLabel: i18n.t("mandate.cancel"),
           tone: "destructive",
         });

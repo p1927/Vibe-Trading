@@ -526,6 +526,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
       const planned = (widget.implementation_steps || []).find((step) => step.action === "execute_basket")?.payload
         ?.orders as Record<string, unknown>[] | undefined;
       const ok = await confirm({
+        blockWhenServerLost: true,
         details: (
           <div className="space-y-2 text-xs text-muted-foreground">
             {planned?.length ? <OrderLines orders={planned} showProduct={false} /> : <p>This plan has no basket orders.</p>}
@@ -1235,6 +1236,7 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
         </div>
 
         <ConfirmDialog
+          blockWhenServerLost
           open={confirmOpen}
           title={!execMode ? "Execute trade plan?" : isPaper ? "Execute trade plan (paper)?" : "Execute trade plan (LIVE)?"}
           description={`Place ${executeOrders.length} leg(s) for ${widget.underlying} via OpenAlgo. ${orderModeNotice(execMode)} ${legsModified ? "Edited strikes: premium not known, orders go at market." : `Net debit/credit ${formatInr(charges.net_debit_credit)}.`}`}

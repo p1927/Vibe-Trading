@@ -1,3 +1,4 @@
+import { useOnServerRecovered } from "@/stores/connection";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import {
@@ -348,6 +349,15 @@ export function AgentBoard() {
     [loadRetrainProposals, loadActivity],
   );
 
+  useOnServerRecovered(() => {
+    setConfirming(null);
+    loadAgents();
+    loadProposals();
+    loadRetrainProposals();
+    loadActivity();
+    if (agentId) loadBoard(agentId);
+  });
+
   const filteredActivity =
     activityFilter === "all" ? activity : activity.filter((e) => e.status === activityFilter);
 
@@ -403,6 +413,7 @@ export function AgentBoard() {
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <ConfirmDialog
         open={confirming !== null}
+        blockWhenServerLost
         title={confirming ? confirmCopy[confirming.kind].title : ""}
         description={confirming ? confirmCopy[confirming.kind].description + confirmChange() : undefined}
         confirmLabel={confirming ? confirmCopy[confirming.kind].label : ""}
@@ -449,6 +460,7 @@ export function AgentBoard() {
       {agentsError || error ? (
         <div className="rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm text-red-600 dark:text-red-400">
           {agentsError || error}
+          {error && summary ? " The figures below are the last ones received, not current." : null}
         </div>
       ) : null}
 
@@ -512,7 +524,7 @@ export function AgentBoard() {
                         <button
                           type="button"
                           onClick={() => setConfirming({ kind: "apply", id: p.id })}
-                          disabled={applyingId === p.id || rejectingId === p.id}
+                          disabled={applyingId === p.id || rejectingId === p.id || Boolean(pendingError)}
                           className="rounded-md border bg-background px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50"
                         >
                           {applyingId === p.id ? "Applying…" : "Apply"}
@@ -574,7 +586,7 @@ export function AgentBoard() {
                         <button
                           type="button"
                           onClick={() => setConfirming({ kind: "revert", id: p.id })}
-                          disabled={revertingId === p.id}
+                          disabled={revertingId === p.id || Boolean(appliedError)}
                           className="rounded-md border border-amber-500/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-400"
                         >
                           {revertingId === p.id ? "Reverting…" : "Revert"}

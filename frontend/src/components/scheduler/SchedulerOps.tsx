@@ -200,6 +200,7 @@ export function SchedulerOps({ runs, refresh, showJobs, formatNextRun, onExecuto
     <>
       <ConfirmDialog
         open={executorConfirm !== null}
+        blockWhenServerLost={executorConfirm === "resume"}
         title={executorConfirm === "resume" ? t("scheduled.executorResume") : t("scheduled.executorPause")}
         description={executorConfirm === "resume" ? t("scheduled.executorResumeConfirm") : t("scheduled.executorPauseConfirm")}
         confirmLabel={executorConfirm === "resume" ? t("scheduled.executorResume") : t("scheduled.executorPause")}

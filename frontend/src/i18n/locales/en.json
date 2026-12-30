@@ -1745,6 +1745,9 @@
     "chooseDate": "Choose date"
   },
   "connection": {
+    "serverLost": "Server not responding since {{time}}. Everything here is from before then. Placing, applying, starting, resuming and deleting are off until it answers.",
+    "serverStalled": "A request has had no answer for 30 seconds. Some figures on this screen may be old.",
+    "serverBlocked": "Server not responding — this cannot be sent now.",
     "reconnecting": "Reconnecting…",
     "disconnected": "Connection lost. Reload the page to reconnect.",
     "reload": "Reload",

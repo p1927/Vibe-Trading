@@ -1,3 +1,4 @@
+import { useServerLost } from "@/stores/connection";
 import { formatIst } from "@/lib/istTime";
 import { ResumeHaltButton } from "@/components/common/ResumeHaltButton";
 import { useState } from "react";
@@ -92,6 +93,7 @@ interface Props {
 }
 
 export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete }: Props) {
+  const serverLost = useServerLost();
   const [expanded, setExpanded] = useState(false);
   const runtime = agent.runtime;
   const isDraft = agent.status === "draft";
@@ -360,7 +362,7 @@ export function AutonomousAgentCard({ agent, onOpen, onPause, onResume, onDelete
                   onConfirm={onResume}
                 />
               ) : (
-                <button type="button" onClick={onResume} className="rounded border px-2 py-0.5 hover:bg-muted">
+                <button type="button" onClick={onResume} disabled={serverLost} className="rounded border px-2 py-0.5 hover:bg-muted disabled:opacity-40">
                   Resume
                 </button>
               )

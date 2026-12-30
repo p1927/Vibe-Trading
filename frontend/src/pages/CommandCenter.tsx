@@ -1,3 +1,6 @@
+import { useOnServerRecovered, useServerLost } from "@/stores/connection";
+import { ServerBanner } from "@/components/layout/ConnectionBanner";
+import { useServerHeartbeat } from "@/hooks/useServerHeartbeat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ClipboardCheck, Gauge, History } from "lucide-react";
@@ -647,25 +650,22 @@ export function CommandCenter() {
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [agentsLoaded, setAgentsLoaded] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    // One-time metadata read (which agents exist) — not something that needs to ride the
-    // live stream; the stream itself starts once an agentId is picked below.
+  // Which agents exist: not something that rides the live stream; the stream starts once an agentId is picked.
+  const loadAgents = useCallback(() => {
     api
       .listAutonomousAgents()
       .then((res) => {
-        if (cancelled) return;
         setAgents(res.agents);
         setAgentsLoaded(true);
+        setAgentsError(null);
         if (res.agents.length > 0) setAgentId((prev) => prev || res.agents[0].id);
       })
-      .catch((err: unknown) => {
-        if (!cancelled) setAgentsError(err instanceof Error ? err.message : String(err));
-      });
-    return () => {
-      cancelled = true;
-    };
+      .catch((err: unknown) => setAgentsError(err instanceof Error ? err.message : String(err)));
   }, []);
+  useEffect(() => loadAgents(), [loadAgents]);
+  useOnServerRecovered(loadAgents);
+  useServerHeartbeat(); // this page sits outside <Layout>, which does it for the others
+  const serverLost = useServerLost();
 
   const { status, positions, prediction, news, legErrors, revision, newEventKeys, lastFrameAt } = useCommandCenterStream(agentId);
   const errors = [
@@ -674,7 +674,8 @@ export function CommandCenter() {
   ];
 
   return (
-    <div className="mx-auto min-h-screen max-w-none space-y-2 bg-background p-3 text-foreground">
+    <div className={cn("mx-auto min-h-screen max-w-none space-y-2 bg-background p-3 text-foreground", serverLost && "grayscale")}>
+      <ServerBanner />
       <div className="flex justify-end">
         <ExecutionModeBadge />
       </div>

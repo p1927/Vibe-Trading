@@ -412,6 +412,7 @@ export const MandateProposalCard = memo(function MandateProposalCard({ proposal,
       </div>
 
       <ConfirmDialog
+        blockWhenServerLost
         open={pendingOrdinal != null}
         title={i18n.t("mandate.confirmTitle")}
         description={i18n.t("mandate.confirmDescription")}

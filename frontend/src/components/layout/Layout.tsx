@@ -12,7 +12,9 @@ import { cn } from "@/lib/utils";
 import { safeGet, safeSet } from "@/lib/storage";
 import { useAgentStore } from "@/stores/agent";
 import { useSessionsStore } from "@/stores/sessions";
-import { ConnectionBanner } from "@/components/layout/ConnectionBanner";
+import { ConnectionBanner, ServerBanner } from "@/components/layout/ConnectionBanner";
+import { useServerHeartbeat } from "@/hooks/useServerHeartbeat";
+import { useServerLost } from "@/stores/connection";
 import { PredictionRunningBanner } from "@/components/layout/PredictionRunningBanner";
 import { usePredictionRunCoordinator } from "@/hooks/usePredictionRunCoordinator";
 import { CommandPalette } from "@/components/command/CommandPalette";
@@ -46,6 +48,8 @@ export function Layout() {
   const sseStatus = useAgentStore(s => s.sseStatus);
   const sseRetryAttempt = useAgentStore(s => s.sseRetryAttempt);
   usePredictionRunCoordinator("NIFTY");
+  useServerHeartbeat();
+  const serverLost = useServerLost();
   const [desktopLayout, setDesktopLayout] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const [desktopCollapsed, setCollapsed] = useState(() => safeGet("qa-sidebar") === "collapsed");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -217,6 +221,7 @@ export function Layout() {
           <span className="truncate text-sm font-medium">{pageTitle}</span>
           {!desktopLayout && <PageHelp />}
         </header>
+        <ServerBanner />
         {sessionsError ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs">
             <span className="font-medium">{t("layout.sessionsLoadFailed")}</span>
@@ -228,7 +233,9 @@ export function Layout() {
           </div>
         ) : <ConnectionBanner status={sseStatus} retryAttempt={sseRetryAttempt} />}
         <PredictionRunningBanner pathname={pathname} />
-        <main id="main" className="flex-1 min-h-0 overflow-auto"
+        <main id="main" data-server-lost={serverLost || undefined}
+          // Every green dot and live badge on the screen goes grey: none of them is a reading of now.
+          className={cn("flex-1 min-h-0 overflow-auto", serverLost && "grayscale")}
           style={{ "--empty-date": JSON.stringify(t("reports.chooseDate")) } as React.CSSProperties}>
             <ComposerDrafts><Outlet /></ComposerDrafts>
         </main>

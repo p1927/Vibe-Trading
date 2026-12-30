@@ -1,3 +1,4 @@
+import { useServerLost } from "@/stores/connection";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RotateCcw } from "lucide-react";
@@ -41,6 +42,7 @@ export function ResumeHaltButton({
 }) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
+  const lost = useServerLost();
   if (!confirming) {
     return (
       <button
@@ -64,7 +66,7 @@ export function ResumeHaltButton({
           setConfirming(false);
           void onConfirm();
         }}
-        disabled={resuming}
+        disabled={resuming || lost}
         className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/5 px-2.5 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
       >
         {resuming ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}

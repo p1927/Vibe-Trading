@@ -1,3 +1,4 @@
+import { useOnServerRecovered } from "@/stores/connection";
 import { useCallback, useEffect, useState } from "react";
 import { ExecutionModeBadge } from "@/components/common/ExecutionModeBadge";
 import { RefreshCw, Loader2 } from "lucide-react";
@@ -204,6 +205,11 @@ export function AdvisoryBoard() {
 
   const { mode: execMode } = useExecutionMode(pending);
 
+  useOnServerRecovered(() => {
+    setPending(null); // orders prepared before the outage are not what would be placed now
+    load();
+  });
+
   const handleConfirm = useCallback(async () => {
     if (!pending) return;
     if (!execMode) {
@@ -331,6 +337,7 @@ export function AdvisoryBoard() {
         confirmLabel={executing ? "Submitting…" : "Approve & execute"}
         cancelLabel="Cancel"
         confirmDisabled={!execMode || !pending?.orders.length}
+        blockWhenServerLost
         onConfirm={handleConfirm}
         onCancel={() => setPending(null)}
       >

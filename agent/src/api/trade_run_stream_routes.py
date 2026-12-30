@@ -204,7 +204,8 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
                 last_emit = now
 
         if now - last_emit >= _COMMAND_CENTER_HEARTBEAT_SECONDS:
-            yield ": keepalive\n\n"
+            # a named event, not a comment: the page must be able to tell a quiet stream from a stalled one
+            yield _command_center_sse_frame("heartbeat", {})
             last_emit = now
 
         await asyncio.sleep(_COMMAND_CENTER_TICK_SECONDS)

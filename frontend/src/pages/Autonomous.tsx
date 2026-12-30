@@ -1,3 +1,4 @@
+import { useOnServerRecovered } from "@/stores/connection";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { ArrowLeft } from "lucide-react";
@@ -248,6 +249,8 @@ export function Autonomous() {
       window.removeEventListener("autonomous-agents-refresh", onRefresh);
     };
   }, [agentId, loadAgent]);
+
+  useOnServerRecovered(() => void loadAgent());
 
   const draftPending = useRef(false);
   const openDraft = useCallback(async () => {

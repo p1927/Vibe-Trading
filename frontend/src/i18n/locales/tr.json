@@ -1685,6 +1685,9 @@
     "chooseDate": "Tarih seç"
   },
   "connection": {
+    "serverLost": "Sunucu {{time}} saatinden beri yanıt vermiyor. Buradaki her şey o andan öncesine ait. Yanıt verene kadar emir verme, uygulama, başlatma, sürdürme ve silme kapalı.",
+    "serverStalled": "Bir istek 30 saniyedir yanıtsız. Bu ekrandaki bazı rakamlar eski olabilir.",
+    "serverBlocked": "Sunucu yanıt vermiyor — bu şu anda gönderilemez.",
     "reconnecting": "Yeniden bağlanıyor…",
     "disconnected": "Bağlantı kesildi. Yeniden bağlanmak için sayfayı yenileyin.",
     "reload": "Yeniden Yükle",

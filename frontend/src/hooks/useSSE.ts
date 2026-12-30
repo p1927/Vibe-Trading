@@ -12,6 +12,9 @@ export type SSEUrl = string | (() => string);
 
 export type SSEStatus = "disconnected" | "connected" | "reconnecting";
 
+/** Both streams used here send a `heartbeat` at least every 30s; silent this long means stalled, not quiet. */
+export const STREAM_SILENCE_MS = 75_000;
+
 interface SSEConfig {
   initialRetryMs?: number;
   maxRetryMs?: number;
@@ -38,6 +41,11 @@ export function useSSE(config?: SSEConfig) {
   const statusRef = useRef<SSEStatus>("disconnected");
   const onStatusChangeRef = useRef<((s: SSEStatus) => void) | null>(null);
   const generationRef = useRef(0);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disarm = useCallback(() => {
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    silenceTimerRef.current = null;
+  }, []);
 
   // LRU dedup set
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -76,12 +84,19 @@ export function useSSE(config?: SSEConfig) {
     const source = new EventSource(url);
     sourceRef.current = source;
 
+    // An open socket that sends nothing fires no error: drop it and reconnect, so it cannot stay "connected".
+    const arm = () => {
+      disarm();
+      silenceTimerRef.current = setTimeout(() => source.onerror?.(new Event("error")), STREAM_SILENCE_MS);
+    };
+
     source.onopen = () => {
       if (generation !== generationRef.current || sourceRef.current !== source) {
         return;
       }
       retryCountRef.current = 0;
       setStatus("connected");
+      arm();
     };
 
     // Only subscribe to event types the backend actually emits
@@ -112,6 +127,7 @@ export function useSSE(config?: SSEConfig) {
       if (generation !== generationRef.current || sourceRef.current !== source) {
         return;
       }
+      arm();
       if (raw.lastEventId) {
         lastEventIdRef.current = raw.lastEventId;
       }
@@ -143,11 +159,12 @@ export function useSSE(config?: SSEConfig) {
       ) {
         return;
       }
+      disarm();
       source.close();
       sourceRef.current = null;
       scheduleReconnect(generation);
     };
-  }, [trackEventId, setStatus]);
+  }, [trackEventId, setStatus, disarm]);
 
   const doConnect = useCallback((generation: number) => {
     if (closedRef.current || generation !== generationRef.current) return;
@@ -193,6 +210,7 @@ export function useSSE(config?: SSEConfig) {
   const connect = useCallback((url: SSEUrl, handlers: Handlers) => {
     const generation = ++generationRef.current;
     closedRef.current = true;
+    disarm();
     sourceRef.current?.close();
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current);
@@ -208,7 +226,7 @@ export function useSSE(config?: SSEConfig) {
     seenOrderRef.current.length = 0;
 
     doConnect(generation);
-  }, [doConnect]);
+  }, [doConnect, disarm]);
 
   const disconnect = useCallback(() => {
     generationRef.current += 1;
@@ -217,10 +235,11 @@ export function useSSE(config?: SSEConfig) {
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
     }
+    disarm();
     sourceRef.current?.close();
     sourceRef.current = null;
     setStatus("disconnected");
-  }, [setStatus]);
+  }, [setStatus, disarm]);
 
   const getStatus = useCallback(() => statusRef.current, []);
 

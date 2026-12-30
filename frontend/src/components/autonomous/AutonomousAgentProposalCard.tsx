@@ -476,6 +476,7 @@ export const AutonomousAgentProposalCard = memo(function AutonomousAgentProposal
       </div>
 
       <ConfirmDialog
+        blockWhenServerLost
         open={confirmOpen && !blocked}
         title={observeMode ? "Start observe agent?" : "Start autonomous agent?"}
         description={

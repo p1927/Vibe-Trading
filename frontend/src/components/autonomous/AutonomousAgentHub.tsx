@@ -1,3 +1,4 @@
+import { useOnServerRecovered } from "@/stores/connection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { OctagonX, Plus, Radio, Trash2 } from "lucide-react";
@@ -293,6 +294,8 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     };
   }, [load]);
 
+  useOnServerRecovered(() => void load());
+
   const openAgent = (agent: AutonomousAgentInstance) => {
     const session = agent.vibe_session_id;
     if (!session) {
@@ -336,7 +339,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       if (halt) {
         // Halted since this screen loaded: show it, and lift it only if the operator says so.
         await load();
-        const lift = await confirm({ title: "Trading is halted", description: `${halt}. Lift this halt and resume?`, confirmLabel: "Lift and resume", tone: "destructive" });
+        const lift = await confirm({ title: "Trading is halted", description: `${halt}. Lift this halt and resume?`, confirmLabel: "Lift and resume", tone: "destructive", blockWhenServerLost: true });
         if (lift) await handleResume(id, halt);
         return;
       }
@@ -346,12 +349,13 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
   };
 
   const confirmFlattenDelete = async (agent: AutonomousAgentInstance, title: string, confirmLabel: string, description: string) =>
-    (await confirm({ title, description: `${description} ${closingOrdersNotice([agent])}`, confirmLabel, tone: "destructive" })) &&
+    (await confirm({ title, description: `${description} ${closingOrdersNotice([agent])}`, confirmLabel, tone: "destructive", blockWhenServerLost: true })) &&
     (await confirm({
       title: "Flatten positions?",
       description: "This will flatten agent-scoped positions before delete. Continue?",
       confirmLabel: "Flatten and delete",
       tone: "destructive",
+      blockWhenServerLost: true,
     }));
 
   const handleDelete = async (agent: AutonomousAgentInstance) => {
@@ -363,6 +367,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
         : "Delete this autonomous agent?",
       confirmLabel: "Delete",
       tone: "destructive",
+      blockWhenServerLost: true,
     });
     if (!deleteConfirmed) return;
     try {
@@ -417,7 +422,7 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       count > 0
         ? `Clear all ${count} autonomous agent(s)? This will flatten open positions, stop Nautilus watch, and remove all agents and bridge artifacts. ${closingOrdersNotice(agents)}`
         : "Clear autonomous infrastructure (Nautilus watch, paper session, bridge artifacts)?";
-    if (!(await confirm({ title: "Clear all agents", description: prompt, confirmLabel: "Clear all", tone: "destructive" }))) return;
+    if (!(await confirm({ title: "Clear all agents", description: prompt, confirmLabel: "Clear all", tone: "destructive", blockWhenServerLost: true }))) return;
 
     setClearing(true);
     try {
@@ -530,7 +535,8 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
       {/* A failed poll leaves the last snapshot: not shown as current beside the load error. */}
       <StackHealthStrip health={loadError ? undefined : stackHealth} />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {/* cards from before a failed poll: greyed, so no dot or badge on them reads as now */}
+      <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3", loadError && agents.length > 0 && "[&>:not(:first-child)]:grayscale")}>
         <button
           type="button"
           onClick={onCreateAgent}
@@ -547,7 +553,10 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
 
         {!loading && loadError && (
           <div className="col-span-full flex flex-col items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm">
-            <span className="text-red-600 dark:text-red-400">{loadError}</span>
+            <span className="text-red-600 dark:text-red-400">
+              {loadError}
+              {agents.length > 0 ? " The cards below are the last ones received, not current." : null}
+            </span>
             <button
               type="button"
               onClick={() => void load()}

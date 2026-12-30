@@ -1745,6 +1745,9 @@
     "chooseDate": "Escolher data"
   },
   "connection": {
+    "serverLost": "O servidor não responde desde {{time}}. Tudo aqui é de antes disso. Enviar ordens, aplicar, iniciar, retomar e excluir ficam desativados até ele responder.",
+    "serverStalled": "Uma solicitação está há 30 segundos sem resposta. Alguns números desta tela podem estar desatualizados.",
+    "serverBlocked": "Servidor sem resposta — não é possível enviar agora.",
     "reconnecting": "Reconectando…",
     "disconnected": "Conexão perdida. Recarregue a página para reconectar.",
     "reload": "Recarregar",

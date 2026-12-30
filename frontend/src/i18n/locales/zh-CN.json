@@ -1739,6 +1739,9 @@
     "chooseDate": "选择日期"
   },
   "connection": {
+    "serverLost": "服务器自 {{time}} 起无响应。此处内容均为此前的数据。在其恢复响应之前，无法下单、应用、启动、恢复或删除。",
+    "serverStalled": "某个请求已超过 30 秒未收到响应。本页面部分数据可能已过时。",
+    "serverBlocked": "服务器无响应，现在无法发送。",
     "reconnecting": "正在重新连接…",
     "disconnected": "连接已断开，刷新页面即可重连。",
     "reload": "刷新",
