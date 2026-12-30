@@ -778,8 +778,8 @@ export function AgentBoard() {
             />
             <StatCard
               label="Before charges"
-              value={fmtInr(summary?.pnl_summary.agent_actual_total_pnl_inr)}
-              tone={toneFor(summary?.pnl_summary.agent_actual_total_pnl_inr)}
+              value={fmtInr(summary?.performance?.agent_actual.trade_count ? summary.performance.agent_actual.net_pnl : summary?.pnl_summary.agent_actual_total_pnl_inr)}
+              tone={toneFor(summary?.performance?.agent_actual.trade_count ? summary.performance.agent_actual.net_pnl : summary?.pnl_summary.agent_actual_total_pnl_inr)}
             />
             <StatCard
               label="Shadow P&L"

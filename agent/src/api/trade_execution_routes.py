@@ -360,7 +360,8 @@ def execute_basket(
     # One order of a principal at a time from the gate to the booking, as the agents' path does: two baskets sent at
     # once both read "nothing held" and both passed the limits.
     budget = account_budget_locks()
-    if budget and only_closes(orders, execution_mode):
+    lock_skipped = bool(budget) and only_closes(orders, execution_mode)
+    if lock_skipped:
         budget = []
     with contextlib.ExitStack() as held_locks:
         for lock in [*budget, agent_order_lock_path(agent_id or MANUAL_OPERATOR_ID)]:
@@ -371,6 +372,14 @@ def execute_basket(
             host, api_key, orders, widget, body.widget_id, agent_id, sized=sized, execution_mode=execution_mode
         )
         margin_inr = sized.get("margin_inr")
+        # The gate reads the book again: a position flattened meanwhile makes this an opening order, judged without
+        # the account lock another order may be passing under right now.
+        if lock_skipped and not all(order.get("reduce_only") is True for order in orders):
+            raise HTTPException(
+                status_code=409,
+                detail="The position changed while this order was checked, so it no longer only closes. "
+                       "Nothing was sent; check positions and confirm again.",
+            )
 
         payload = {"apikey": api_key, "strategy": body.strategy, "orders": orders}
         if all(order.get("reduce_only") is True for order in orders):
