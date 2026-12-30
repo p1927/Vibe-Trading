@@ -6,7 +6,7 @@ import { AutonomousAgentHub } from "../AutonomousAgentHub";
 import { ApiError, api } from "@/lib/api";
 import { useConnectionStore } from "@/stores/connection";
 
-// D929: while the server is lost, closing stays as reachable as Halt; delete and clear-all stay blocked.
+// D931: while the server is lost, closing stays as reachable as Halt; delete and clear-all stay blocked.
 describe("closing positions while the server is lost", () => {
   afterEach(() => {
     useConnectionStore.setState({ lostSince: null });
