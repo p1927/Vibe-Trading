@@ -25,7 +25,7 @@ def test_full_original_is_scoped_and_controls_guidance_bounds(store, project, ho
     full = "Title: Original call\n" + "Earlier remarks. " * 700 + quote
     calls=[]
     monkeypatch.setattr("src.tools.web_reader_tool.requests.get", lambda *a,**k:
-                        calls.append(a[0]) or SimpleNamespace(status_code=200,text=full))
+                        calls.append(a[0]) or SimpleNamespace(status_code=200,encoding="utf-8",iter_content=lambda _n:[full.encode()]))
     receipt=json.loads(WebReaderTool(roots=roots).execute(url=url,run_dir=str(root)))
     assert quote not in receipt["content"]
     ref = receipt["source_result"]["sha256"]

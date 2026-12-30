@@ -22,13 +22,17 @@ class _Resp:
     def __init__(self, status_code=200, text=""):
         self.status_code = status_code
         self.text = text
+        self.encoding = "utf-8"
+
+    def iter_content(self, _size):
+        return [self.text.encode()]
 
 
 @pytest.fixture
 def captured(monkeypatch):
     box = {}
 
-    def fake_get(url, headers=None, timeout=None):
+    def fake_get(url, headers=None, timeout=None, stream=False):
         box["url"] = url
         box["headers"] = headers or {}
         r = box["resp"]

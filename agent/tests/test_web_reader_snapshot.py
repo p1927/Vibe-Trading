@@ -13,7 +13,8 @@ def test_a_continuation_still_requires_its_original_url():
 def test_paging_never_mixes_updated_text_or_urls(monkeypatch):
     calls=[]
     body='Title: Quarterly Call\n'+('CFO guidance and Q&A. '*1000)
-    current=SimpleNamespace(status_code=200,text=body)
+    current=SimpleNamespace(status_code=200,text=body,encoding="utf-8")
+    current.iter_content=lambda _size:[current.text.encode()]
     def fetch(*args,**kwargs):calls.append(args[0]);return current
     monkeypatch.setattr(reader.requests,'get',fetch)
     first=json.loads(reader.read_url('https://example.com/frozen-call'))
