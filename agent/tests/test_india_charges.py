@@ -105,3 +105,15 @@ def test_paper_equity_exchange_rate_follows_the_fill_date(day: date, exchange: s
     fee = fees.calculate(fees.snapshot("engine", "in", {}), "in", day, "sell", 100, Decimal("1000"))
 
     assert fee.breakdown["exchange_txn"] == Decimal(exchange)
+
+
+@pytest.mark.parametrize(("day", "exchange_charge"), [("2026-12-31", "3.75"), ("2027-01-01", "3.00")])
+def test_a_bse_share_is_charged_the_bse_rate_of_its_day(day: str, exchange_charge: str) -> None:
+    """Rs 1,00,000 of a .BO share: BSE 0.00375%, 0.003% from 2027 (BSE notice of 2026-12-17)."""
+    engine = IndiaEquityEngine({})
+    engine._active_symbol, engine._bar_ts = "500325.BO", pd.Timestamp(day)
+    fee = fees.calculate(fees.snapshot("engine", "in", {}), "in", date.fromisoformat(day), "sell",
+                         100, Decimal("1000"), symbol="500325.BO")
+
+    assert fee.breakdown["exchange_txn"] == Decimal(exchange_charge)
+    assert engine.calc_commission(100, 1000.0, 1, is_open=False) == pytest.approx(float(sum(fee.breakdown.values())))

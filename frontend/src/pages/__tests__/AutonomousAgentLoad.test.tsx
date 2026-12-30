@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { vi } from "vitest";
 import { Autonomous } from "../Autonomous";
@@ -55,5 +55,20 @@ describe("Autonomous agent page load", () => {
     expect(screen.getByText("Agent b")).toBeInTheDocument();
     expect(screen.queryByText("Agent a")).not.toBeInTheDocument();
     expect(callsForA).toBe(2);
+  });
+});
+
+describe("Create agent", () => {
+  it("makes one draft however fast the button is clicked", async () => {
+    vi.spyOn(api, "listAutonomousAgents").mockResolvedValue({ agents: [] } as never);
+    const create = vi.spyOn(api, "createDraftAutonomousAgent").mockReturnValue(new Promise(() => {}) as never);
+    const router = createMemoryRouter([{ path: "/autonomous", element: <Autonomous /> }], {
+      initialEntries: ["/autonomous"],
+    });
+    render(<RouterProvider router={router} />);
+    const button = await screen.findByRole("button", { name: /Create agent/ });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });

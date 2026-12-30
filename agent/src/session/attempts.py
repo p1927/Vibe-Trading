@@ -92,6 +92,8 @@ class AttemptRunner:
                 prompt=attempt.prompt, background_wake=attempt.background_wake,
                 status=attempt.status.value,
                 run_dir=attempt.run_dir,
+                summary=format_result_message(attempt),
+                error=attempt.error,
                 pending_inputs=(self.list_pending_inputs(session_id)
                                 if attempt.status == AttemptStatus.CANCELLED else None),
             )

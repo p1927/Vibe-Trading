@@ -74,6 +74,7 @@ export function Scheduled() {
   const locale = i18n.language;
 
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
+  const [executorRevision, setExecutorRevision] = useState(0);
   const [params, setParams] = useSearchParams();
   const view = params.has("task") ? "tasks" : params.has("job") ? "schedule" : params.get("view");
   // `section` is the Prediction panel's deep link into the Jobs view.
@@ -502,9 +503,10 @@ export function Scheduled() {
         refresh={refresh}
         showJobs={panel === "jobs"}
         formatNextRun={(run) => t("scheduled.nextRun", { when: formatInZone(run.next_run_at, displayZone(run), locale) })}
+        onExecutorChange={() => setExecutorRevision((n) => n + 1)}
       />
       <div id="automation-tracking" hidden={panel === "tasks" || panel === "jobs"}>
-        <AutomationPanel scheduleOnly={panel === "schedule"} />
+        <AutomationPanel scheduleOnly={panel === "schedule"} reloadKey={executorRevision} />
       </div>
       <div id="automation-schedule" className="space-y-5" hidden={panel !== "schedule"}>
         <form ref={composer} onSubmit={handleSubmit} className="space-y-4 rounded-xl border bg-card p-5">

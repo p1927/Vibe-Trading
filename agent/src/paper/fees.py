@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from backtest.engines.india_equity import INDIA_FEE_KEYS, india_fee_components
+from backtest.india_market_bridge import bse_exchange_txn
 
 _CONFIG = yaml.safe_load(Path(__file__).with_name("fees.yaml").read_text(encoding="utf-8"))
 _CENT = Decimal("0.01")
@@ -71,7 +72,7 @@ def snapshot(schedule: str, market: str, overrides: dict) -> dict:
     return {"schedule": schedule, "overrides": {key: str(value) for key, value in values.items()}}
 
 
-def effective_terms(params: dict, market: str, day: date) -> dict:
+def effective_terms(params: dict, market: str, day: date, symbol: str = "") -> dict:
     """Resolve the order snapshot and date-effective rates before fill-specific exemptions."""
     schedule = params["schedule"]
     resolved = schedule_defaults(schedule, market)
@@ -79,6 +80,8 @@ def effective_terms(params: dict, market: str, day: date) -> dict:
         if period["from"] > day:
             break
         resolved.update({key: value for key, value in period.items() if key != "from"})
+    if market == "in" and (bse := bse_exchange_txn(symbol, day)) is not None:
+        resolved["in_exchange_txn"] = str(bse)
     resolved.update(params["overrides"])
     if market == "us" and "us_terms" in params:
         resolved.update(params["us_terms"])
@@ -92,7 +95,7 @@ def effective_terms(params: dict, market: str, day: date) -> dict:
 
 def calculate(params: dict, market: str, day: date, side: str,
               quantity: int | Decimal, price: Decimal, *, is_etf: bool = False,
-              order_notional: Decimal | None = None) -> Fee:
+              order_notional: Decimal | None = None, symbol: str = "") -> Fee:
     """Calculate one execution using date-effective terms and the order snapshot.
 
     Args:
@@ -104,12 +107,13 @@ def calculate(params: dict, market: str, day: date, side: str,
         price: Decimal execution price.
         is_etf: Apply fund-specific statutory exemptions.
         order_notional: Exact price times quantity summed over a split order.
+        symbol: Traded code; an India ``.BO`` share pays the BSE transaction rate.
 
     Returns:
         Fee total in minor units and its component breakdown.
     """
     schedule = params["schedule"]
-    resolved = effective_terms(params, market, day)
+    resolved = effective_terms(params, market, day, symbol)
     fee = _fee_components(resolved, market, side, quantity, price, is_etf=is_etf,
                           whole_stamp=schedule == "legacy_v1", order_notional=order_notional)
     multiplier = decimal(params.get("execution_cost_multiplier", 1))

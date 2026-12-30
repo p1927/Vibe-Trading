@@ -132,8 +132,10 @@ def test_risk_tool_measures_mixed_calendars_between_shared_dates():
             "SPY": pd.Series(equity, index=weekdays),
         }
     )
-    shared.index = shared.index.strftime("%Y-%m-%d")
-    expected = compute_risk_xray(shared, {"BTC-USDT": 0.5, "SPY": 0.5})
+    # A dated index: the tool's string labels must annualise by the same span.
+    expected = compute_risk_xray(
+        shared, {"BTC-USDT": 0.5, "SPY": 0.5}, periods_per_year=None
+    )
     tool = PortfolioRiskXrayTool(data_fetcher=lambda **kwargs: dict(quotes))
     actual = json.loads(
         tool.execute(symbols=["BTC-USDT", "SPY"], start_date="2026-01-01", end_date="2026-05-01")

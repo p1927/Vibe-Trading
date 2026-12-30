@@ -601,6 +601,15 @@ def run_index_prediction_post_close_job(config: dict[str, Any] | None = None) ->
     if any(isinstance(step, dict) and step.get("status") == "error"
            for name, step in summary.items() if name != "nse_browser"):
         summary["had_errors"] = True
+    # A partial step (or a failed vendor refresh) is `degraded`: completed, reason shown on the job, no auto-pause.
+    incomplete = [
+        f"{name}: {step.get('error') or step.get('reason') or step['status']}"
+        for name, step in summary.items()
+        if isinstance(step, dict) and step.get("status") in {"partial", "degraded", "error"}
+    ]
+    if incomplete:
+        summary["status"] = "degraded"
+        summary["reason"] = "; ".join(incomplete)
     return summary
 
 
@@ -675,7 +684,13 @@ def run_quantile_forecast_ledger_push_job(config: dict[str, Any] | None = None) 
         return {"status": "error", "error": str(exc)}
 
     rows_appended = push_forecast_to_ledger(result)
-    return {"status": "ok", "rows_appended": rows_appended, "as_of_date": result.get("as_of_date")}
+    summary = {"status": "ok", "rows_appended": rows_appended, "as_of_date": result.get("as_of_date")}
+    skipped = result.get("skipped_horizons")
+    if skipped:
+        summary["status"] = "degraded"
+        summary["skipped_horizons"] = skipped
+        summary["reason"] = "horizons skipped: " + "; ".join(f"{h}d: {why}" for h, why in skipped.items())
+    return summary
 
 
 def run_forecast_engine_refresh_job(

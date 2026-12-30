@@ -119,3 +119,18 @@ def test_register_default_index_jobs_includes_quantile_forecast_ledger_push(tmp_
     assert job.config["job_type"] == index_jobs.JOB_TYPE_QUANTILE_FORECAST_LEDGER_PUSH
     assert job.status == JobStatus.PENDING
     assert job.timezone == "Asia/Kolkata"
+
+
+def test_skipped_horizons_make_the_run_degraded(monkeypatch):
+    from trade_integrations.quantile_forecast import forecast, ledger_bridge
+
+    monkeypatch.setattr(
+        forecast, "forecast_nifty_range", lambda **_: {"skipped_horizons": {14: "too few rows"}}
+    )
+    monkeypatch.setattr(ledger_bridge, "push_forecast_to_ledger", lambda result: 1)
+
+    summary = index_jobs.run_quantile_forecast_ledger_push_job({})
+
+    assert summary["status"] == "degraded"
+    assert summary["reason"] == "horizons skipped: 14d: too few rows"
+    assert not summary.get("had_errors")

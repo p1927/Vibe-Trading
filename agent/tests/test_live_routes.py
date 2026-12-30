@@ -329,3 +329,17 @@ def test_unparseable_mandate_expiry_reads_as_expired(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(store, "load_mandate", lambda broker: SimpleNamespace(
         schema_version=MANDATE_SCHEMA_VERSION, consent=future, hard_caps=caps, universe=universe))
     assert live_routes._active_mandate_state("robinhood").expired is False
+
+
+def test_resume_does_not_clear_a_trip_newer_than_the_one_on_screen(client: TestClient) -> None:
+    client.post("/live/halt", json={"reason": "first"})
+    seen = client.get("/live/status").json()["halt"]["tripped_at"]
+    client.post("/live/halt", json={"reason": "second"})
+
+    stale = client.post("/live/resume", json={"seen_tripped_at": seen})
+    assert stale.status_code == 409
+    assert client.get("/live/status").json()["global_halted"] is True
+
+    current = client.get("/live/status").json()["halt"]["tripped_at"]
+    assert client.post("/live/resume", json={"seen_tripped_at": current}).status_code == 200
+    assert client.get("/live/status").json()["global_halted"] is False

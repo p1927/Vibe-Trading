@@ -828,3 +828,14 @@ def test_summary_rejects_inconsistent_position_proof(monkeypatch, change):
     report = service.check_connection(PROFILE, **CREDS)
     summary = diagnostic_summary(service.profile_by_id(PROFILE), {**report, **change})
     assert summary["status"] == summary["connection_state"] == "error"
+
+
+@pytest.mark.parametrize(
+    "broker, shown", [("stock_simulator", "Stock Simulator"), ("fyers", "Fyers")]
+)
+def test_broker_without_a_charge_preset_keeps_its_own_name(monkeypatch, broker, shown):
+    """The default charge preset (INDmoney) must never name the logged-in broker."""
+    monkeypatch.setattr(
+        sdk, "_post", lambda cfg, endpoint, **_: {"data": {"broker": broker}}
+    )
+    assert sdk._broker_meta(_config())["broker_display"] == shown

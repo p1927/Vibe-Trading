@@ -55,12 +55,14 @@ interface SchedulerOpsProps {
   /** True on the Jobs panel; the executor banner and read failures show on every panel. */
   showJobs: boolean;
   formatNextRun: (run: ScheduledRun) => string;
+  /** The executor was resumed or stopped here. */
+  onExecutorChange?: () => void;
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Fork operations surface of /scheduled: executor resume/pause, cross-service registry and the Jobs view. */
-export function SchedulerOps({ runs, refresh, showJobs, formatNextRun }: SchedulerOpsProps) {
+export function SchedulerOps({ runs, refresh, showJobs, formatNextRun, onExecutorChange }: SchedulerOpsProps) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const activeSection = params.get("section") || "all";
@@ -108,6 +110,7 @@ export function SchedulerOps({ runs, refresh, showJobs, formatNextRun }: Schedul
     setExecutorBusy(true);
     try {
       await (action === "resume" ? api.resumeScheduler() : api.pauseScheduler());
+      onExecutorChange?.();
       await readSecondary();
       await refresh();
     } catch (error) {

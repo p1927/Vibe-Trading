@@ -645,6 +645,10 @@ export function Agent(props: AgentProps = {}) {
         if (start?.ts) turnMeta.startedAt = start.ts * 1000;
         historyMeta[item.turn_id] = turnMeta;
       }
+      // A still-running turn keeps its start too: the replayed stream may no longer carry `run.started`.
+      for (const [turnId, start] of starts) {
+        if (!historyMeta[turnId] && start.ts) historyMeta[turnId] = { startedAt: start.ts * 1000 };
+      }
       if (genRef.current !== gen) return false;
       useAgentStore.setState((state) => {
         const turnMeta = { ...historyMeta };
@@ -784,7 +788,7 @@ export function Agent(props: AgentProps = {}) {
       const startedAtNumber = Number(startedAtSec);
       const startedAt = Number.isFinite(startedAtNumber) && startedAtNumber > 0
         ? startedAtNumber * 1000
-        : undefined;
+        : store.turnMeta[turnId]?.startedAt;
       if (!current) {
         store.startActivity(turnId || `pending-${Date.now()}`, startedAt);
       } else if (

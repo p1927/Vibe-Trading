@@ -40,11 +40,12 @@ function GlobalHaltBanner({ halt, onResumed }: { halt: LiveStatus["halt"]; onRes
     if (resuming) return;
     setResuming(true);
     try {
-      await api.resumeLive();
+      await api.resumeLive(undefined, undefined, halt?.tripped_at ?? undefined);
       toast.success("Kill switch cleared");
       onResumed();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to clear the kill switch");
+      onResumed(); // a newer trip is shown before it can be cleared
     } finally {
       setResuming(false);
     }
@@ -309,13 +310,21 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
     }
   };
 
-  const handleResume = async (id: string) => {
+  const handleResume = async (id: string, seenHalt?: string) => {
     try {
-      const result = await api.resumeAutonomousAgent(id);
+      const result = await api.resumeAutonomousAgent(id, seenHalt);
       if (result.halt_cleared) toast.success(`Trading halt lifted (was: ${result.halt_cleared})`);
       if (result.warning) toast.warning(result.warning, { duration: Infinity, closeButton: true });
       await load();
     } catch (err) {
+      const halt = err instanceof ApiError && err.status === 409 ? (err.detail as { halt_reason?: string })?.halt_reason : undefined;
+      if (halt) {
+        // Halted since this screen loaded: show it, and lift it only if the operator says so.
+        await load();
+        const lift = await confirm({ title: "Trading is halted", description: `${halt}. Lift this halt and resume?`, confirmLabel: "Lift and resume", tone: "destructive" });
+        if (lift) await handleResume(id, halt);
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "Resume failed");
     }
   };
@@ -543,7 +552,9 @@ export function AutonomousAgentHub({ onCreateAgent }: Props) {
             onOpen={() => openAgent(agent)}
             onPause={agent.status === "running" ? () => handlePause(agent.id) : undefined}
             onResume={
-              agent.status === "paused" || agent.trading_halted ? () => handleResume(agent.id) : undefined
+              agent.status === "paused" || agent.trading_halted
+                ? () => handleResume(agent.id, agent.trading_halted ? (agent.trading_halt_reason ?? "halted") : undefined)
+                : undefined
             }
             onDelete={() => void handleDelete(agent)}
           />

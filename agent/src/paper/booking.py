@@ -57,6 +57,7 @@ def book(ledger, account, order, day, instant, price, source) -> bool:
         qty,
         price,
         is_etf=bool(order["is_etf"]),
+        symbol=symbol,
     )
     cash = ledger.cash(account_id, currency)
     positions = positions_for(db, account_id, symbol)

@@ -22,6 +22,7 @@ broker schedule before relying on absolute cost figures:
   - STT: 0.1% on buy + 0.1% on sell (bilateral)             [in_stt]
   - Exchange transaction charge: NSE 0.00307% with the
     investor protection levy, from 2026-03-01 (bilateral)     [in_exchange_txn]
+    A ``.BO`` share pays the BSE rate of the bar's day unless ``in_exchange_txn`` is configured
   - SEBI turnover fee: ₹10/crore = 0.0001% (bilateral)      [in_sebi_fee]
   - Stamp duty: 0.015% on buy only                          [in_stamp_duty]
   - GST: 18% on (brokerage + exchange txn + SEBI fee)       [in_gst]
@@ -34,6 +35,7 @@ import pandas as pd
 
 from backtest.engines.base import BaseEngine, bar_date as _bar_date
 from backtest.engines.china_a import _blocked_by_limit
+from backtest.india_market_bridge import bse_exchange_txn
 
 
 class IndiaEquityEngine(BaseEngine):
@@ -61,6 +63,7 @@ class IndiaEquityEngine(BaseEngine):
         self.in_stamp_duty: float = config.get("in_stamp_duty", 0.00015)
         self.in_gst: float = config.get("in_gst", 0.18)
         self.in_dp_charge: float = config.get("in_dp_charge", 0.0)
+        self._txn_configured: bool = "in_exchange_txn" in config
 
     def can_execute(self, symbol: str, direction: int, bar: pd.Series) -> bool:
         """India delivery execution rules.
@@ -90,6 +93,10 @@ class IndiaEquityEngine(BaseEngine):
         """
         is_buy = (direction > 0) if is_open else (direction < 0)
         rates = {key: getattr(self, key) for key in INDIA_FEE_KEYS}
+        if not self._txn_configured:
+            day = self._bar_ts.date() if self._bar_ts is not None else None
+            if (bse := bse_exchange_txn(self._active_symbol, day)) is not None:
+                rates["in_exchange_txn"] = bse
         return sum(india_fee_components(rates, size * price, is_buy).values())
 
     def apply_slippage(self, price: float, direction: int) -> float:

@@ -1,7 +1,7 @@
 import { sessionTitle } from "@/lib/presentation/sessionTitle";
 import { userError } from "@/lib/presentation/errors";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Ellipsis, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +14,10 @@ export const SessionList = memo(function SessionList({ sessions, activeSessionId
   sessions: SessionItem[]; activeSessionId: string | null; streamingSessionId: string | null; onNavigate: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  // Read after the await: the user may have opened another conversation meanwhile.
+  const activeRef = useRef(activeSessionId);
+  activeRef.current = activeSessionId;
   const pendingSessionActions = useRef(new Set<string>());
   const [menuTarget, setMenuTarget] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
@@ -26,6 +30,7 @@ export const SessionList = memo(function SessionList({ sessions, activeSessionId
     try {
       await useSessionsStore.getState().remove(sid);
       setDeleteTarget(null);
+      if (sid === activeRef.current) navigate("/");
     } catch (error) {
       toast.error(userError(error, t("topbar.deleteFailed")));
     } finally {

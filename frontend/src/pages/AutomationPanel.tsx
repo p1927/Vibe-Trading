@@ -49,10 +49,13 @@ export function AutomationPanel({
   account,
   scheduleOnly = false,
   updated,
+  reloadKey = 0,
 }: {
   account?: string;
   scheduleOnly?: boolean;
   updated?: () => void;
+  /** Bumped by the page when something else changed the scheduler, so the status is re-read at once. */
+  reloadKey?: number;
 }) {
   const { t } = useTranslation();
   const [offset, setOffset] = useState(0);
@@ -111,7 +114,7 @@ export function AutomationPanel({
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", focus);
     };
-  }, [account, revision, offset]);
+  }, [account, revision, offset, reloadKey]);
   async function pauseResearch(paused: boolean) {
     setBusy("research");
     try {

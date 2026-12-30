@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { Agent } from "../Agent";
 import { useAgentStore } from "@/stores/agent";
 import { useSessionsStore } from "@/stores/sessions";
+import { api } from "@/lib/api";
 
 // Regression test for: the "Working · 51s · 12 steps" elapsed clock restarting
 // at 0s when the user navigates to another tab (Runtime, Scheduled, …) and
@@ -455,4 +456,26 @@ describe("Agent completion trusts the backend's attempt start", () => {
     } finally { vi.useRealTimers(); }
   });
 
+
+  it("resumes the clock from the thread's turn_start after a full reload", async () => {
+    const startedAtSec = Math.floor(Date.now() / 1000) - 51;
+    const spy = vi.spyOn(api, "getSessionThread").mockResolvedValue({
+      items: [{ seq: 1, turn_id: "attempt-4", ts: startedAtSec, type: "turn_start", prompt: "hi" }],
+      cursor: 1,
+      has_more: false,
+    });
+    const router = createMemoryRouter(
+      [{ path: "/", element: <Agent /> }],
+      { initialEntries: ["/?session=session-one"] },
+    );
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(sseMock.connect).toHaveBeenCalled());
+
+    // The replayed stream has rotated past run.started: only item events arrive.
+    act(() => {
+      latestHandlers()["item.delta"]({ turn_id: "attempt-4", kind: "text.delta", seq: 2, delta: "x" });
+    });
+    expect(useAgentStore.getState().activity?.startedAt).toBe(startedAtSec * 1000);
+    spy.mockRestore();
+  });
 });

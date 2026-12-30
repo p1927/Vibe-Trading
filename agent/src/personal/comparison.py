@@ -697,6 +697,7 @@ def _execution_cash(cash, fills):
         expected = calculate(
             params, fill["market"], date.fromisoformat(fill["session_date"]), fill["side"],
             fill["qty"], price, is_etf=bool(fill["is_etf"]),
+            symbol=fill["symbol"] if fill["market"] == "in" else "",
         )
         if (price <= 0 or min(amounts.values()) < 0 or expected.total != fee
                 or expected.breakdown != amounts):

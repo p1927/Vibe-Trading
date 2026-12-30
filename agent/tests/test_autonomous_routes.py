@@ -519,3 +519,26 @@ def test_unavailable_halt_store_is_a_503_naming_why(client, monkeypatch, method,
 
     assert response.status_code == 503
     assert "halt state is unknown" in response.json()["detail"]
+
+
+def test_resume_lifts_only_the_halt_the_screen_showed(client, monkeypatch):
+    """A stale "paused" card must not lift a loss halt set since it loaded."""
+    from trade_integrations.autonomous_agents import proposals
+
+    monkeypatch.setattr("nautilus_openalgo_bridge.risk_state.halt_reason", lambda agent_id=None: "daily loss")
+    resumed: list[str] = []
+
+    def _resume(agent_id):
+        resumed.append(agent_id)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(proposals, "_resume_autonomous_agent", _resume)
+    for seen in (None, "an older halt"):
+        with pytest.raises(proposals.HaltNotSeen):
+            proposals.resume_autonomous_agent("aa_x", seen_halt=seen)
+    assert resumed == []
+
+    response = client.post("/autonomous-agents/aa_x/resume")
+    assert response.status_code == 409
+    assert response.json()["detail"]["halt_reason"] == "daily loss"
+    assert resumed == []

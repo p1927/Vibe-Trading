@@ -78,6 +78,9 @@ class LiveHaltRequest(BaseModel):
     broker: Optional[str] = Field(None, max_length=64)
     reason: str = Field("user requested halt", max_length=500)
     session_id: Optional[str] = None
+    seen_tripped_at: Optional[str] = Field(
+        None, max_length=64, description="Clear only: the trip the operator's screen showed; a newer one is not cleared"
+    )
 
 
 class LiveAuthorizeRequest(BaseModel):
@@ -1128,10 +1131,20 @@ def register_live_routes(
     @app.post("/live/resume", dependencies=[Depends(require_auth)])
     async def resume_live_endpoint(payload: LiveHaltRequest):
         """Clear the live kill switch (privileged surface action, Consent §4)."""
-        from src.live.halt import clear_halt
+        from src.live.halt import broker_halt_path, clear_halt, halt_path, halt_version, read_halt
 
         try:
-            cleared = clear_halt(broker=payload.broker)
+            expected = None
+            if payload.seen_tripped_at:
+                path = broker_halt_path(payload.broker) if payload.broker else halt_path()
+                expected = halt_version(path) if path.exists() else None
+                standing = (read_halt(broker=payload.broker) or {}).get("tripped_at")
+                if standing and standing != payload.seen_tripped_at:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="The kill switch was tripped again since this screen loaded. Reload, then clear it.",
+                    )
+            cleared = clear_halt(broker=payload.broker, expected=expected)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
