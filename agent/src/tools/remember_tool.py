@@ -9,8 +9,9 @@ from src.tools.tool_errors import status_error as _error
 from src.agent.tools import BaseTool
 from src.memory import journal
 from src.memory.recall import mentioned_symbols, relevant_notes
-from src.memory.store import KINDS, MemoryRefused, MemoryStore, utc_now
+from src.memory.store import KINDS, MemoryRefused, MemoryStore, first_sentence, utc_now
 from src.memory.theses import get_thesis, list_theses, review_theses, save_thesis
+from src.security.scanner import mark_untrusted, neutralize_special_tokens
 
 
 class RememberTool(BaseTool):
@@ -67,15 +68,19 @@ class RememberTool(BaseTool):
     }
     repeatable = True
 
-    def __init__(self, memory: MemoryStore | None = None, agent_id: str | None = None) -> None:
+    def __init__(
+        self, memory: MemoryStore | None = None, agent_id: str | None = None, unattended: bool = False,
+    ) -> None:
         """Initialize RememberTool.
 
         Args:
             memory: Memory store (created on first use when omitted).
             agent_id: Autonomous agent this session belongs to, tagged onto saved notes.
+            unattended: A scheduled run: what it saves is labelled untrusted web data.
         """
         self._memory = memory
         self._agent_id = agent_id
+        self._unattended = unattended
 
     @property
     def memory(self) -> MemoryStore:
@@ -112,19 +117,33 @@ class RememberTool(BaseTool):
     def _save(self, kwargs: dict) -> str:
         from src.providers.session_context import current_llm_session_id
 
+        content, description = str(kwargs.get("content") or ""), str(kwargs.get("description") or "")
+        name, kind = str(kwargs.get("name") or ""), str(kwargs.get("kind") or "context")
+        if self._unattended:
+            if kind in ("preference", "rule"):  # standing instructions, not findings
+                raise MemoryRefused(
+                    "an unattended run cannot save a preference or rule; save a finding as fact, view or context"
+                )
+            # The index shows the description: take it from the text, not from the label.
+            name = neutralize_special_tokens(name)
+            description = mark_untrusted(description.strip() or first_sentence(content))
+            content = mark_untrusted(content)
         path = self.memory.save(
-            str(kwargs.get("name") or ""), str(kwargs.get("content") or ""), str(kwargs.get("kind") or "context"),
-            description=str(kwargs.get("description") or ""), symbols=kwargs.get("instruments") or (),
+            name, content, kind,
+            description=description, symbols=kwargs.get("instruments") or (),
             session_id=current_llm_session_id(), agent_id=self._agent_id,
         )
-        return _ok(f"Saved: {kwargs.get('name')}", path=str(path))
+        return _ok(f"Saved: {name}", path=str(path))
 
     def _thesis(self, kwargs: dict) -> str:
         from src.providers.session_context import current_llm_session_id
 
+        reason, invalidation = str(kwargs.get("reason") or ""), str(kwargs.get("invalidation") or "")
+        if self._unattended:
+            reason, invalidation = mark_untrusted(reason), mark_untrusted(invalidation)
         thesis = save_thesis(
-            self.memory, str(kwargs.get("symbol") or ""), str(kwargs.get("reason") or ""),
-            str(kwargs.get("invalidation") or ""), status=kwargs.get("status"),
+            self.memory, str(kwargs.get("symbol") or ""), reason,
+            invalidation, status=kwargs.get("status"),
             session_id=current_llm_session_id(),
         )
         from src.memory.theses import add_months

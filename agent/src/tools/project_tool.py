@@ -18,6 +18,7 @@ from typing import Any
 
 from src.tools.tool_errors import status_error as _error
 from src.agent.tools import BaseTool, FileBoundTool
+from src.security.scanner import mark_untrusted, neutralize_special_tokens
 from src.tools.path_utils import FileRoots, safe_run_dir
 
 _IDEA_FIELDS = ("thesis", "universe", "signal_definition", "stage")
@@ -31,6 +32,37 @@ _GOVERNANCE_KEYS = (
 )
 _RULE_FIELDS = ("entry_rules", "exit_rules", "position_sizing")
 _MAX_PATH_CHARS = 500
+#: Free text an unattended run writes that later sessions read back; it is labelled.
+#: Every other string is only defanged, so ids, enums and schema inputs still match.
+_PROSE_FIELDS = ("name", "title", "question", "thesis", "signal_definition", "invalidation", "body",
+                 "reason", "position_sizing")
+
+
+def _defang(value: Any) -> Any:
+    if isinstance(value, str):
+        return neutralize_special_tokens(value)
+    if isinstance(value, dict):
+        return {key: _defang(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_defang(item) for item in value]
+    return value
+
+
+def _untrusted_args(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """An unattended run's write arguments: all defanged, the prose also labelled."""
+    args = _defang(kwargs)
+
+    def label(fields: dict, names: tuple[str, ...]) -> None:
+        for name in names:
+            text = fields.get(name)
+            if isinstance(text, str) and not text.lstrip().startswith("{"):  # a JSON document stays parseable
+                fields[name] = mark_untrusted(text)
+
+    label(args, _PROSE_FIELDS if args.get("id") else (*_PROSE_FIELDS, "subject"))  # a note series keeps its subject
+    for key, names in (("definition", _RULE_FIELDS), ("governance", ("intended_use", "limitations"))):
+        if isinstance(args.get(key), dict):
+            label(args[key], names)
+    return args
 
 
 def _ok(**payload: Any) -> str:
@@ -749,7 +781,8 @@ class ProjectWriteTool(_ProjectStoreAccess, FileBoundTool, BaseTool):
             event_callback: Host event sink (accepted like every session-bound tool; unused).
             store: Project store (tests); the shared store when None.
             source: Author of every write: ``agent`` for the model, ``user`` for
-                the REST routes and the CLI, ``mcp`` for an MCP client. Only
+                the REST routes and the CLI, ``mcp`` for an MCP client,
+                ``unattended`` for a scheduled run (its text is labelled). Only
                 ``user`` may overwrite a user-owned entry.
 
         Raises:
@@ -789,7 +822,7 @@ class ProjectWriteTool(_ProjectStoreAccess, FileBoundTool, BaseTool):
             turn = _turn()
             if turn is not None:
                 turn.check_open()
-            return handler(kwargs)
+            return handler(_untrusted_args(kwargs) if self.source == "unattended" else kwargs)
         except ProjectRefused as exc:
             return json.dumps({"status": "refused", "ok": False, "error": str(exc)}, ensure_ascii=False)
         except (KeyError, ValueError) as exc:
