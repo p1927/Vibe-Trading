@@ -1049,6 +1049,14 @@ export const TradePlanWidgetCard = memo(function TradePlanWidgetCard({
                         (displayRec.unlimited_loss ? -Infinity : (displayRec.net_max_loss ?? displayRec.max_loss))),
                 )}
               </div>
+              {!legsModified && payoffInputs && (
+                <div className="col-span-2">
+                  Breakevens:{" "}
+                  {payoffInputs.payoff.breakevens.length
+                    ? payoffInputs.payoff.breakevens.map((b) => formatInr(Math.round(b))).join(", ")
+                    : "none"}
+                </div>
+              )}
               {executeOrders.length > 0 && (
                 <div className="col-span-2">Margin required: {margin == null ? "unavailable" : formatInr(margin)}</div>
               )}

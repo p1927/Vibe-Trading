@@ -48,13 +48,21 @@ function StrategyCard({ strategy }: { strategy: RankedOptionStrategy }) {
         <div>
           {t("options.metrics.maxProfit")}{" "}
           <span className="font-medium text-foreground">
-            {payoff?.unlimited_profit ? t("options.metrics.unlimited") : formatCurrency("india_equity", strategy.max_profit ?? null)}
+            {payoff?.unlimited_profit ? t("options.metrics.unlimited") : formatCurrency("india_equity", strategy.net_max_profit ?? null)}
           </span>
         </div>
         <div>
           {t("options.metrics.maxLoss")}{" "}
           <span className="font-medium text-foreground">
-            {payoff?.unlimited_loss ? t("options.metrics.unlimited") : formatCurrency("india_equity", strategy.max_loss ?? null)}
+            {payoff?.unlimited_loss ? t("options.metrics.unlimited") : formatCurrency("india_equity", strategy.net_max_loss ?? null)}
+          </span>
+        </div>
+        <div className="col-span-2">
+          {t("options.metrics.breakevens")}{" "}
+          <span className="font-medium text-foreground">
+            {strategy.breakevens?.length
+              ? strategy.breakevens.map((b) => formatNumber(b, { maximumFractionDigits: 0 })).join(", ")
+              : t("options.metrics.none")}
           </span>
         </div>
       </div>
@@ -193,6 +201,20 @@ export function IndiaStrategyPanel({ underlying }: Props) {
               </span>
             ) : null}
           </div>
+          {data.warnings?.length ? (
+            <ul className="mb-2 text-[11px] text-amber-600 dark:text-amber-400" data-testid="india-strategy-warnings">
+              {data.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          ) : null}
+          {data.ranked_strategies.length > 0 && (
+            <p className="mb-2 text-[11px] text-muted-foreground">
+              {t("options.india.chargesNote", {
+                defaultValue: "Max profit and loss are after entry charges; exit charges are not included.",
+              })}
+            </p>
+          )}
           {data.ranked_strategies.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t("options.india.noStrategies", { defaultValue: "No ranked strategies returned." })}

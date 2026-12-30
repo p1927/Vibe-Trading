@@ -102,6 +102,17 @@ def run_hub_news_ingest_now(
                 summary=summary,
                 message=str(summary.get("pause_reason") or "News distillation pipeline is paused."),
             )
+        failed = sorted(
+            name
+            for name, stats in (summary.get("sources") or {}).items()
+            if isinstance(stats, dict) and (stats.get("error") or stats.get("errors") or stats.get("timed_out"))
+        )
+        if failed:
+            return HubStagingDrainResponse(
+                status="partial",
+                summary=summary,
+                message=f"News ingest finished, but these sources failed or timed out: {', '.join(failed)}.",
+            )
         return HubStagingDrainResponse(status="ok", summary=summary)
 
 

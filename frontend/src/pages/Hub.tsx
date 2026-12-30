@@ -880,7 +880,7 @@ export function Hub() {
     setActionError(null);
     try {
       const res = await api.runHubNewsIngest({ mode, ticker: "NIFTY" });
-      if (res.status === "paused") {
+      if (res.status === "paused" || res.status === "partial") {
         setActionError(res.message || t("hub.ingestPaused"));
       }
       await load();

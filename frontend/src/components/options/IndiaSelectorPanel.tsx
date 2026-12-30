@@ -91,6 +91,14 @@ function CandidateCard({
           </span>
         </div>
       </div>
+      <div className="mt-1 text-xs text-muted-foreground">
+        {t("options.metrics.breakevens")}{" "}
+        <span className="font-medium text-foreground">
+          {candidate.breakevens?.length
+            ? candidate.breakevens.map((b) => formatNumber(b, { maximumFractionDigits: 0 })).join(", ")
+            : t("options.metrics.none")}
+        </span>
+      </div>
       {candidate.event_risks.length > 0 && (
         <div className="mt-2 text-[11px] text-amber-600 dark:text-amber-400">
           {t("options.india.selector.eventRisk", { defaultValue: "Event risk in window:" })}{" "}
@@ -349,6 +357,18 @@ export function IndiaSelectorPanel({ underlying }: Props) {
               {data.simulated ? ` ${t("options.india.selector.simulatedChain", { defaultValue: "Simulated (replay) prices." })}` : ""}
             </p>
           ) : null}
+          {data.price_note ? (
+            <p className="mb-2 text-[11px] text-amber-600 dark:text-amber-400" data-testid="india-selector-price-note">
+              {data.price_note}
+            </p>
+          ) : null}
+          {data.candidates.length > 0 && (
+            <p className="mb-2 text-[11px] text-muted-foreground">
+              {t("options.india.chargesNote", {
+                defaultValue: "Max profit and loss are after entry charges; exit charges are not included.",
+              })}
+            </p>
+          )}
           {data.events_checked === false && (
             <div className="mt-2 mb-2 text-[11px] text-amber-600 dark:text-amber-400">
               {t("options.india.selector.eventsUnchecked", { defaultValue: "Events before expiry were not checked: no index data yet." })}

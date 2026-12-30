@@ -5461,7 +5461,10 @@ export interface IndexAccuracy {
     eval_count: number;
     hybrid_eval_count?: number | null;
     horizon_days?: number | null;
+    /** share of the same calls where the market rose */
+    up_rate?: number | null;
   } | null;
+  outcome_up_rate_walk_forward?: number | null;
   // every number but the walk-forward one: live headline forecasts settled, one per IST issue day and horizon
   sample_count?: number;
   mae_pct?: number | null;
@@ -5470,6 +5473,8 @@ export interface IndexAccuracy {
   direction_hit_rate_walk_forward?: number | null;
   direction_sample_count?: number | null;
   direction_hit_rate_14d?: number | null;
+  range_held_rate?: number | null;
+  range_sample_count?: number;
   direction_sample_count_14d?: number | null;
   outcome_up_rate?: number | null;
   outcome_up_rate_14d?: number | null;
@@ -7947,6 +7952,7 @@ export interface IndexNewsImpactReport {
     rejected_count?: number;
     rejected_skipped?: number;
     pending_count?: number;
+    staging_union_error?: string | null;
     hint?: string;
     source?: string;
   };

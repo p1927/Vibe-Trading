@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type IndexReportResponse, type ExecutionBacktestReport } from "@/lib/api";
 import { formatIst } from "@/lib/istTime";
+import { statusCodeLabel } from "@/lib/statusCodeLabels";
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(2)}%`);
 
@@ -31,7 +32,7 @@ export function ExecutionBacktestPanel() {
     <div className="rounded-xl border border-border/60 bg-card p-3 text-[11px] shadow-sm">
       {error || !report?.threshold_sweep ? (
         <p className="text-muted-foreground">
-          {error ?? (res ? res.message || report?.message || "No execution backtest yet." : "Loading…")}
+          {error ?? (res ? statusCodeLabel(res.message || report?.message || "No execution backtest yet.") : "Loading…")}
         </p>
       ) : (
         <>
