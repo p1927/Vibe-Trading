@@ -21,6 +21,10 @@ derived from message *content*, which collides across unrelated conversations
 each other). Deriving nothing and replaying the supplied history instead keeps
 conversations isolated by construction.
 
+For the same reason a request the Workspace sends twice cannot be recognised, so
+these sessions get no order, agent-write or watch tools (``no_order_tools``): a
+repeat costs a second answer, never a second order.
+
 The adapter never mutates Vibe-Trading's core components; it only orchestrates
 their public API.
 """
@@ -213,7 +217,8 @@ class OpenBBQueryAdapter:
         """
         title = user_message.strip().replace("\n", " ")[:_TITLE_MAX_CHARS]
         session = self.session_service.create_session(
-            title=f"OpenBB Workspace: {title}" if title else "OpenBB Workspace"
+            title=f"OpenBB Workspace: {title}" if title else "OpenBB Workspace",
+            config={"no_order_tools": True},
         )
         logger.info("OpenBB request -> ephemeral Vibe session %s", session.session_id)
         return session.session_id

@@ -2514,6 +2514,12 @@ export const api = {
       `/autonomous-agents/${encodeURIComponent(agentId)}/next-simulation`,
       { method: "POST", body: JSON.stringify(body) },
     ),
+  // Pause and flatten only, nothing deleted: one agent, or all of them.
+  closeAgentPositions: (agentId?: string) =>
+    request<CloseAgentPositionsResponse>(
+      `/autonomous-agents/${agentId ? `${encodeURIComponent(agentId)}/` : ""}close-positions`,
+      { method: "POST" },
+    ),
   clearAllAutonomousAgents: () =>
     request<ClearAllAutonomousAgentsResponse>("/autonomous-agents/clear-all", {
       method: "POST",
@@ -8816,6 +8822,14 @@ export interface UnownedPosition {
   product?: string;
   quantity?: number | string;
   netqty?: number | string;
+}
+
+/** "ok" only when every agent asked for was read back flat. `remaining_positions` null = unknown. */
+export interface CloseAgentPositionsResponse {
+  status: "ok" | "partial";
+  agents: Record<string, { status: "ok" | "partial"; remaining_positions: number | null; error: string | null }>;
+  unowned_positions?: UnownedPosition[];
+  book_error?: string | null;
 }
 
 export interface ClearAllAutonomousAgentsResponse {
