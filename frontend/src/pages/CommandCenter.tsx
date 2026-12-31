@@ -632,7 +632,7 @@ function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys
               rangeHigh={artifact.prediction.range?.high}
               dailyBand={dailyBand7d}
               upcomingEvents={events7d}
-              height={220}
+              height={260}
             />
           ) : (
             // A missing spot / expected return used to be drawn as a 0-level, 0% forecast.
@@ -698,8 +698,8 @@ export function CommandCenter() {
           {message}
         </div>
       ))}
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[2fr_1fr]">
-        <div className="space-y-2">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-2">
           <PnlPositionsPanel
             agents={agents}
             agentId={agentId}
@@ -725,7 +725,7 @@ export function CommandCenter() {
             failed={Boolean(legErrors.prediction)}
           />
         </div>
-        <div className="rounded-xl border border-border/60 bg-card p-2 shadow-sm">
+        <div className="min-w-0 rounded-xl border border-border/60 bg-card p-2 shadow-sm">
           <NewsImpactPanel
             horizonDays={EVENTS_HORIZON_DAYS}
             externalReport={news}

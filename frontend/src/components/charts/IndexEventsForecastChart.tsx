@@ -214,24 +214,20 @@ export function IndexEventsForecastChart({
 
     chart.setOption({
       backgroundColor: "transparent",
-      title: {
-        text: `Spot → ${horizonDays}d`,
-        left: 0,
-        top: 0,
-        padding: 0, // keeps clear of the y-axis name just below
-        textStyle: { fontSize: 10, color: t.textColor, fontWeight: 600 },
-      },
       legend: {
         type: "scroll",
         bottom: 0,
-        textStyle: { fontSize: 9, color: t.textColor },
+        itemWidth: 16,
+        itemHeight: 10,
+        textStyle: { fontSize: 11, color: t.textColor },
         data: series
           .map((s) => s.name as string)
           .filter((n) => n !== "Range low (band base)"),
       },
-      grid: { left: 56, right: 16, top: 52, bottom: 64 }, // room for the axis name above the legend
+      grid: { left: 54, right: 18, top: 12, bottom: 46 },
       tooltip: {
         trigger: "axis",
+        confine: true,
         formatter: (params: unknown) => {
           const rows = Array.isArray(params) ? params : [params];
           const day = rows[0]?.dataIndex ?? 0;
@@ -253,17 +249,14 @@ export function IndexEventsForecastChart({
       xAxis: {
         type: "category",
         data: days.map((d) => (d === 0 ? "Today" : `+${d}d`)),
-        name: "Horizon",
-        nameLocation: "middle",
-        nameGap: 28,
-        axisLabel: { fontSize: 9, color: t.textColor },
+        boundaryGap: false,
+        axisLabel: { hideOverlap: true, fontSize: 11, color: t.textColor },
       },
       yAxis: {
         type: "value",
         scale: true,
-        name: "NIFTY level",
-        nameTextStyle: { fontSize: 9, color: t.textColor },
-        axisLabel: { fontSize: 10, color: t.textColor, formatter: (v: number) => fmtLevel(v) },
+        splitNumber: 4,
+        axisLabel: { fontSize: 11, color: t.textColor, formatter: (v: number) => fmtLevel(v) },
       },
       series,
     });
@@ -296,8 +289,9 @@ export function IndexEventsForecastChart({
   }
 
   return (
-    <div className="rounded-xl border bg-card p-2 shadow-sm">
-      <div ref={ref} style={{ height }} className="w-full" />
-    </div>
+    <section className="min-w-0 rounded-lg border bg-card p-3" aria-label={`${horizonDays}-day NIFTY forecast`}>
+      <h2 className="mb-2 text-sm font-semibold">{horizonDays}-day NIFTY forecast</h2>
+      <div ref={ref} style={{ height }} className="w-full min-w-0" />
+    </section>
   );
 }
