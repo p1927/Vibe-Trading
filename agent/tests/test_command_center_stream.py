@@ -56,10 +56,58 @@ def _no_shared_news_report() -> None:
     routes._news_cache.clear()
 
 
+_real_wait = asyncio.wait
+
+
 @pytest.fixture(autouse=True)
-def _no_real_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    real_sleep = asyncio.sleep
-    monkeypatch.setattr(routes.asyncio, "sleep", lambda *_a, **_kw: real_sleep(0))
+def _deterministic_poll_ticks(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def finish_tick(tasks, **kwargs):
+        return await _real_wait(tasks)
+
+    monkeypatch.setattr(routes.asyncio, "wait", finish_tick)
+
+
+def test_slow_news_keeps_the_heartbeat_and_other_legs_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes.asyncio, "wait", _real_wait)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_TICK_SECONDS", 0.01)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_HEARTBEAT_SECONDS", 0.02)
+    monkeypatch.setattr(routes, "_COMMAND_CENTER_POSITIONS_POLL_SECONDS", 0.10)
+    monkeypatch.setattr(routes, "_attach_latest_forecast_fan", lambda *_: None)
+    monkeypatch.setattr("src.trade.hub_bridge.load_hub_plan_artifact", lambda *_: {"spot": 24000.0})
+    calls = []
+
+    def positions(agent_id):
+        calls.append(agent_id)
+        return {"count": len(calls)}
+
+    monkeypatch.setattr("nautilus_openalgo_bridge.live_pop.compute_live_pop_for_agent", positions)
+    monkeypatch.setattr(routes, "_shared_news_report", lambda _: {"items": []})
+    real_to_thread = asyncio.to_thread
+
+    async def exercise():
+        allow_news = asyncio.Event()
+
+        async def delay_news(read):
+            if getattr(read, "__name__", "") == "load_news":
+                await allow_news.wait()
+            return await real_to_thread(read)
+
+        monkeypatch.setattr(routes.asyncio, "to_thread", delay_news)
+        events = []
+        async for frame in routes._command_center_event_stream("aa_one", "NIFTY", _FakeRequest(100)):
+            event = frame.splitlines()[0]
+            assert event != "event: news_error"
+            events.append(event)
+            if events.count("event: positions") == 2 and "event: heartbeat" in events:
+                allow_news.set()
+            if event == "event: news":
+                return events
+        pytest.fail("The stream never delivered the released news")
+
+    events = asyncio.run(exercise())
+    assert "event: prediction" in events
+    assert events.count("event: positions") >= 2
+    assert "event: heartbeat" in events
 
 
 def test_first_tick_emits_all_three_legs_when_agent_id_given(monkeypatch: pytest.MonkeyPatch) -> None:
