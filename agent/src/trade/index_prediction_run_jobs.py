@@ -15,6 +15,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from trade_integrations.autonomous_agents.replay_clock import live_unless_replay_armed
+
 from src.config.accessor import get_env_config
 from src.trade import job_runner
 from src.trade.job_store import ACTIVE_STATUSES as _ACTIVE_STATUSES
@@ -211,6 +213,7 @@ class _NeverRaised(Exception):
     ``except Exception``, not die as an ``UnboundLocalError`` in the except clause itself)."""
 
 
+@live_unless_replay_armed()
 def run_worker(job_id: str) -> None:
     """Blocking worker — run in subprocess or background thread."""
     job = _get_job_record(job_id)

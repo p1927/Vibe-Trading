@@ -46,8 +46,17 @@ def test_degraded_reason_helper(artifact, expected):
     assert _index_artifact_degraded_reason(artifact) == expected
 
 
-def _get(artifact: dict) -> object:
-    with patch("src.trade.hub_bridge.load_hub_plan_artifact", return_value=artifact), patch(
+def _get(artifact: dict, reason: str = "market_closed_fallback", *, expect_live: bool = True) -> object:
+    from trade_integrations.autonomous_agents.replay_clock import in_live_agent_scope
+
+    def load(*_args):
+        assert in_live_agent_scope() is expect_live
+        return artifact
+
+    with patch(
+        "trade_integrations.stock_simulator.integration.simulator_status",
+        return_value={"mode": "replay", "reason": reason},
+    ), patch("src.trade.hub_bridge.load_hub_plan_artifact", side_effect=load), patch(
         "src.trade.hub_bridge.prefetch_index_hub_plan",
         side_effect=AssertionError("cached artifact exists; must not prefetch"),
     ), patch("src.api.trade_routes._attach_latest_forecast_fan", return_value=None):
@@ -66,3 +75,7 @@ def test_get_index_prediction_ready_artifact_has_no_degraded_reason():
     resp = _get(_artifact("ready"))
     assert resp.status == "ok"
     assert resp.degraded_reason is None
+
+
+def test_explicit_replay_keeps_the_prediction_read_on_the_replay_clock():
+    assert _get(_artifact("ready"), reason="explicit", expect_live=False).status == "ok"

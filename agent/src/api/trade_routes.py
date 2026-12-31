@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from src.api.helpers import armed_replay, bad_gateway_on_error, is_unsafe_path_component, redacted_error_detail, safe_path_component
 from src.api.security import require_local_or_auth
+from trade_integrations.autonomous_agents.replay_clock import live_unless_replay_armed
 from trade_integrations.trade_widgets.store import load_trade_widget
 
 logger = logging.getLogger(__name__)
@@ -1190,6 +1191,7 @@ def _no_index_research_message(key: str) -> str:
 
 
 @trade_router.get("/index-prediction", response_model=IndexPredictionResponse)
+@live_unless_replay_armed()
 def get_index_prediction(
     ticker: str = "NIFTY",
     horizon_days: int | None = None,

@@ -688,7 +688,7 @@ export function Prediction() {
           predictionMode={predictionMode}
           onGoToAnalysis={() => setPredictionMode("analysis")}
         />
-        <ReplayBanner />
+        <ReplayBanner showSettledForecast />
         <div className="flex flex-wrap items-center gap-1 whitespace-nowrap rounded-xl border border-border/60 bg-card/40 p-1">
           <button
             type="button"

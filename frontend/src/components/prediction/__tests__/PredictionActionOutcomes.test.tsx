@@ -37,6 +37,15 @@ describe("Prediction tab actions that answer 200 without doing the work", () => 
 describe("replay on the Prediction tab", () => {
   beforeEach(() => vi.restoreAllMocks());
 
+  it("keeps the after-hours forecast on settled data while the simulator replays", async () => {
+    vi.spyOn(api, "getReplayStatus").mockResolvedValue({
+      status: "ok",
+      replay: { mode: "replay", mode_reason: "market_closed_fallback", clock: { sim_now: "2026-12-31T05:30:00Z" } },
+    } as never);
+    render(<ReplayBanner showSettledForecast />);
+    expect(await screen.findByRole("status")).toHaveTextContent("forecast uses the latest available settled data");
+  });
+
   it("names the replayed instant in IST", async () => {
     vi.spyOn(api, "getReplayStatus").mockResolvedValue({
       status: "ok",

@@ -6,7 +6,7 @@ import { formatIst } from "@/lib/istTime";
 const POLL_MS = 15_000;
 
 /** While the simulator replays, the page's figures are of a past instant: say which, in IST. */
-export function ReplayBanner() {
+export function ReplayBanner({ showSettledForecast = false }: { showSettledForecast?: boolean } = {}) {
   const [text, setText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,7 +21,9 @@ export function ReplayBanner() {
           const at = formatIst(replay.clock?.sim_now);
           setText(
             replay.mode_reason === "market_closed_fallback"
-              ? `Market closed: the simulator is replaying, so the figures here are as of ${at}, not live.`
+              ? showSettledForecast
+                ? "Market closed. The forecast uses the latest available settled data. Simulator quotes may still show replay."
+                : `Market closed: the simulator is replaying, so the figures here are as of ${at}, not live.`
               : `Replay: this page is as of ${at}, not live. Later data and live-only actions are off.`,
           );
         })
@@ -32,7 +34,7 @@ export function ReplayBanner() {
       live = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [showSettledForecast]);
 
   if (!text) return null;
   return (
