@@ -1,6 +1,7 @@
-import { Line, LineChart, ReferenceLine, ResponsiveContainer } from "recharts";
+import { Line, LineChart, ReferenceLine, ResponsiveContainer, YAxis } from "recharts";
 import { cn } from "@/lib/utils";
 import { formatSignedPercent } from "@/lib/formatters";
+import { indexSparklineDomain } from "./indexCardData";
 
 export interface IndexCardProps {
   name: string;
@@ -9,6 +10,10 @@ export interface IndexCardProps {
   changePct: number | null;
   /** Closing/last-traded values, oldest first — rendered as a chromeless sparkline. */
   sparkline: number[];
+  /** Trading date of the displayed close, if available. */
+  asOfDay?: string;
+  /** Undefined for non-index cards. Null means the prior session close is unavailable. */
+  previousClose?: number | null;
   /** Short freshness label, e.g. "LIVE" or "EOD". */
   badge?: string;
   loading?: boolean;
@@ -32,13 +37,14 @@ function fmtChange(v: number | null): string {
 
 /** Compact ticker card: name, price, change, and a chromeless sparkline —
  * the "quick glance" style used by the market-overview strip this mirrors. */
-export function IndexCard({ name, price, change, changePct, sparkline, badge, loading, error }: IndexCardProps) {
+export function IndexCard({ name, price, change, changePct, sparkline, asOfDay, previousClose, badge, loading, error }: IndexCardProps) {
   // No previous close means an unknown change: neutral, never a green "up".
   const known = change != null && Number.isFinite(change);
   const up = known && change >= 0;
   const color = !known ? "#6b7280" : up ? "#16a34a" : "#dc2626";
-  const points = sparkline.map((v, i) => ({ i, v }));
-  const baseline = sparkline.length > 0 ? sparkline[0] : undefined;
+  const points = sparkline.filter(Number.isFinite).map((value) => ({ value }));
+  const isIndex = previousClose !== undefined;
+  const pct = formatSignedPercent(changePct, 2, "");
 
   return (
     <div className="rounded-xl border bg-card p-3">
@@ -46,7 +52,7 @@ export function IndexCard({ name, price, change, changePct, sparkline, badge, lo
         <p className="text-sm font-semibold">{name}</p>
         {badge && !error && (
           <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">
-            {badge}
+            {badge}{asOfDay && <> · <time dateTime={asOfDay}>{asOfDay}</time></>}
           </span>
         )}
       </div>
@@ -57,17 +63,22 @@ export function IndexCard({ name, price, change, changePct, sparkline, badge, lo
       ) : (
         <>
           <p className="mt-1 text-lg font-semibold tabular-nums">{fmtPrice(price)}</p>
-          <p className={cn("text-xs tabular-nums", !known ? "text-muted-foreground" : up ? "text-emerald-600" : "text-red-600")}>
-            {fmtChange(change)} {formatSignedPercent(changePct, 2, "")}
+          <p
+            className={cn("text-xs tabular-nums", !known ? "text-muted-foreground" : up ? "text-emerald-600" : "text-red-600")}
+            title={isIndex && previousClose != null ? `Previous trading close: ${fmtPrice(previousClose)}` : undefined}
+          >
+            {isIndex && <span className="sr-only">Daily change: </span>}
+            {fmtChange(change)}{isIndex && known ? " pts" : ""}{pct ? (isIndex ? ` (${pct})` : ` ${pct}`) : ""}
           </p>
           {points.length > 1 && (
-            <div className="mt-2 h-10 w-full">
+            <div className="mt-2 h-10 w-full" role="img" aria-label={`${name} price history`}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={points} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-                  {baseline != null && (
-                    <ReferenceLine y={baseline} stroke="currentColor" strokeDasharray="2 3" className="text-muted-foreground/40" />
+                  <YAxis type="number" hide domain={indexSparklineDomain(points)} allowDataOverflow />
+                  {previousClose != null && Number.isFinite(previousClose) && (
+                    <ReferenceLine y={previousClose} ifOverflow="hidden" stroke="currentColor" strokeDasharray="2 3" className="text-muted-foreground/40" />
                   )}
-                  <Line type="monotone" dataKey="v" stroke={color} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                  <Line type="linear" dataKey="value" stroke={color} strokeWidth={1.5} dot={false} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>

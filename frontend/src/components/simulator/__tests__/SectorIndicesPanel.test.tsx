@@ -63,6 +63,8 @@ describe("SectorIndicesPanel", () => {
     // Headline entry (SPX) should NOT appear as a card here — GlobalMarketsPanel already shows it.
     await waitFor(() => expect(screen.getByText("Technology Sector (XLK)")).toBeInTheDocument());
     expect(screen.queryByText("S&P 500 Index")).not.toBeInTheDocument();
+    expect(screen.getByText("2024-05-02")).toBeInTheDocument();
+    expect(screen.getByTitle("Previous trading close: 100")).toHaveTextContent("+5 pts (+5.00%)");
 
     await waitFor(() => expect(screen.getByText("NSE:RELIANCE")).toBeInTheDocument());
     expect(screen.getByText("Energy")).toBeInTheDocument();
