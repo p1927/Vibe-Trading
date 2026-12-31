@@ -16,6 +16,7 @@ from src.api.security import require_auth
 from src.data_gateway import calendars
 from src.tools.stock_news_tool import StockNewsTool
 from src.tools.symbol_search_tool import SymbolSearchTool
+from trade_integrations.autonomous_agents.replay_clock import live_unless_replay_armed
 
 router = APIRouter(prefix="/api/market", dependencies=[Depends(require_auth)])
 _ZONES = {
@@ -146,6 +147,7 @@ def _headline(row, provider):
                 source=source.strip()[:120] if isinstance(source, str) and source.strip() else parts.hostname)
 
 
+@live_unless_replay_armed()
 def _hub_news(code):
     """Indian headlines from the hub's news store (replay-aware); the vendor search has no India feed."""
     from trade_integrations.dataflows.news_hub_bridge.replay_gate import current_headlines

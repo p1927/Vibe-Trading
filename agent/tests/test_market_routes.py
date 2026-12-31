@@ -179,3 +179,20 @@ def test_china_clock_reads_the_published_year_beyond_the_vendor_calendar():
     # 2027-01-01 is a Friday the State Council closes; exchange_calendars records XSHG only to 2026.
     changes, estimated = market._transitions("a_share", date(2027, 1, 1))
     assert changes[0][0].date() == date(2027, 1, 4) and not estimated
+
+def test_news_is_current_after_hours_but_historical_during_explicit_replay(client, monkeypatch):
+    from trade_integrations.autonomous_agents.replay_clock import in_live_agent_scope
+    from trade_integrations.dataflows.news_hub_bridge import replay_gate
+    from trade_integrations.stock_simulator import integration
+
+    modes = iter(("market_closed_fallback", "explicit"))
+    monkeypatch.setattr(integration, "simulator_status", lambda: {"mode": "replay", "reason": next(modes)})
+    monkeypatch.setattr(
+        replay_gate,
+        "current_headlines",
+        lambda **_: [{"title": "Latest headline", "url": "https://example.in/new"}] if in_live_agent_scope() else [],
+    )
+
+    route = "/api/market/news?symbol=NIFTY"
+    assert [a["title"] for a in client.get(route).json()["articles"]] == ["Latest headline"]
+    assert client.get(route).json()["articles"] == []
