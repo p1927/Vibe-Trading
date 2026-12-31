@@ -79,7 +79,7 @@ export function modeBadge(
   sessionOpen: boolean | null,
   lastSessionDay: string | null,
 ): { label: string; live: boolean } {
-  if (isReplayArmed) return { label: "REPLAY", live: false };
+  if (isReplayArmed || source === "simulator") return { label: "REPLAY", live: false };
   if (source === "openalgo") return { label: "BROKER · LIVE", live: true };
   if (source === "timescale") return { label: "RECENT · RECORDED", live: false };
   if (source === "parquet_fallback") return { label: "RECENT · FALLBACK", live: false };

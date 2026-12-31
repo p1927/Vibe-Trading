@@ -359,6 +359,8 @@ def _snapshot_stamp(source: str, chain: Dict[str, Any], read_at: datetime) -> Di
     not_current = ""
     if chain.get("synthetic"):
         not_current = "model prices (Black-Scholes), not recorded ones: this expiry has no recorded chain here"
+    elif "no_session_rows" in (chain.get("quality_flags") or ()):
+        not_current = "No recorded at-the-money option data for this expiry at the selected time."
     elif chain.get("quality_flags"):
         not_current = f"the recorded chain is not current: {', '.join(chain['quality_flags'])}"
     marks = {"stale": True, "stale_reason": not_current} if not_current else {}

@@ -53,7 +53,7 @@ const UNDERLYINGS = ["NIFTY", "BANKNIFTY", "SENSEX"];
 // option-chain/depth path), so offering it in the "Record" instrument picker below would imply a
 // toggle that doesn't do anything — the recorder's `underlyings` resolution step would just
 // silently drop it (it isn't in INDmoney's tradable scrip master). Also its exchange is "NSEIX",
-// not "NSE_INDEX" like the other three, so it can't just be appended to `UNDERLYINGS`.
+// different from the domestic index exchanges, so it can't just be appended to `UNDERLYINGS`.
 const GIFT_NIFTY_SYMBOL = { symbol: "GIFTNIFTY", exchange: "NSEIX" };
 
 function StatCard({
@@ -640,7 +640,7 @@ export function Simulator() {
             >
               <optgroup label="Indices">
                 {UNDERLYINGS.map((u) => (
-                  <option key={u} value={`NSE_INDEX:${u}`}>
+                  <option key={u} value={`${u === "SENSEX" ? "BSE_INDEX" : "NSE_INDEX"}:${u}`}>
                     {u}
                   </option>
                 ))}

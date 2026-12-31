@@ -230,7 +230,7 @@ def _spot_unavailable_message() -> str:
     a fresh INDmoney token, or the simulator being down (the tile otherwise says nothing useful)."""
     from trade_integrations.stock_simulator.client import StockSimulatorClient, StockSimulatorClientError
 
-    base = "No live price: nothing is recorded yet and OpenAlgo cannot be reached (check it is running)"
+    base = "No live price is available from the configured quote sources"
     try:
         waiting = StockSimulatorClient().health_check().get("capture_waiting_for_credentials") or []
     except StockSimulatorClientError as exc:

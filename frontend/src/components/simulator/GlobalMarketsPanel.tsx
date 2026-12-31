@@ -39,10 +39,10 @@ const EMPTY_UI_CARDS: UiCards = { global: [], currency: [] };
 // methods instead), so these cards go through the same `/trade/hub/*` live
 // endpoints the "Chart symbol" panel above already uses. GIFT Nifty's exchange
 // is "NSEIX" (NSE International Exchange, GIFT City), not "NSE_INDEX" like the
-// other three — it's a genuinely different exchange, not a formatting quirk.
+// NSE indices. SENSEX also uses its own exchange, BSE_INDEX.
 const INDIA_INDICES: { name: string; symbol: string; exchange: string }[] = [
   { name: "NIFTY 50", symbol: "NIFTY", exchange: "NSE_INDEX" },
-  { name: "SENSEX", symbol: "SENSEX", exchange: "NSE_INDEX" },
+  { name: "SENSEX", symbol: "SENSEX", exchange: "BSE_INDEX" },
   { name: "BANK NIFTY", symbol: "BANKNIFTY", exchange: "NSE_INDEX" },
   { name: "GIFT NIFTY", symbol: "GIFTNIFTY", exchange: "NSEIX" },
 ];

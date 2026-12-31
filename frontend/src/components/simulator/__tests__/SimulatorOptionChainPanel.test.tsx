@@ -71,6 +71,22 @@ describe("SimulatorOptionChainPanel", () => {
     expect(screen.getByText("24,750", { selector: "span.text-2xl" })).toBeInTheDocument();
   });
 
+  it.each([null, 0])("distinguishes missing replay observations from zero volume (%s)", async (volume) => {
+    apiMock.getHubMarketDataOptionChain.mockResolvedValue({
+      status: "ok", expiry_date: "2026-10-27", quality_flags: ["no_session_rows"],
+      strikes: [{ strike: 24700, ce: { volume }, pe: {} }],
+    });
+    apiMock.getHubMarketDataSpot.mockResolvedValue({ status: "ok", spot: null });
+    render(<SimulatorOptionChainPanel symbol="NIFTY" open isReplayArmed onClose={() => {}} />);
+    if (volume == null) {
+      expect(await screen.findByText(/No option prices, open interest or volume were recorded/)).toBeInTheDocument();
+      expect(screen.queryByText("24,700")).toBeNull();
+    } else {
+      expect(await screen.findByText("24,700")).toBeInTheDocument();
+      expect(screen.queryByText(/No option prices, open interest or volume were recorded/)).toBeNull();
+    }
+  });
+
   it("shows the error message when the chain returns status=error", async () => {
     apiMock.getHubMarketDataOptionChain.mockResolvedValue({
       status: "error", underlying: "NIFTY", exchange: "NSE_INDEX",

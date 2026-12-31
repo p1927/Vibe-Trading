@@ -20,6 +20,20 @@ describe("GlobalMarketsPanel India cards", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it("requests the SENSEX spot and bars from BSE and displays its quote", async () => {
+    const spot = vi.spyOn(api, "getHubMarketDataSpot").mockImplementation(async ({ symbol, exchange }) =>
+      (symbol === "SENSEX" && exchange === "BSE_INDEX"
+        ? { status: "ok", spot: { ltp: 73576.41 } }
+        : { status: "error", spot: null }) as never,
+    );
+    render(<GlobalMarketsPanel activeTab="IN" onTabChange={() => {}} />);
+    expect(await screen.findByText("73,576.41")).toBeInTheDocument();
+    expect(spot).toHaveBeenCalledWith({ symbol: "SENSEX", exchange: "BSE_INDEX" });
+    expect(api.getHubIndexHistoryBars).toHaveBeenCalledWith(
+      expect.objectContaining({ symbol: "SENSEX", exchange: "BSE_INDEX" }),
+    );
+  });
+
   // D410: the 5-day sparkline's first bar is not "the previous close"; a missing prev_close is an unknown change.
   it("no prev_close from the spot read means an unknown change, not a change against the first sparkline bar", async () => {
     vi.spyOn(api, "getHubMarketDataSpot").mockResolvedValue({ spot: { ltp: 24500 } } as never);

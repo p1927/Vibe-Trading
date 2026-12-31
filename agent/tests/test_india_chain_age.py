@@ -34,6 +34,15 @@ def test_the_last_completed_or_running_session_is_not_stale(monkeypatch: pytest.
     assert data["as_of"].startswith(day) and "stale" not in data
 
 
+def test_missing_at_the_money_rows_explain_why_the_chain_is_unusable() -> None:
+    stamp = tool._snapshot_stamp("stock_simulator", {"quality_flags": ["no_session_rows"]}, _NOW)
+    assert stamp == {
+        "as_of": _NOW.isoformat(),
+        "stale": True,
+        "stale_reason": "No recorded at-the-money option data for this expiry at the selected time.",
+    }
+
+
 def test_pop_overlay_refuses_a_stale_chain(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

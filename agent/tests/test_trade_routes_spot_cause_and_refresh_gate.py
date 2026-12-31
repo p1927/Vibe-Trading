@@ -55,7 +55,7 @@ def test_spot_error_names_an_unreachable_simulator(client, monkeypatch):
 @pytest.mark.unit
 def test_spot_error_stays_plain_when_the_simulator_reports_no_cause(client, monkeypatch):
     monkeypatch.setattr(StockSimulatorClient, "health_check", lambda self: {"capture_waiting_for_credentials": []})
-    assert _spot(client)["error"] == "No live price: nothing is recorded yet and OpenAlgo cannot be reached (check it is running)"
+    assert _spot(client)["error"] == "No live price is available from the configured quote sources"
 
 
 @pytest.mark.unit

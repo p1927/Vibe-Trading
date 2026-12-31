@@ -114,6 +114,9 @@ export function SimulatorOptionChainPanel({
   const [synthetic, setSynthetic] = useState(false);
   const [qualityFlags, setQualityFlags] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const noRecordedData = isReplayArmed && !synthetic && strikes.length > 0 && strikes.every(
+    ({ ce, pe }) => [ce, pe].every((leg) => leg?.last_price == null && leg?.oi == null && leg?.volume == null),
+  );
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
@@ -395,7 +398,12 @@ export function SimulatorOptionChainPanel({
               calculated.
             </p>
           )}
-          {!synthetic && (qualityFlags.length > 0 || strikes.some((r) => r.ce?.stale || r.pe?.stale)) && (
+          {noRecordedData && (
+            <p role="status" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
+              No option prices, open interest or volume were recorded for this expiry at the replay time.
+            </p>
+          )}
+          {!synthetic && !noRecordedData && (qualityFlags.length > 0 || strikes.some((r) => r.ce?.stale || r.pe?.stale)) && (
             <p className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
               Some prices are missing or old for this time; those marked * are old.
             </p>
@@ -408,7 +416,7 @@ export function SimulatorOptionChainPanel({
           {strikes.length === 0 && loading && !error && (
             <p className="px-4 py-6 text-center text-xs text-muted-foreground">Loading…</p>
           )}
-          {strikes.length > 0 && (
+          {strikes.length > 0 && !noRecordedData && (
             <div ref={tableWrapRef} className="relative">
               {linePx != null && (
                 <div
