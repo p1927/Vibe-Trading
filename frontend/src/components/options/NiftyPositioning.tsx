@@ -194,10 +194,11 @@ export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | nu
       10,
     ).map((s) => s.strike),
   );
-  const view = FLOWS[mode];
+  const historicalVolume = flow.volume_kind === "candles";
+  const view = FLOWS[historicalVolume ? "volume" : mode];
   const source = view.oi ? flow[side] : flow[`${side}_volume`];
   const rows = flow.strikes
-    .map((strike, i) => ({ strike, moved: view.of(source[i]) }))
+    .map((strike, i) => ({ strike, moved: historicalVolume ? source[i] : view.of(source[i]) }))
     .filter((r) => near.has(r.strike))
     .reverse();
   const max = Math.max(1, ...rows.flatMap((r) => r.moved.map((v) => Math.abs(v ?? 0))));
@@ -205,15 +206,15 @@ export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | nu
   return (
     <section className={cn(CARD, "overflow-x-auto")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Intraday order flow by strike, {flow.date}</h2>
+        <h2 className="text-sm font-semibold">{historicalVolume ? "Historical traded volume by strike" : "Intraday order flow by strike"}, {flow.date}</h2>
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Flow measure" className={SELECT} value={mode} onChange={(e) => setMode(e.target.value as keyof typeof FLOWS)}>
+          {!historicalVolume && <select aria-label="Flow measure" className={SELECT} value={mode} onChange={(e) => setMode(e.target.value as keyof typeof FLOWS)}>
             {Object.entries(FLOWS).map(([id, f]) => (
               <option key={id} value={id}>
                 {f.label}
               </option>
             ))}
-          </select>
+          </select>}
           <select aria-label="Option side" className={SELECT} value={side} onChange={(e) => setSide(e.target.value as "ce" | "pe")}>
             <option value="ce">Calls</option>
             <option value="pe">Puts</option>
@@ -222,7 +223,8 @@ export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | nu
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         Expiry {flow.expiry}. Recorded {flow.recorded} of {flow.times.length} {flow.bucket_minutes}-minute slots from{" "}
-        {flow.times[0]} to {flow.times[flow.times.length - 1]} IST. Figures are contracts, from the {flow.source} feed.{" "}
+        {flow.times[0]} to {flow.times[flow.times.length - 1]} IST.{" "}
+        {historicalVolume ? "Traded volume from INDmoney candles. Intraday open interest is unavailable. " : `Figures are contracts, from the ${flow.source} feed. `}
         {view.oi ? "Green added, red removed." : "Darker traded more; the data does not say who bought or sold first."}{" "}
         Grey means {view.oi ? "no change" : "nothing traded"}; blank means there is no reading to compare.
       </p>
