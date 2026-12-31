@@ -74,6 +74,7 @@ export interface IntradayFlow {
   bucket_minutes: number;
   source: string;
   recorded: number;
+  volume_kind?: "candles";
   times: string[];
   strikes: number[];
   ce: (number | null)[][];

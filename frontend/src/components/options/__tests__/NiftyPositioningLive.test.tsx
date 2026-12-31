@@ -196,3 +196,16 @@ it("a failed intraday read is not shown as still waiting for it", () => {
   expect(screen.queryByText(/Waiting for the recorded/)).toBeNull();
   expect(screen.getByText(/could not be read/)).toBeTruthy();
 });
+
+it("shows candle volume per slot without subtracting it or offering an OI mode", () => {
+  render(<Intraday flow={{
+    date: "2026-12-31", expiry: "2027-01-05", bucket_minutes: 5,
+    source: "indmoney", volume_kind: "candles", recorded: 2,
+    strikes: [25300], times: ["09:15", "09:20"], ce: [[null, null]], pe: [[null, null]],
+    ce_volume: [[100, 70]], pe_volume: [[50, null]],
+  }} spot={25300} />);
+  expect(screen.getByRole("heading", { name: /historical traded volume/i })).toBeTruthy();
+  expect(screen.queryByLabelText("Flow measure")).toBeNull();
+  expect(screen.getByTitle("25300 09:15: 100")).toBeTruthy();
+  expect(screen.getByTitle("25300 09:20: 70")).toBeTruthy();
+});
