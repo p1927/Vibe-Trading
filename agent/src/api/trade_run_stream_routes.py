@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from src.api.helpers import redacted_error_detail
 from src.api.security import require_event_stream_auth, require_local_or_auth
+from trade_integrations.autonomous_agents.replay_clock import live_unless_replay_armed
 from trade_integrations.market_registry import market_for_ticker
 from typing import Any
 from .trade_routes import IndexPredictionRunActiveResponse, IndexPredictionRunJobResponse, IndexPredictionRunJobSnapshot, IndexPredictionRunStartResponse, RunIndexPredictionRequest, _INDEX_PREDICTION_RUN_HEARTBEAT_SECONDS, _INDEX_PREDICTION_RUN_POLL_SECONDS, _attach_latest_forecast_fan, _index_prediction_run_sse_frame, _sse_event_stream, _ticker_key, logger, trade_router
@@ -168,6 +169,7 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
             try:
                 from src.trade.hub_bridge import load_hub_plan_artifact
 
+                @live_unless_replay_armed()
                 def _load_prediction() -> Any:
                     artifact = load_hub_plan_artifact(ticker, "index")
                     _attach_latest_forecast_fan(artifact, ticker)

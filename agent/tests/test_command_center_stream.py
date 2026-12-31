@@ -82,6 +82,25 @@ def test_first_tick_emits_all_three_legs_when_agent_id_given(monkeypatch: pytest
     assert "news" in events
 
 
+@pytest.mark.parametrize(("reason", "spot"), [("market_closed_fallback", 25309.90), ("explicit", 24900.0)])
+def test_prediction_leg_only_uses_historical_clock_for_explicit_replay(monkeypatch, reason, spot):
+    import json
+
+    from trade_integrations.autonomous_agents.replay_clock import in_live_agent_scope
+
+    monkeypatch.setattr("trade_integrations.stock_simulator.integration.simulator_status", lambda: {"reason": reason})
+    monkeypatch.setattr(
+        "src.trade.hub_bridge.load_hub_plan_artifact",
+        lambda ticker, kind: {"spot": 25309.90 if in_live_agent_scope() else 24900.0},
+    )
+    monkeypatch.setattr(routes, "_attach_latest_forecast_fan", lambda *_: None)
+    monkeypatch.setattr(routes, "_shared_news_report", lambda ticker: {"items": []})
+
+    frames = dict(_drive("", "NIFTY", alive_ticks=1))
+
+    assert json.loads(frames["prediction"])["artifact"]["spot"] == spot
+
+
 def test_news_leg_rebuilds_from_hub_instead_of_serving_a_cached_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
