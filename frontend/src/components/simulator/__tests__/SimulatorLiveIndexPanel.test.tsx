@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import * as chartOptions from "@/lib/lightweightChartOptions";
 import { EMPTY_REPLAY_MAX_POLL_MS, SimulatorLiveIndexPanel, nextPollDelay } from "../SimulatorLiveIndexPanel";
 
 const apiMock = vi.hoisted(() => ({
@@ -70,8 +71,9 @@ describe("SimulatorLiveIndexPanel", () => {
     expect(screen.queryByText(/loading live data/i)).toBeNull();
   });
 
-  it("renders the latest LTP when ticks arrive", async () => {
-    apiMock.getHubMarketDataTicks.mockResolvedValue({
+  it("fits the plot when data first arrives and preserves the view on subsequent polls", async () => {
+    const fit = vi.spyOn(chartOptions, "fitLightweightChart");
+    const initialTicks = {
       status: "ok", symbol: "NIFTY", exchange: "NSE_INDEX", source: "timescale",
       ticks: [
         { ts: "2026-08-15T09:30:00+00:00", symbol: "NIFTY", exchange: "NSE_INDEX",
@@ -79,18 +81,37 @@ describe("SimulatorLiveIndexPanel", () => {
         { ts: "2026-08-15T09:31:00+00:00", symbol: "NIFTY", exchange: "NSE_INDEX",
           price: 24750, source: "indmoney_recorder_ws" },
       ],
-    });
-    apiMock.getHubMarketDataSpot.mockResolvedValue({
+    };
+    const initialSpot = {
       status: "ok", symbol: "NIFTY", exchange: "NSE_INDEX",
       spot: { symbol: "NIFTY", exchange: "NSE_INDEX", ltp: 24750.5,
               prev_close: 24700, source: "openalgo", as_of: "2026-08-15T09:31:00Z" },
-    });
-    render(<SimulatorLiveIndexPanel symbol="NIFTY" />);
+    };
+    apiMock.getHubMarketDataTicks.mockResolvedValue(initialTicks);
+    apiMock.getHubMarketDataSpot.mockResolvedValue(initialSpot);
+    const view = render(<SimulatorLiveIndexPanel symbol="NIFTY" />);
     await waitFor(() => {
       expect(screen.getByTestId("live-spot-ltp").textContent).toMatch(/24,750/);
     });
     expect(screen.getByTestId("live-spot-change").textContent).toMatch(/50/);
     expect(screen.getByText(/via openalgo/i)).toBeInTheDocument();
+    expect(fit).toHaveBeenCalledTimes(1);
+
+    // A recording polls more frequently, causing a fresh response for the
+    // same symbol without resetting the user's zoom.
+    apiMock.getHubMarketDataTicks.mockResolvedValue({
+      ...initialTicks,
+      ticks: [...initialTicks.ticks, { ...initialTicks.ticks[1], ts: "2026-08-15T09:32:00+00:00", price: 24760 }],
+    });
+    apiMock.getHubMarketDataSpot.mockResolvedValue({
+      ...initialSpot,
+      spot: { ...initialSpot.spot, ltp: 24760 },
+    });
+    view.rerender(<SimulatorLiveIndexPanel symbol="NIFTY" isRecordingActive />);
+    await waitFor(() => expect(screen.getByTestId("live-spot-ltp")).toHaveTextContent("24,760"));
+    expect(fit).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Fit chart" }));
+    expect(fit).toHaveBeenCalledTimes(2);
   });
 
   it("shows empty-state when no ticks are present and no error", async () => {

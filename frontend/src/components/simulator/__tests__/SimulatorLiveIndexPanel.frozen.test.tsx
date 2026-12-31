@@ -11,6 +11,7 @@ const apiMock = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({ api: apiMock }));
 vi.mock("@/lib/lightweightChartOptions", () => ({
+  fitLightweightChart: () => {},
   createLightweightChart: () => ({
     addSeries: () => ({ setData: () => {} }),
     applyOptions: () => {},

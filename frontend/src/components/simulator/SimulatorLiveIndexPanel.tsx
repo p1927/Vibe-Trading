@@ -25,7 +25,7 @@ import {
   type ISeriesApi,
   type Time,
 } from "lightweight-charts";
-import { createLightweightChart } from "@/lib/lightweightChartOptions";
+import { createLightweightChart, fitLightweightChart } from "@/lib/lightweightChartOptions";
 import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { api } from "@/lib/api";
@@ -174,6 +174,7 @@ export function SimulatorLiveIndexPanel({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const needsInitialFit = useRef(true);
   const seriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const { dark } = useDarkMode();
   // Per-symbol cache of the last-recorded-session fallback so a closed
@@ -204,6 +205,7 @@ export function SimulatorLiveIndexPanel({
     setEmptyReason(null);
     setLastSessionDay(null);
     prevCloseRef.current = null;
+    needsInitialFit.current = true;
     if (seriesRef.current) {
       seriesRef.current.setData([]);
     }
@@ -353,6 +355,8 @@ export function SimulatorLiveIndexPanel({
     const container = containerRef.current;
     if (!container) return;
     const chart = createLightweightChart(container, height);
+    chart.applyOptions({ timeScale: { lockVisibleTimeRangeOnResize: true, minBarSpacing: 0.25 } });
+    needsInitialFit.current = true;
     const t = getChartTheme();
     seriesRef.current = chart.addSeries(LineSeries, {
       color: t.infoColor,
@@ -421,7 +425,13 @@ export function SimulatorLiveIndexPanel({
       }
     }
     series.setData(data);
-  }, [ticks]);
+    const chart = chartRef.current;
+    if (chart && needsInitialFit.current && data.length > 1) {
+      fitLightweightChart(chart);
+      // Leave zoom and pan where the user set them on subsequent polls.
+      needsInitialFit.current = false;
+    }
+  }, [ticks, height, dark]);
 
   const { change, changePct } = changeFromClose(spot?.ltp ?? null, spot?.prev_close ?? null);
 
@@ -472,7 +482,7 @@ export function SimulatorLiveIndexPanel({
           </span>
         )}
       </div>
-      <div className="mt-2 flex items-baseline gap-3">
+      <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-3xl font-semibold tabular-nums" data-testid="live-spot-ltp">
           {formatLtp(spot?.ltp)}
         </span>
@@ -517,6 +527,19 @@ export function SimulatorLiveIndexPanel({
             ? "Market is closed and no recorded session exists yet — arm a replay day below once one does."
             : "No live ticks — start a recording or check TimescaleDB."}
         </p>
+      )}
+      {ticks.length > 1 && (
+        <div className="mt-2 flex justify-end">
+          <button
+            type="button"
+            className="min-h-9 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => {
+              if (chartRef.current) fitLightweightChart(chartRef.current);
+            }}
+          >
+            Fit chart
+          </button>
+        </div>
       )}
       <div ref={containerRef} className="mt-3 w-full" style={{ height }} />
     </div>

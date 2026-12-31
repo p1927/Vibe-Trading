@@ -258,7 +258,7 @@ export function GlobalMarketsPanel({
   }, [reload]);
 
   return (
-    <div>
+    <div className="min-w-0 [container-type:inline-size]">
       <div className="flex flex-wrap items-center gap-1 border-b pb-2">
         {TAB_ORDER.map((code) => (
           <button
@@ -284,7 +284,7 @@ export function GlobalMarketsPanel({
       </div>
       {registryError && <p className="mt-2 text-[11px] text-destructive">{registryError}</p>}
       {uiCardsError && <p className="mt-2 text-[11px] text-destructive">{uiCardsError}</p>}
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="mt-4 grid min-w-0 gap-3 [@container_(min-width:21rem)]:grid-cols-2 [@container_(min-width:34rem)]:grid-cols-3 [@container_(min-width:46rem)]:grid-cols-4">
         {cards.map((c) => (
           <IndexCard
             key={c.key}

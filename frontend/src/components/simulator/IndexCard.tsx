@@ -47,9 +47,9 @@ export function IndexCard({ name, price, change, changePct, sparkline, asOfDay, 
   const pct = formatSignedPercent(changePct, 2, "");
 
   return (
-    <div className="rounded-xl border bg-card p-3">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-semibold">{name}</p>
+    <div className="flex min-w-0 flex-col rounded-xl border bg-card p-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+        <p className="min-w-0 break-words text-sm font-semibold">{name}</p>
         {badge && !error && (
           <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">
             {badge}{asOfDay && <> · <time dateTime={asOfDay}>{asOfDay}</time></>}
@@ -62,7 +62,7 @@ export function IndexCard({ name, price, change, changePct, sparkline, asOfDay, 
         <p className="mt-2 text-[11px] text-muted-foreground">Loading…</p>
       ) : (
         <>
-          <p className="mt-1 text-lg font-semibold tabular-nums">{fmtPrice(price)}</p>
+          <p className="mt-1 break-words text-lg font-semibold tabular-nums">{fmtPrice(price)}</p>
           <p
             className={cn("text-xs tabular-nums", !known ? "text-muted-foreground" : up ? "text-emerald-600" : "text-red-600")}
             title={isIndex && previousClose != null ? `Previous trading close: ${fmtPrice(previousClose)}` : undefined}
@@ -71,9 +71,9 @@ export function IndexCard({ name, price, change, changePct, sparkline, asOfDay, 
             {fmtChange(change)}{isIndex && known ? " pts" : ""}{pct ? (isIndex ? ` (${pct})` : ` ${pct}`) : ""}
           </p>
           {points.length > 1 && (
-            <div className="mt-2 h-10 w-full" role="img" aria-label={`${name} price history`}>
+            <div className="mt-auto h-14 w-full min-w-0 pt-2" role="img" aria-label={`${name} price history`}>
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={points} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
+                <LineChart data={points} margin={{ top: 4, right: 3, bottom: 4, left: 3 }}>
                   <YAxis type="number" hide domain={indexSparklineDomain(points)} allowDataOverflow />
                   {previousClose != null && Number.isFinite(previousClose) && (
                     <ReferenceLine y={previousClose} ifOverflow="hidden" stroke="currentColor" strokeDasharray="2 3" className="text-muted-foreground/40" />

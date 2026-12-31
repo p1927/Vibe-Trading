@@ -626,8 +626,8 @@ export function Simulator() {
         {/* Primary chart symbol: any index, or any NIFTY-50 constituent —
             independent of what's checked for recording below. This only
             controls what the chart/chain show, not what gets recorded. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
             Chart symbol
             <select
               value={`${primarySymbol.exchange}:${primarySymbol.symbol}`}
@@ -635,7 +635,7 @@ export function Simulator() {
                 const [exchange, symbol] = e.target.value.split(":");
                 setPrimarySymbol({ symbol, exchange });
               }}
-              className="max-w-[220px] rounded border bg-background px-1.5 py-1 text-xs"
+              className="min-w-0 max-w-[220px] rounded border bg-background px-1.5 py-1 text-xs"
               data-testid="simulator-primary-symbol"
             >
               <optgroup label="Indices">
@@ -664,6 +664,16 @@ export function Simulator() {
               )}
             </select>
           </label>
+          <button
+            type="button"
+            onClick={() => setShowChain(true)}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm hover:bg-muted/50"
+            title="Show live option chain"
+            data-testid="open-option-chain"
+          >
+            <ListOrdered className="h-3.5 w-3.5" />
+            Option Chain
+          </button>
         </div>
 
         {marketOpen === false && !armedRange && (
@@ -690,31 +700,15 @@ export function Simulator() {
           </div>
         )}
 
-        {/* Phase 9: live index panel + option chain toggle. Follows the
-            "Chart symbol" selector above. */}
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1 basis-full sm:basis-0">
-            <SimulatorLiveIndexPanel
-              symbol={primarySymbol.symbol}
-              exchange={primarySymbol.exchange}
-              isRecordingActive={isActive}
-              isReplayArmed={Boolean(armedRange)}
-              replaySpeed={replaySpeed}
-              height={240}
-              onSessionOpenChange={setMarketOpen}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowChain(true)}
-            className="inline-flex h-9 items-center gap-1.5 self-start rounded-lg border bg-background px-3 text-sm hover:bg-muted/50"
-            title="Show live option chain"
-            data-testid="open-option-chain"
-          >
-            <ListOrdered className="h-3.5 w-3.5" />
-            Option Chain
-          </button>
-        </div>
+        <SimulatorLiveIndexPanel
+          symbol={primarySymbol.symbol}
+          exchange={primarySymbol.exchange}
+          isRecordingActive={isActive}
+          isReplayArmed={Boolean(armedRange)}
+          replaySpeed={replaySpeed}
+          height={240}
+          onSessionOpenChange={setMarketOpen}
+        />
         <SimulatorOptionChainPanel
           symbol={primarySymbol.symbol}
           exchange={primarySymbol.exchange}

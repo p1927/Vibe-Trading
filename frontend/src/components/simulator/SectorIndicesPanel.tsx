@@ -92,7 +92,7 @@ export function SectorIndicesPanel({ country, label }: { country: string; label:
   }, [country]);
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5 [container-type:inline-size]">
       <div>
         <p className="mb-2 text-[11px] text-muted-foreground">
           {label}'s sector indices, sourced live via TradingView.
@@ -104,7 +104,7 @@ export function SectorIndicesPanel({ country, label }: { country: string; label:
         ) : sectorCards.length === 0 ? (
           <p className="text-[11px] text-muted-foreground">No sector indices wired for this market yet.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid min-w-0 gap-3 [@container_(min-width:21rem)]:grid-cols-2 [@container_(min-width:34rem)]:grid-cols-3 [@container_(min-width:46rem)]:grid-cols-4">
             {sectorCards.map((c) => (
               <IndexCard
                 key={c.key}
