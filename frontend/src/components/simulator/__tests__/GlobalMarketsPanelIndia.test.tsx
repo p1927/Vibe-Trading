@@ -7,6 +7,7 @@ vi.mock("recharts", () => ({
   Line: () => null,
   LineChart: () => null,
   ReferenceLine: () => null,
+  YAxis: () => null,
   ResponsiveContainer: ({ children }: { children?: unknown }) => <div>{children as never}</div>,
 }));
 
@@ -62,7 +63,7 @@ describe("GlobalMarketsPanel India cards", () => {
   it("a real prev_close gives the day change", async () => {
     vi.spyOn(api, "getHubMarketDataSpot").mockResolvedValue({ spot: { ltp: 24500, prev_close: 24400 } } as never);
     render(<GlobalMarketsPanel activeTab="IN" onTabChange={() => {}} />);
-    await waitFor(() => expect(screen.getAllByText(/^\+100 \+0\.41%$/)).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByText(/\+100 pts \(\+0\.41%\)/)).toHaveLength(4));
   });
 
   it("a spot with no ltp and no prev_close keeps the last bar as price and the change unknown", async () => {

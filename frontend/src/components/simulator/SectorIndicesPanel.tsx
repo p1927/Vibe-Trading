@@ -1,23 +1,11 @@
 import { useEffect, useState } from "react";
 import { ApiError, api, type TopConstituentRow } from "@/lib/api";
-import { IndexCard } from "./IndexCard";
+import { IndexCard, type IndexCardProps } from "./IndexCard";
+import { dailyIndexCardData } from "./indexCardData";
 import { fetchMarketBundle } from "./marketBundleCache";
 
-interface SectorCardState {
+interface SectorCardState extends IndexCardProps {
   key: string;
-  name: string;
-  price: number | null;
-  change: number | null;
-  changePct: number | null;
-  sparkline: number[];
-  loading: boolean;
-  error: string | null;
-}
-
-function deriveChange(price: number | null, prevClose: number | null): { change: number | null; changePct: number | null } {
-  if (price == null || prevClose == null) return { change: null, changePct: null };
-  const change = price - prevClose;
-  return { change, changePct: prevClose ? (change / prevClose) * 100 : null };
 }
 
 function fmtMarketCap(v: number): string {
@@ -58,16 +46,10 @@ export function SectorIndicesPanel({ country, label }: { country: string; label:
       .then((data) => {
         if (cancelled) return;
         setSectorCards(
-          data.sectors.map((entry) => {
-            const closes = entry.rows.map((r) => r.close).filter((v): v is number => typeof v === "number");
-            const price = closes.length ? closes[closes.length - 1] : null;
-            const prevClose = closes.length > 1 ? closes[closes.length - 2] : null;
-            const { change, changePct } = deriveChange(price, prevClose);
-            return {
-              key: entry.name, name: entry.label, price, change, changePct,
-              sparkline: closes.slice(-30), loading: false, error: entry.error,
-            };
-          }),
+          data.sectors.map((entry) => ({
+            key: entry.name, name: entry.label, ...dailyIndexCardData(entry.rows),
+            error: entry.error,
+          })),
         );
         setSectorsLoading(false);
       })
@@ -131,8 +113,9 @@ export function SectorIndicesPanel({ country, label }: { country: string; label:
                 change={c.change}
                 changePct={c.changePct}
                 sparkline={c.sparkline}
+                asOfDay={c.asOfDay}
+                previousClose={c.previousClose}
                 badge="EOD"
-                loading={c.loading}
                 error={c.error}
               />
             ))}

@@ -18,7 +18,7 @@
  * ("RECENT · RECORDED"), or a replay session ("REPLAY") — rather than
  * calling everything "LIVE".
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LineSeries,
   type IChartApi,
@@ -30,6 +30,7 @@ import { getChartTheme } from "@/lib/chart-theme";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { api } from "@/lib/api";
 import { replayPollMs } from "@/lib/simSpeed";
+import { changeFromClose } from "./indexCardData";
 
 interface Props {
   symbol: string;
@@ -422,15 +423,7 @@ export function SimulatorLiveIndexPanel({
     series.setData(data);
   }, [ticks]);
 
-  const change = useMemo(() => {
-    if (!spot || spot.prev_close == null) return null;
-    return spot.ltp - spot.prev_close;
-  }, [spot]);
-
-  const changePct = useMemo(() => {
-    if (!spot || spot.prev_close == null || spot.prev_close === 0) return null;
-    return ((spot.ltp - spot.prev_close) / spot.prev_close) * 100;
-  }, [spot]);
+  const { change, changePct } = changeFromClose(spot?.ltp ?? null, spot?.prev_close ?? null);
 
   const positive = (change ?? 0) >= 0;
   // A failed re-read leaves the last price on screen: it is old, whatever source once gave it.
@@ -489,8 +482,9 @@ export function SimulatorLiveIndexPanel({
               positive ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
             }`}
             data-testid="live-spot-change"
+            title={`Previous trading close: ${formatLtp(spot?.prev_close)}`}
           >
-            {positive ? "▲" : "▼"} {formatLtp(Math.abs(change))} ({formatPct(changePct)})
+            {positive ? "▲" : "▼"} {formatLtp(Math.abs(change))} pts ({formatPct(changePct)})
           </span>
         )}
       </div>

@@ -2,7 +2,8 @@ import { modeBadge } from "./SimulatorLiveIndexPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GlobalMacroRow, type GlobalMacroUiCard, type MarketRegistryEntry } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { IndexCard } from "./IndexCard";
+import { IndexCard, type IndexCardProps } from "./IndexCard";
+import { changeFromClose, dailyIndexCardData } from "./indexCardData";
 import { fetchMarketBundle, findBundleEntry } from "./marketBundleCache";
 
 export const COUNTRY_LABELS: Record<string, string> = {
@@ -47,22 +48,8 @@ const INDIA_INDICES: { name: string; symbol: string; exchange: string }[] = [
   { name: "GIFT NIFTY", symbol: "GIFTNIFTY", exchange: "NSEIX" },
 ];
 
-interface CardState {
+interface CardState extends IndexCardProps {
   key: string;
-  name: string;
-  price: number | null;
-  change: number | null;
-  changePct: number | null;
-  sparkline: number[];
-  badge?: string;
-  loading: boolean;
-  error: string | null;
-}
-
-function deriveChange(price: number | null, prevClose: number | null): { change: number | null; changePct: number | null } {
-  if (price == null || prevClose == null) return { change: null, changePct: null };
-  const change = price - prevClose;
-  return { change, changePct: prevClose ? (change / prevClose) * 100 : null };
 }
 
 /** Market-overview strip: country tabs, each showing a card grid of that
@@ -118,18 +105,18 @@ export function GlobalMarketsPanel({
       ])
         .then(([spotRes, barsRes]) => {
           const bars = barsRes.bars ?? [];
-          const sparkline = bars.map((b) => b.close).filter((v) => typeof v === "number");
+          const sparkline = bars.map((b) => b.close).filter(Number.isFinite);
           const price = spotRes.spot?.ltp ?? (sparkline.length ? sparkline[sparkline.length - 1] : null);
           // No prev_close = unknown change: the sparkline's first bar is ~5 days old, not the previous close.
-          const prevClose = spotRes.spot?.prev_close ?? null;
-          const { change, changePct } = deriveChange(price ?? null, prevClose ?? null);
+          const previousClose = spotRes.spot?.ltp != null ? spotRes.spot.prev_close ?? null : null;
+          const { change, changePct } = changeFromClose(price, previousClose);
           // LIVE only for a broker quote; a recorded tick, a last bar or nothing at all say so.
           const badge = spotRes.spot?.ltp != null
             ? modeBadge(false, spotRes.spot.source, spotRes.session_open ?? null, null).label
             : price != null ? "LAST BAR" : undefined;
           const error = price == null && spotRes.status === "error" ? (spotRes.error ?? null) : null;
           setCards((prev) =>
-            prev.map((c) => (c.key === idx.symbol ? { ...c, price: price ?? null, change, changePct, sparkline, badge, error, loading: false } : c)),
+            prev.map((c) => (c.key === idx.symbol ? { ...c, price, change, changePct, sparkline, previousClose, badge, error, loading: false } : c)),
           );
         })
         .catch((err) => {
@@ -147,7 +134,6 @@ export function GlobalMarketsPanel({
     (country: string, opts?: { force?: boolean }) => {
       const market = registry.find((m) => m.code === country);
       if (!market) return;
-      activeCountryRef.current = country;
       setCards((prev) =>
         market.indices.map((idx) => {
           const existing = prev.find((c) => c.key === idx);
@@ -167,13 +153,9 @@ export function GlobalMarketsPanel({
               if (!entry) {
                 return { key: idx, name: idx, price: null, change: null, changePct: null, sparkline: [], badge: "EOD", loading: false, error: "not in bundle" };
               }
-              const closes = entry.rows.map((r) => r.close).filter((v): v is number => typeof v === "number");
-              const price = closes.length ? closes[closes.length - 1] : null;
-              const prevClose = closes.length > 1 ? closes[closes.length - 2] : null;
-              const { change, changePct } = deriveChange(price, prevClose);
               return {
-                key: idx, name: idx, price, change, changePct,
-                sparkline: closes.slice(-30), badge: "EOD", loading: false, error: entry.error,
+                key: idx, name: idx, ...dailyIndexCardData(entry.rows),
+                badge: "EOD", loading: false, error: entry.error,
               };
             }),
           );
@@ -214,7 +196,7 @@ export function GlobalMarketsPanel({
           const prevClose = liveValue != null
             ? (closes.length ? closes[closes.length - 1] : null)
             : (closes.length > 1 ? closes[closes.length - 2] : null);
-          const { change, changePct } = deriveChange(price, prevClose);
+          const { change, changePct } = changeFromClose(price, prevClose);
           setCards((prev) =>
             prev.map((c) => (c.key === f.key ? { ...c, price, change, changePct, sparkline: closes.slice(-30), badge: liveValue != null ? "LIVE" : "EOD", loading: false } : c)),
           );
@@ -238,6 +220,7 @@ export function GlobalMarketsPanel({
   }, [activeTab, loadIndia, loadCountry, loadCurrencies, loadGlobal]);
 
   useEffect(() => {
+    activeCountryRef.current = activeTab;
     if (activeTab === "CURRENCY") {
       if (uiCards.currency.length === 0) return;
       loadCurrencies();
@@ -310,6 +293,8 @@ export function GlobalMarketsPanel({
             change={c.change}
             changePct={c.changePct}
             sparkline={c.sparkline}
+            asOfDay={c.asOfDay}
+            previousClose={c.previousClose}
             badge={c.badge}
             loading={c.loading}
             error={c.error}
