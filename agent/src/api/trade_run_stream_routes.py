@@ -132,85 +132,77 @@ async def _command_center_event_stream(agent_id: str, ticker: str, request: Requ
     client when it actually differs from the last one sent, so this isn't just polling
     relabeled as push: an unchanged tick produces no frame, no re-render, no flicker.
     """
-    import time as time_mod
+    from functools import partial
 
     from nautilus_openalgo_bridge.live_pop import compute_live_pop_for_agent
+    from src.trade.hub_bridge import load_hub_plan_artifact
 
-    last_positions_snapshot: str | None = None
-    last_prediction_snapshot: str | None = None
-    last_news_snapshot: str | None = None
-    last_positions_poll = 0.0
-    last_prediction_poll = 0.0
-    last_news_poll = 0.0
-    last_emit = time_mod.monotonic()
+    @live_unless_replay_armed()
+    def load_prediction() -> dict[str, Any]:
+        artifact = load_hub_plan_artifact(ticker, "index")
+        _attach_latest_forecast_fan(artifact, ticker)
+        return {"status": "ok", "ticker": ticker, "artifact": artifact}
 
-    while True:
-        if await request.is_disconnected():
-            return
-        now = time_mod.monotonic()
+    def load_news() -> dict[str, Any]:
+        return {"status": "ok", "ticker": ticker, "report": _shared_news_report(ticker)}
 
-        if agent_id and now - last_positions_poll >= _COMMAND_CENTER_POSITIONS_POLL_SECONDS:
-            last_positions_poll = now
-            try:
-                positions = await asyncio.to_thread(compute_live_pop_for_agent, agent_id)
-                snapshot = _command_center_snapshot_hash(positions)
-                if snapshot != last_positions_snapshot:
-                    last_positions_snapshot = snapshot
-                    yield _command_center_sse_frame("positions", positions)
-                    last_emit = now
-            except Exception as exc:  # noqa: BLE001 — one leg's failure must not kill the stream
-                logger.warning("command-center stream: positions poll failed", exc_info=exc)
-                last_positions_snapshot = None  # the next good poll re-sends, which clears the page's error
-                yield _command_center_sse_frame("positions_error", {"message": redacted_error_detail(exc)})
+    readers = {
+        "prediction": (_COMMAND_CENTER_PREDICTION_POLL_SECONDS, load_prediction),
+        "news": (_COMMAND_CENTER_NEWS_POLL_SECONDS, load_news),
+    }
+    if agent_id:
+        readers["positions"] = (_COMMAND_CENTER_POSITIONS_POLL_SECONDS, partial(compute_live_pop_for_agent, agent_id))
+
+    next_poll = dict.fromkeys(readers, 0.0)
+    snapshots: dict[str, str] = {}
+    pending: dict[asyncio.Task, str] = {}
+    last_emit = time.monotonic()
+
+    try:
+        while not await request.is_disconnected():
+            now = time.monotonic()
+            active = set(pending.values())
+            for leg, (interval, read) in readers.items():
+                if leg not in active and now >= next_poll[leg]:
+                    next_poll[leg] = now + interval
+                    pending[asyncio.create_task(asyncio.to_thread(read))] = leg
+
+            if now - last_emit >= _COMMAND_CENTER_HEARTBEAT_SECONDS:
                 last_emit = now
+                yield _command_center_sse_frame("heartbeat", {})
 
-        if now - last_prediction_poll >= _COMMAND_CENTER_PREDICTION_POLL_SECONDS:
-            last_prediction_poll = now
-            try:
-                from src.trade.hub_bridge import load_hub_plan_artifact
+            if not pending:
+                await asyncio.sleep(_COMMAND_CENTER_TICK_SECONDS)
+                continue
 
-                @live_unless_replay_armed()
-                def _load_prediction() -> Any:
-                    artifact = load_hub_plan_artifact(ticker, "index")
-                    _attach_latest_forecast_fan(artifact, ticker)
-                    return artifact
+            # A slow leg must not stop the other legs or the connection heartbeat.
+            done, _ = await asyncio.wait(pending, timeout=_COMMAND_CENTER_TICK_SECONDS,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                leg = pending.pop(task)
+                try:
+                    payload = task.result()
+                    if leg == "news":
+                        # The page does not show the rebuild timestamp.
+                        snapshot_data = {key: value for key, value in payload["report"].items() if key != "as_of"}
+                    else:
+                        snapshot_data = payload
+                    snapshot = _command_center_snapshot_hash(snapshot_data)
+                except Exception as exc:  # noqa: BLE001 — one leg's failure must not kill the stream
+                    logger.warning("command-center stream: %s poll failed", leg, exc_info=exc)
+                    snapshots.pop(leg, None)  # a good poll must re-send to clear the leg error
+                    last_emit = time.monotonic()
+                    yield _command_center_sse_frame(f"{leg}_error", {"message": redacted_error_detail(exc)})
+                    continue
 
-                artifact = await asyncio.to_thread(_load_prediction)
-                snapshot = _command_center_snapshot_hash(artifact)
-                if snapshot != last_prediction_snapshot:
-                    last_prediction_snapshot = snapshot
-                    yield _command_center_sse_frame(
-                        "prediction", {"status": "ok", "ticker": ticker, "artifact": artifact}
-                    )
-                    last_emit = now
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("command-center stream: prediction poll failed", exc_info=exc)
-                last_prediction_snapshot = None  # the next good poll re-sends, which clears the page's error
-                yield _command_center_sse_frame("prediction_error", {"message": redacted_error_detail(exc)})
-                last_emit = now
-
-        if now - last_news_poll >= _COMMAND_CENTER_NEWS_POLL_SECONDS:
-            last_news_poll = now
-            try:
-                report = await asyncio.to_thread(_shared_news_report, ticker)
-                # Every rebuild stamps a new `as_of`, which the page does not show: it is not a change.
-                snapshot = _command_center_snapshot_hash({k: v for k, v in report.items() if k != "as_of"})
-                if snapshot != last_news_snapshot:
-                    last_news_snapshot = snapshot
-                    yield _command_center_sse_frame("news", {"status": "ok", "ticker": ticker, "report": report})
-                    last_emit = now
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("command-center stream: news poll failed", exc_info=exc)
-                last_news_snapshot = None  # the next good poll re-sends, which clears the page's error
-                yield _command_center_sse_frame("news_error", {"message": redacted_error_detail(exc)})
-                last_emit = now
-
-        if now - last_emit >= _COMMAND_CENTER_HEARTBEAT_SECONDS:
-            # a named event, not a comment: the page must be able to tell a quiet stream from a stalled one
-            yield _command_center_sse_frame("heartbeat", {})
-            last_emit = now
-
-        await asyncio.sleep(_COMMAND_CENTER_TICK_SECONDS)
+                if snapshot != snapshots.get(leg):
+                    snapshots[leg] = snapshot
+                    last_emit = time.monotonic()
+                    yield _command_center_sse_frame(leg, payload)
+    finally:
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 @trade_router.get("/command-center/stream", dependencies=[Depends(require_event_stream_auth)])
