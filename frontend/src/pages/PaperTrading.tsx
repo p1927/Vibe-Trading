@@ -339,6 +339,9 @@ export function PaperTrading() {
           {!error && (!listed || (selected && account?.id !== selected)) && (
             <p role="status" className="text-muted-foreground">{t("desk.loading")}</p>
           )}
+          {!error && listed && !accounts.length && (
+            <p role="status" className="text-muted-foreground">{t("paper.noAccounts", "No paper accounts to show.")}</p>
+          )}
           {changed && <p role="alert" className="text-warning">
             {t("projects.changedEvidence")} · {t("projects.paperLinkError")}
           </p>}

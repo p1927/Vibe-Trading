@@ -248,6 +248,27 @@ describe("one writer, latest request wins", () => {
     expect(screen.getByText("oil gapped")).toBeInTheDocument();
   });
 
+  it("opens separate legacy misses on the same date with the corresponding counterfactual", () => {
+    const date = "2026-07-17";
+    const report = {
+      misses: [
+        { prediction_date: date, maturity_date: "2026-07-21", learning_note: "First miss" },
+        { prediction_date: date, maturity_date: "2026-07-22", learning_note: "Second miss" },
+      ],
+    };
+    const counterfactual = [
+      { prediction_date: date, maturity_date: "2026-07-21", t0_contributions: [{ term: "first factor" }] },
+      { prediction_date: date, maturity_date: "2026-07-22", t0_contributions: [{ term: "second factor" }] },
+    ];
+    render(<PredictionMissAnalysisPanel report={report} counterfactual={counterfactual} />);
+    fireEvent.click(screen.getByText("2026-07-21"));
+    expect(screen.getByText("first factor")).toBeInTheDocument();
+    expect(screen.queryByText("second factor")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("2026-07-22"));
+    expect(screen.getByText("second factor")).toBeInTheDocument();
+    expect(screen.queryByText("first factor")).not.toBeInTheDocument();
+  });
+
   it("a miss-analysis contribution bar the server did not give is a dash, not 0.00%", () => {
     const report = {
       horizon_days: 14,

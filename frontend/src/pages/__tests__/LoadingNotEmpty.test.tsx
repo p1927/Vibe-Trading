@@ -31,6 +31,13 @@ describe("a read still out, or failed, is not an empty list", () => {
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
+  it("Paper trading distinguishes a successfully loaded empty account list", async () => {
+    vi.spyOn(paperApi, "list").mockResolvedValue([]);
+    render(<MemoryRouter><PaperTrading /></MemoryRouter>);
+    expect(await screen.findByText("No paper accounts to show.")).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  });
+
   it("Portfolio says it is loading while its reads hang", () => {
     vi.spyOn(api, "getPortfolio").mockImplementation(hang);
     vi.spyOn(api, "getPortfolioHistory").mockImplementation(hang);

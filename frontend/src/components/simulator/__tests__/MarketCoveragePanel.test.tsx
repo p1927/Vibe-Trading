@@ -13,6 +13,9 @@ const CALENDAR = {
   status: "ok",
   days: [{ date: "2024-05-01", has_spx: true, spx_rows: 1 }],
   indices: ["SPX", "NASDAQ", "DOW"],
+  through: "2024-05-01",
+  session_dates: ["2024-04-30", "2024-05-01"],
+  settled_session_dates: ["2024-04-30", "2024-05-01"],
 };
 
 const TWO_INDEX_CALENDAR = {
@@ -38,10 +41,18 @@ describe("MarketCoveragePanel", () => {
     vi.restoreAllMocks();
   });
 
-  it("reports how many of the last 120 days are missing", async () => {
+  it("counts only completed exchange sessions as missing", async () => {
     render(<MarketCoveragePanel country="US" />);
 
-    await waitFor(() => expect(screen.getByText(/119 days missing/i)).toBeInTheDocument());
+    expect(await screen.findByText(/1 completed trading session missing/i)).toBeInTheDocument();
+    expect(screen.getByTestId("market-coverage-day-2024-04-28")).toHaveAttribute("title", "2024-04-28 · exchange closed");
+  });
+
+  it("does not claim missing coverage before the current request completes", () => {
+    apiMock.getMarketReplayCalendar.mockReturnValue(new Promise(() => {}));
+    render(<MarketCoveragePanel country="JP" />);
+    expect(screen.getByText("Loading market coverage…")).toBeInTheDocument();
+    expect(screen.queryByText(/missing/i)).not.toBeInTheDocument();
   });
 
   it("is read-only: no day starts a backfill (D199, daily closes are never copied into ticks)", async () => {

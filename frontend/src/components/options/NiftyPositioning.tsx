@@ -225,8 +225,10 @@ export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | nu
         </div>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Expiry {flow.expiry}. Recorded {flow.recorded} of {flow.times.length} {flow.bucket_minutes}-minute slots from{" "}
-        {flow.times[0]} to {flow.times[flow.times.length - 1]} IST.{" "}
+        Expiry {flow.expiry}.{" "}
+        {historicalVolume ? "Archive window" : "Captured window"}: {flow.times[0]}–{flow.times[flow.times.length - 1]} IST.{" "}
+        {flow.recorded} of {flow.times.length} {flow.bucket_minutes}-minute slots in this window have readings.{" "}
+        {!historicalVolume && "Times outside this window are not shown. "}
         {historicalVolume ? "Traded volume from INDmoney candles. Intraday open interest is unavailable. " : `Figures are contracts, from the ${flow.source} feed. `}
         {view.oi ? "Green added, red removed." : "Darker traded more; the data does not say who bought or sold first."}{" "}
         Grey means {view.oi ? "no change" : "nothing traded"}; blank means there is no reading to compare.

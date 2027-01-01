@@ -259,6 +259,10 @@ def test_market_replay_calendar_forwards_lookback_days_and_before() -> None:
 
     assert res.status_code == 200
     assert captured["params"] == {"lookback_days": 30, "before": "2025-01-01"}
+    assert res.json()["through"] == "2025-01-01"
+    assert "2024-12-31" in res.json()["settled_session_dates"]
+    assert "2025-01-01" not in res.json()["session_dates"]
+    assert "2024-12-29" not in res.json()["session_dates"]
 
 
 # ============================================================

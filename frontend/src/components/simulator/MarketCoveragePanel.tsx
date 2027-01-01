@@ -42,6 +42,8 @@ export function MarketCoveragePanel({ country }: { country: string }) {
     days,
     indices,
     loading,
+    sessionDates,
+    settledSessionDates,
     error,
     reload,
     grid,
@@ -66,15 +68,18 @@ export function MarketCoveragePanel({ country }: { country: string }) {
   const rowsFor = (day: MarketReplayCalendarDay | undefined): number =>
     indices.reduce((sum, idx) => sum + indexRowsFor(day, idx), 0);
 
-  const missingCount = grid.filter((date) => rowsFor(byDate.get(date)) === 0).length;
+  const sessions = sessionDates && new Set(sessionDates);
+  const settled = settledSessionDates && new Set(settledSessionDates);
+  const missingCount = grid.filter((date) => settled?.has(date) && rowsFor(byDate.get(date)) === 0).length;
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">
-          Per-day availability, {grid[0]} → {grid[grid.length - 1]} ({windowDays} days). White
-          cells = no daily bar or recorded tick for that day.
-          {missingCount > 0 ? ` ${missingCount} day${missingCount === 1 ? "" : "s"} missing.` : " All days covered."}
+          {loading ? "Loading market coverage…" : `Per-day availability, ${grid[0]} → ${grid[grid.length - 1]} (${windowDays} calendar days).`}
+          {!loading && !error && (settled
+            ? ` ${missingCount} completed trading session${missingCount === 1 ? "" : "s"} missing.`
+            : " Exchange session coverage is unavailable. The grid shows recorded dates.")}
         </p>
         <div className="flex items-center gap-1">
           <button
@@ -115,7 +120,7 @@ export function MarketCoveragePanel({ country }: { country: string }) {
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-lg border bg-background/60 p-3">
+      {!loading && !error && <div className="overflow-x-auto rounded-lg border bg-background/60 p-3">
         <div
           className="grid"
           style={{
@@ -157,7 +162,7 @@ export function MarketCoveragePanel({ country }: { country: string }) {
               const presentIndices = showStripes ? indices.filter((idx) => indexRowsFor(day, idx) > 0) : [];
               const allPresent = showStripes && presentIndices.length === indices.length;
               const title = !hasData
-                ? `${date} · missing`
+                ? `${date} · ${sessions && !sessions.has(date) ? "exchange closed" : settled?.has(date) ? "missing" : sessions ? "session pending" : "no recorded data"}`
                 : showStripes
                   ? `${date} · ${indices.map((idx) => `${idx} ${indexRowsFor(day, idx)}`).join(" · ")}`
                   : `${date} · ${rows} row${rows === 1 ? "" : "s"}`;
@@ -206,7 +211,7 @@ export function MarketCoveragePanel({ country }: { country: string }) {
         <div className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground">
           {loading ? <RefreshCw className="h-3 w-3 animate-spin" /> : null}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

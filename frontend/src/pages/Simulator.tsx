@@ -1057,10 +1057,10 @@ export function Simulator() {
             />
           </StatCard>
           <StatCard title="Replay">
-            <MarketReplayPanel country={marketTab} label={COUNTRY_LABELS[marketTab] ?? marketTab} />
+            <MarketReplayPanel key={marketTab} country={marketTab} label={COUNTRY_LABELS[marketTab] ?? marketTab} />
           </StatCard>
           <StatCard title="Data coverage">
-            <MarketCoveragePanel country={marketTab} />
+            <MarketCoveragePanel key={marketTab} country={marketTab} />
           </StatCard>
           <StatCard title="Factor coverage">
             <MarketFactorCoveragePanel country={marketTab} />

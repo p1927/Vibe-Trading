@@ -1,7 +1,7 @@
 import { oneSideRate } from "@/lib/ledgerAccuracy";
 import { Fragment, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import type { IndexCounterfactualRow, IndexMissAnalysisReport } from "@/lib/api";
+import type { IndexCounterfactualRow, IndexMissAnalysisReport, IndexMissAnalysisRow } from "@/lib/api";
 import { DayMoveCauses } from "@/components/prediction/DayMoveCauses";
 import { formatIst } from "@/lib/istTime";
 import { formatSignedPercent } from "@/lib/formatters";
@@ -92,11 +92,45 @@ export function PredictionMissAnalysisPanel({
 
   const summary = report.summary ?? {};
   const misses = report.misses ?? [];
-  // A live-ledger miss is one row per (predicted_at, horizon): a day's headline, fan and batch rows share the date.
-  // The backtest report has neither predicted_at nor horizon_days on either side.
-  const rowKey = (row: { predicted_at?: string; prediction_date?: string; horizon_days?: number }) =>
-    `${row.predicted_at ?? row.prediction_date ?? ""}|${row.horizon_days ?? ""}`;
-  const cfByKey = new Map((counterfactual ?? []).map((row) => [rowKey(row), row]));
+  // Legacy backtest rows do not have an issue timestamp or a horizon. Retain maturity in the
+  // join, and use the archived return values to disambiguate multiple counterfactual matches.
+  const reportKey = (row: IndexMissAnalysisRow | IndexCounterfactualRow) => JSON.stringify([
+    row.predicted_at ?? row.prediction_date, row.horizon_days,
+  ]);
+  const counterfactualsByKey = new Map<string, IndexCounterfactualRow[]>();
+  for (const row of counterfactual ?? []) {
+    const key = reportKey(row);
+    const matches = counterfactualsByKey.get(key) ?? [];
+    matches.push(row);
+    counterfactualsByKey.set(key, matches);
+  }
+  const missesByKey = new Map<string, number>();
+  for (const row of misses) {
+    const key = reportKey(row);
+    missesByKey.set(key, (missesByKey.get(key) ?? 0) + 1);
+  }
+  const occurrences = new Map<string, number>();
+  const displayRows = misses.map((row) => {
+    const key = reportKey(row);
+    const identity = JSON.stringify([key, row.maturity_date, row.predicted_return_pct, row.actual_return_pct, row.miss_category]);
+    const occurrence = (occurrences.get(identity) ?? 0) + 1;
+    occurrences.set(identity, occurrence);
+    const matches = (counterfactualsByKey.get(key) ?? []).filter(
+      (candidate) => !candidate.maturity_date || candidate.maturity_date === row.maturity_date,
+    );
+    const [singleMatch] = matches;
+    const unambiguous = matches.length === 1 && (singleMatch.maturity_date || missesByKey.get(key) === 1);
+    const matchingReturns = matches.filter((candidate) =>
+      candidate.predicted_t0_pct === row.predicted_return_pct && candidate.actual_return_pct === row.actual_return_pct,
+    );
+    return {
+      row,
+      id: `${identity}:${occurrence}`,
+      counterfactual: unambiguous ? singleMatch : matchingReturns.length === 1 ? matchingReturns[0] : undefined,
+    };
+  });
+  const expandedRow = displayRows.find(({ id }) => id === expandedDate)
+    ?? displayRows.find(({ row }) => row.prediction_date === expandedDate);
   const patterns = summary.top_miss_patterns ?? [];
   const categories = summary.miss_categories ?? {};
   // no call had a direction: "0 misses" out of them would read as a clean record
@@ -223,18 +257,16 @@ export function PredictionMissAnalysisPanel({
               </tr>
             </thead>
             <tbody>
-              {misses.map((row) => {
-                const key = rowKey(row);
-                const open = expandedDate === key || expandedDate === row.prediction_date;
+              {displayRows.map(({ row, id, counterfactual: cf }) => {
+                const open = expandedRow?.id === id;
                 const highlighted = highlightDate === row.prediction_date;
-                const cf = cfByKey.get(key);
                 return (
-                  <Fragment key={key}>
+                  <Fragment key={id}>
                     <tr
                       className={`cursor-pointer border-b border-border/40 hover:bg-muted/30 ${
                         highlighted ? "bg-red-500/10" : ""
                       }`}
-                      onClick={() => setExpandedDate(open ? null : key)}
+                      onClick={() => setExpandedDate(open ? null : id)}
                     >
                       <td className="py-1.5 pr-3 tabular-nums">
                         {row.prediction_date}

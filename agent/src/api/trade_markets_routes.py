@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 from fastapi import Depends
 from pydantic import BaseModel
 from src.api.security import require_local_or_auth
@@ -151,11 +154,32 @@ def get_market_replay_calendar(
     `lookback_days`/`before` let the frontend page further back in history a window at a time
     instead of always seeing the most recent `lookback_days` days (see `history_data.py`'s
     route docstring)."""
-    return _run_control(
+    result = _run_control(
         lambda c: c.get_market_replay_calendar(
             country=country, lookback_days=lookback_days, before=before,
         )
     )
+    market = {"US": "us_equity", "JP": "jp_equity"}.get(country.strip().upper())
+    if market is None:
+        return result
+
+    from src.data_gateway import calendars
+    from trade_integrations.market_registry import get_market
+
+    now = datetime.now(timezone.utc)
+    local_day = now.astimezone(ZoneInfo(get_market(country).timezone)).date()
+    through = datetime.fromisoformat(before).date() if before else local_day
+    start = through - timedelta(days=max(1, lookback_days or 400) - 1)
+    try:
+        _, _, schedule = calendars.schedule(market, start.isoformat(), through.isoformat())
+    except (ImportError, ValueError, OverflowError):
+        return result  # recorded dates remain available if the calendar cannot resolve the window
+    return {
+        **result,
+        "through": through.isoformat(),
+        "session_dates": schedule.index.strftime("%Y-%m-%d").tolist(),
+        "settled_session_dates": schedule.loc[schedule["close"] <= now].index.strftime("%Y-%m-%d").tolist(),
+    }
 
 
 @trade_router.get("/markets/global_macro/refreshable_series")

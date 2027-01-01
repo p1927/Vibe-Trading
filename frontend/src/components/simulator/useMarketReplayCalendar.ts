@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type MarketReplayCalendarDay } from "@/lib/api";
+import { api, type MarketReplayCalendarResponse } from "@/lib/api";
 import { istToday, istTodayIso } from "@/lib/istTime";
 import { localIsoDate } from "@/lib/utils";
 
@@ -82,42 +82,27 @@ function buildWeekGrid(dates: string[]): {
  * already-fully-loaded array, since non-India history lives in `market_ticks` behind a
  * deliberately-bounded query, not a fully-loaded parquet read. */
 export function useMarketReplayCalendar(country: string) {
-  const [days, setDays] = useState<MarketReplayCalendarDay[]>([]);
-  const [indices, setIndices] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // null = the default "most recent WINDOW_DAYS days" window; otherwise an ISO date the window
-  // ends on, for paging further back in history.
+  const [result, setResult] = useState<{ key: string; data?: MarketReplayCalendarResponse; error?: string }>();
+  const [refresh, setRefresh] = useState(0);
   const [windowEnd, setWindowEnd] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    api
-      .getMarketReplayCalendar(country, { lookbackDays: WINDOW_DAYS, before: windowEnd ?? undefined })
-      .then((res) => {
-        setDays(res.days ?? []);
-        setIndices(res.indices ?? []);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoading(false));
-  }, [country, windowEnd]);
+  const key = JSON.stringify([country, windowEnd, refresh]);
+  const current = result?.key === key ? result : undefined;
+  const data = current?.data;
 
   useEffect(() => {
-    load();
-  }, [load]);
-
-  // Reset to the latest window on a country switch, so paging state from one market's tab
-  // doesn't carry over silently into another's.
-  useEffect(() => {
-    setWindowEnd(null);
-  }, [country]);
+    let active = true;
+    api.getMarketReplayCalendar(country, { lookbackDays: WINDOW_DAYS, before: windowEnd ?? undefined })
+      .then((data) => { if (active) setResult({ key, data }); })
+      .catch((error: unknown) => {
+        if (active) setResult({ key, error: error instanceof Error ? error.message : String(error) });
+      });
+    return () => { active = false; };
+  }, [country, key, windowEnd]);
 
   const grid = useMemo(() => {
-    const end =
-      windowEnd ?? (days.length > 0 ? days.reduce((max, d) => (d.date > max ? d.date : max), days[0].date) : istTodayIso());
-    return recentDates(end, WINDOW_DAYS);
-  }, [days, windowEnd]);
+    const latest = data?.days.reduce((max, d) => d.date > max ? d.date : max, "");
+    return recentDates(windowEnd ?? data?.through ?? (latest || istTodayIso()), WINDOW_DAYS);
+  }, [data, windowEnd]);
 
   const { weeks, monthLabels } = useMemo(() => buildWeekGrid(grid), [grid]);
 
@@ -141,11 +126,13 @@ export function useMarketReplayCalendar(country: string) {
   const goToLatest = useCallback(() => setWindowEnd(null), []);
 
   return {
-    days,
-    indices,
-    loading,
-    error,
-    reload: load,
+    days: data?.days ?? [],
+    indices: data?.indices ?? [],
+    loading: !current,
+    error: current?.error,
+    reload: () => setRefresh((n) => n + 1),
+    sessionDates: data?.session_dates,
+    settledSessionDates: data?.settled_session_dates,
     grid,
     weeks,
     monthLabels,

@@ -6466,6 +6466,9 @@ export interface MarketReplayCalendarResponse {
   status: string;
   days: MarketReplayCalendarDay[];
   indices: string[];
+  through?: string;
+  session_dates?: string[];
+  settled_session_dates?: string[];
 }
 
 export interface TickRecordingJob {
