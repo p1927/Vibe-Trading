@@ -43,6 +43,7 @@ export interface NiftyIntradayData {
   market_open: boolean;
   replay: boolean;
   as_of: string | null;
+  source?: string | null;
   expiry: string | null;
   /** `partial`: readings that do not hold every strike from `low` to `high`, so have no levels */
   strike_range: { each: number; low: number; high: number; partial: number } | null;
