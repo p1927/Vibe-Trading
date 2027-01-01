@@ -86,7 +86,10 @@ def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
     )
     from trade_integrations.job_deadline import remaining_seconds
 
+    last_line = ["no line reported"]  # the last confirmed phase, for a handoff failure's diagnostics
+
     def _line(message: str) -> None:
+        last_line[0] = message
         append_log(job.id, message)
         logger.info("[child %s] %s", job.id, message)
 
@@ -122,7 +125,10 @@ def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
     last = (stderr.strip().splitlines() or ["no output"])[-1]
     if rc == CANCELLED_EXIT_CODE:
         raise PipelineCancelledError(f"child process killed after cancel {last}")
-    raise RuntimeError(f"child process for {target} exited {rc} without a result: {last}")
+    raise RuntimeError(
+        f"child process for {target} exited {rc} without a result (job {job.id}, "
+        f"last phase {last_line[0]!r}): {last}"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -154,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
             dispatch_sync(job)
     except PipelineCancelledError as exc:
         result["cancelled"] = exc.reason
-    except Exception as exc:
+    except BaseException as exc:  # SystemExit/KeyboardInterrupt too: the result file must always be written
         logger.exception("child dispatch %s failed for job %s", target, job.id)
         result["error"] = f"{type(exc).__name__}: {exc}"
     result["config"] = job.config

@@ -24,6 +24,13 @@ def _target_fails(job: ScheduledResearchJob) -> None:
     raise ValueError("eval blew up")
 
 
+def _target_exits_after_reporting(job: ScheduledResearchJob) -> None:
+    from src.scheduled_research.run_log_buffer import append_log
+
+    append_log(job.id, "stage y: done")
+    raise SystemExit(120)  # a BaseException escaping the dispatch used to skip result.json
+
+
 def _target_hangs(job: ScheduledResearchJob) -> None:
     Path(job.config["pid_file"]).write_text(str(os.getpid()))
     time.sleep(300)
@@ -233,3 +240,22 @@ def test_autonomous_quant_tick_dispatches_in_a_child(monkeypatch, job_type, heav
         assert len(ran) == 1 and "dispatch" in seen
     else:
         assert seen["dispatch"] is mod._dispatch_autonomous_job_inner
+
+
+def test_base_exception_in_dispatch_still_hands_off_a_result() -> None:
+    """A SystemExit after the pipeline logged completion must surface as the dispatch's own error
+    (not "exited 120 without a result"), never as success."""
+    with pytest.raises(RuntimeError, match="SystemExit: 120"):
+        child_dispatch.in_child(_target_exits_after_reporting)(_job())
+
+
+def test_missing_result_diagnostics_carry_run_identity_and_last_phase(monkeypatch: pytest.MonkeyPatch) -> None:
+    from trade_integrations import child_process
+
+    def _fake_supervised(argv, **kw):
+        return 120, "", "boom"
+
+    monkeypatch.setattr(child_process, "run_supervised", _fake_supervised)
+    job = _job()
+    with pytest.raises(RuntimeError, match=r"exited 120 without a result \(job child-dispatch-test, last phase"):
+        child_dispatch.in_child(_target_ok)(job)
