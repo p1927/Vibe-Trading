@@ -18,4 +18,15 @@ describe("FactorCompositionTable", () => {
     expect(row("is_budget_week").getByText("not recorded")).toBeTruthy();
     expect(row("oil_brent").getByText("missing")).toBeTruthy();
   });
+
+  it("marks a macro factor as Context, not In forecast, when the headline has no model edge", () => {
+    const props = { globalFactors: [{ factor: "us_10y", value: 4.1 }] };
+    const { unmount } = render(<FactorCompositionTable {...props} />);
+    expect(screen.getByText("Yes")).toBeTruthy();
+    unmount();
+    render(<FactorCompositionTable {...props} noModelEdge />);
+    expect(screen.queryByText("Yes")).toBeNull();
+    expect(screen.getByText("Context")).toBeTruthy();
+    expect(screen.getByText(/do not feed the headline/)).toBeTruthy();
+  });
 });
