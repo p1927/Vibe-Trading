@@ -132,7 +132,18 @@ def start_refresh(
 
 def refresh_and_wait(key: str, days: int = 365, horizon_days: int | None = None, eval_step: int = 5) -> dict[str, Any]:
     """The scheduled job's entry: the same `start_refresh`, then block until the run ends. Raises when it
-    failed, so the scheduler records a failed run. A run already in flight is reported, not duplicated."""
+    failed, so the scheduler records a failed run. A run already in flight is reported, not duplicated.
+    Unlike the operator's Recompute (`start_refresh`), it reuses a saved report computed from exactly today's
+    input and configuration."""
+    from src.trade.hub_bridge import ensure_trade_stack_path
+
+    ensure_trade_stack_path()
+    from trade_integrations.dataflows.index_research.prediction_algorithms.evaluator.walk_forward import (
+        track_scoreboard_is_current,
+    )
+
+    if track_scoreboard_is_current(key, history_days(key, days), horizon_days, eval_step):
+        return {"status": "skipped", "reason": "scoreboard_current"}
     started, job = start_refresh(key, days, horizon_days, eval_step)
     if not started:
         return {"status": "skipped", "reason": "refresh_in_flight", "job": job}
