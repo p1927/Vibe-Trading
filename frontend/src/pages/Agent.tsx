@@ -308,7 +308,8 @@ export function Agent(props: AgentProps = {}) {
   const [visibleRowCount, setVisibleRowCount] = useState(TIMELINE_WINDOW_SIZE);
   const visibleRowsSessionRef = useRef<string | null>(null);
   const [llmSettings, setLlmSettings] = useState<LLMSettings | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<{ message: string; missing: boolean } | null>(null);
+  const [recoveringConversation, setRecoveringConversation] = useState(false);
   const [runtimeIdentity, setRuntimeIdentity] = useState<RuntimeIdentity>({});
   const [sessionModel, setSessionModel] = useState<SessionModelSelection | null>(null);
 
@@ -688,7 +689,10 @@ export function Agent(props: AgentProps = {}) {
       if (genRef.current !== gen) return false;
       setRuntimeIdentity({});
       act().setSessionLoading(false);
-      setHistoryError(error instanceof Error ? error.message : t("settings.unknownError"));
+      setHistoryError({
+        message: error instanceof Error ? error.message : t("settings.unknownError"),
+        missing: error instanceof ApiError && error.status === 404,
+      });
       return true;
     }
   }, [scheduleHistoryScroll, t]);
@@ -1807,6 +1811,22 @@ export function Agent(props: AgentProps = {}) {
     });
   }, [jump, messages, sessionId]);
 
+  const recoverConversation = async () => {
+    const agentId = props.autonomousAgent?.id;
+    if (!agentId || !props.onAutonomousAgentCommitted) return;
+    setRecoveringConversation(true);
+    try {
+      const result = await api.recoverAutonomousConversation(agentId);
+      if (!result.agent.vibe_session_id) throw new Error("The recovered conversation is unavailable.");
+      if (result.created) toast.info("Fresh conversation created. Earlier messages are unavailable.");
+      props.onAutonomousAgentCommitted(agentId, result.agent.vibe_session_id);
+      props.onAutonomousAgentRefresh?.();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Conversation recovery failed.");
+    } finally {
+      setRecoveringConversation(false);
+    }
+  };
   const showWelcome = !sessionLoading && !historyError && messages.length === 0 && !trade.autonomousView;
   const modelControl = <ModelRuntimeBar compact={showWelcome} sessionKey={sessionId ?? ""} draftModel={sessionId ? undefined : draftModel}
         settings={llmSettings}
@@ -1843,7 +1863,13 @@ export function Agent(props: AgentProps = {}) {
       )}
       {historyError && (
         <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs">
-          <span>{t("layout.sessionsLoadFailed")} {historyError}</span>
+          <span>{t("layout.sessionsLoadFailed")} {historyError.message}</span>
+          {historyError.missing && props.autonomousAgent?.status === "paused" && props.onAutonomousAgentCommitted && (
+            <button type="button" disabled={recoveringConversation} onClick={() => void recoverConversation()}
+              className="rounded-md border px-2 py-1">
+              {recoveringConversation ? "Recreating conversation…" : "Recreate conversation"}
+            </button>
+          )}
           <button type="button" onClick={() => {
             if (!sessionId) return;
             act().setSessionLoading(true);

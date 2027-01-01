@@ -2498,6 +2498,11 @@ export const api = {
     request<{ status: string; proposal: AutonomousAgentProposal | null }>(
       `/autonomous-agents/proposals/latest?orchestrator_session_id=${encodeURIComponent(orchestratorSessionId)}`,
     ),
+  recoverAutonomousConversation: (agentId: string) =>
+    request<{ created: boolean; agent: AutonomousAgentInstance }>(
+      `/autonomous-agents/${encodeURIComponent(agentId)}/recover-conversation`,
+      { method: "POST" },
+    ),
   pauseAutonomousAgent: (agentId: string) =>
     request<{ status: string; agent: AutonomousAgentInstance; notice?: string }>(
       `/autonomous-agents/${encodeURIComponent(agentId)}/pause`,

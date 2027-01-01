@@ -270,6 +270,54 @@ def test_resume_preserves_pause_when_the_conversation_is_missing(client, monkeyp
     assert get_agent(agent_id)["status"] == "paused"
 
 
+def test_recover_missing_paper_conversation_preserves_pause_and_is_idempotent(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from src.api import autonomous_routes
+    from trade_integrations.autonomous_agents.store import get_agent, save_agent
+
+    agent_id = "agent-recover-conversation"
+    save_agent({
+        "id": agent_id,
+        "name": "Paper RELIANCE",
+        "status": "paused",
+        "pause_reason": "restart",
+        "vibe_session_id": "missing",
+        "proposal_id": "original",
+        "symbols": ["RELIANCE"],
+        "execution_market": "IN",
+        "mandate_config": {"agent_mode": "trade", "allowed_instruments": ["equity"]},
+        "constraints": {"mode": "paper"},
+    })
+    sessions = {}
+
+    def create_session(*, title, config):
+        assert title == "autonomous:Paper RELIANCE"
+        assert config["autonomous_agent_id"] == agent_id
+        assert config["symbols"] == ["RELIANCE"]
+        assert "proposal original" in config["system_note"]
+        assert "recovered" not in sessions
+        sessions["recovered"] = SimpleNamespace(session_id="recovered")
+        return sessions["recovered"]
+
+    monkeypatch.setattr(autonomous_routes, "_session_service", lambda: SimpleNamespace(
+        get_session=sessions.get,
+        create_session=create_session,
+    ))
+
+    route = f"/autonomous-agents/{agent_id}/recover-conversation"
+    first = client.post(route)
+    assert first.status_code == 200, first.text
+    assert first.json()["created"] is True
+    second = client.post(route)
+    assert second.status_code == 200
+    assert second.json()["created"] is False
+    stored = get_agent(agent_id)
+    assert stored["vibe_session_id"] == "recovered"
+    assert stored["conversation_recovery"]["previous_session_id"] == "missing"
+    assert stored["status"] == "paused" and stored["pause_reason"] == "restart"
+
+
 def test_resume_onto_a_stopped_executor_says_nothing_will_dispatch(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
