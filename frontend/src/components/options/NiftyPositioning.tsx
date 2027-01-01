@@ -25,6 +25,7 @@ import { useNiftyIntraday } from "@/hooks/useNiftyIntraday";
 import { LiveHeader, Today } from "./positioning/Today";
 import { Sessions } from "./positioning/Sessions";
 import { StrikeVolume } from "./positioning/StrikeVolume";
+import { ChainOpenInterest } from "./positioning/ChainOpenInterest";
 import { CALL, CARD, DASH, PUT, SELECT, change, count, level, ratio, signed } from "./positioning/format";
 
 /** One side of a ladder row: the bar is open interest, the figures say how it moved today. */
@@ -62,6 +63,7 @@ function Side({ leg, max, side }: { leg: PositioningLeg | null; max: number; sid
  *  market. The writing/buying label stays the last close's: it needs a day's price and OI change. */
 export function liveExpiry(eod: PositioningExpiry | undefined, live: NiftyIntradayData): PositioningExpiry {
   const closed = new Map(eod?.strikes.map((s) => [s.strike, s]));
+  const oi = live.series[live.series.length - 1]?.chain_oi;
   const leg = (strike: number, side: "ce" | "pe", now: NiftyIntradayData["ladder"][number]["ce"]) =>
     now && { ...now, trades: null, price_change: null, activity: closed.get(strike)?.[side]?.activity ?? null };
   return {
@@ -69,10 +71,10 @@ export function liveExpiry(eod: PositioningExpiry | undefined, live: NiftyIntrad
     summary: {
       spot_price: live.spot,
       max_pain_strike: null,
-      pcr_oi: null,
+      pcr_oi: oi?.pcr_oi ?? null,
       pcr_volume: null,
-      total_ce_oi: null,
-      total_pe_oi: null,
+      total_ce_oi: oi?.total_ce_oi ?? null,
+      total_pe_oi: oi?.total_pe_oi ?? null,
     },
     strikes: live.ladder.map((s) => ({ strike: s.strike, ce: leg(s.strike, "ce", s.ce), pe: leg(s.strike, "pe", s.pe) })),
   };
@@ -441,6 +443,7 @@ export function NiftyPositioning() {
           <input type="date" className={SELECT} value={day} onChange={(e) => setDay(e.target.value)} />
         </label>
       </div>
+      <ChainOpenInterest key={live?.date ?? day} live={live} published={data} />
       <Today data={live} failed={!!intraday.error} close={last?.levels ? { date: last.date, levels: last.levels } : null} />
       {live?.grid ? (
         <>

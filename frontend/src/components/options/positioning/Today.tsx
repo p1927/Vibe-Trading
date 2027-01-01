@@ -82,7 +82,7 @@ const FIGURES: { key: keyof Levels; label: string; format: (v: number | null) =>
   { key: "put_wall", label: "Put wall", format: level },
   { key: "call_wall", label: "Call wall", format: level },
   { key: "max_pain", label: "Max pain", format: level },
-  { key: "pcr", label: "Put/call ratio", format: ratio },
+  { key: "pcr", label: "Opening-band OI PCR", format: ratio },
   { key: "straddle", label: "Straddle", format: (v) => (v === null ? DASH : `±${level(v)}`) },
 ];
 
@@ -109,7 +109,7 @@ const COLUMNS: [keyof Levels | "ce_oi_change" | "pe_oi_change", string, (v: numb
   ["put_wall", "Put wall", level],
   ["call_wall", "Call wall", level],
   ["max_pain", "Max pain", level],
-  ["pcr", "PCR", ratio],
+  ["pcr", "Band OI PCR", ratio],
   ["straddle", "Straddle", level],
   ["ce_oi_change", "Call OI change", signed],
   ["pe_oi_change", "Put OI change", signed],
@@ -195,7 +195,7 @@ export function Today({ data, close, failed }: { data: NiftyIntradayData | null;
       <Figures points={points} since={`since ${points[0].time}`} />
       {range && (
         <p className="mt-3 text-xs text-muted-foreground">
-          Walls, max pain, ratio and open-interest change are within ±{range.each} strikes of the opening strike (
+          Walls, max pain, band OI PCR and open-interest change use ±{range.each} strikes of the opening strike (
           {level(range.low)} to {level(range.high)}). A break in a line is time with no reading.
           {range.partial > 0 &&
             ` ${range.partial} of ${points.length} readings do not hold every strike in that range, so they show no levels.`}

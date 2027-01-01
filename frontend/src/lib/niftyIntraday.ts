@@ -12,7 +12,18 @@ export interface Levels {
   straddle: number | null;
 }
 
+export interface CapturedChainOI {
+  as_of: string;
+  strike_count: number;
+  low: number;
+  high: number;
+  total_ce_oi: number | null;
+  total_pe_oi: number | null;
+  pcr_oi: number | null;
+}
+
 export interface LivePoint extends Levels {
+  chain_oi?: CapturedChainOI;
   /** "HH:MM" IST */
   time: string;
   ce_oi_change: number | null;
@@ -87,7 +98,7 @@ export const clockOf = (minutes: number): string =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(Math.round(minutes % 60)).padStart(2, "0")}`;
 
 /** [minute, value] pairs for a line, with a null wherever the line must break. */
-export function withGaps(points: LivePoint[], key: keyof Omit<LivePoint, "time">): [number, number | null][] {
+export function withGaps(points: LivePoint[], key: keyof Omit<LivePoint, "time" | "chain_oi">): [number, number | null][] {
   const out: [number, number | null][] = [];
   for (const p of points) {
     const at = minutesOf(p.time);
