@@ -7,14 +7,14 @@ from src.api.helpers import bad_gateway_on_error, hidden_in_replay, refuse_in_ar
 from src.api.security import require_local_or_auth
 from src.trade import scoreboard_refresh
 from typing import Any, Dict
-from .trade_routes import IndexTrackScoreboardResponse, _ticker_key, logger, trade_router
+from .trade_routes import EvalStep, HistoryDays, HorizonDays, IndexTrackScoreboardResponse, _ticker_key, logger, trade_router
 
 
 @trade_router.get("/index-prediction/track-scoreboard", response_model=IndexTrackScoreboardResponse)
 def get_index_track_scoreboard(
     ticker: str = "NIFTY",
-    days: int = 365,
-    horizon_days: int | None = None,
+    days: HistoryDays = 365,
+    horizon_days: HorizonDays | None = None,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexTrackScoreboardResponse:
     """The cached per-track scoreboard, with `as_of`, `stale`/`needs_refresh` and the latest recompute job.
@@ -52,9 +52,9 @@ def get_index_track_scoreboard(
 @trade_router.post("/index-prediction/track-scoreboard/refresh")
 def refresh_index_track_scoreboard(
     ticker: str = "NIFTY",
-    days: int = 365,
-    horizon_days: int | None = None,
-    eval_step: int = 5,
+    days: HistoryDays = 365,
+    horizon_days: HorizonDays | None = None,
+    eval_step: EvalStep = 5,
     _auth: None = Depends(require_local_or_auth),
 ) -> Dict[str, Any]:
     """Start the walk-forward recompute in the background (single-flight) and return its job id.

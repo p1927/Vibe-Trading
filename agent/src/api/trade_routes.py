@@ -8,9 +8,9 @@ import re
 import threading
 import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
 from src.api.helpers import armed_replay, bad_gateway_on_error, is_unsafe_path_component, redacted_error_detail, safe_path_component
@@ -19,6 +19,12 @@ from trade_integrations.autonomous_agents.replay_clock import live_unless_replay
 from trade_integrations.trade_widgets.store import load_trade_widget
 
 logger = logging.getLogger(__name__)
+
+# Bounded numeric query params of the walk-forward/backtest/RCA routes: a junk value is a 422 at the door, not a
+# per-value single-flight key or a raw argument to the evaluator (purged_train_end_index).
+HistoryDays = Annotated[int, Query(ge=1, le=3650)]
+HorizonDays = Annotated[int, Query(ge=1, le=252)]
+EvalStep = Annotated[int, Query(ge=1, le=60)]
 
 # Query keys these routes join onto hub/artifact paths (``hub_dir / ticker / ...``,
 # ``runs / recipe / f"{run_id}.json"``). Path params are checked for every route as well.

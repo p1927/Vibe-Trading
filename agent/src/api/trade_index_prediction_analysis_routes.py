@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException
 from src.api.helpers import bad_gateway_on_error, hidden_in_replay, redacted_error_detail
 from src.api.security import require_local_or_auth
 from trade_integrations.market_registry import market_for_ticker
-from .trade_routes import IndexCounterfactualResponse, IndexDataAuditResponse, IndexExecutionBacktestResponse, IndexLedgerMissesResponse, IndexMissAnalysisResponse, IndexNewsImpactResponse, IndexQuantReviewResponse, _ticker_key, logger, trade_router
+from .trade_routes import HistoryDays, HorizonDays, IndexCounterfactualResponse, IndexDataAuditResponse, IndexExecutionBacktestResponse, IndexLedgerMissesResponse, IndexMissAnalysisResponse, IndexNewsImpactResponse, IndexQuantReviewResponse, _ticker_key, logger, trade_router
 
 
 @trade_router.get("/index-prediction/execution-backtest", response_model=IndexExecutionBacktestResponse)
@@ -60,8 +60,8 @@ def get_index_execution_backtest(
 def get_index_prediction_miss_analysis(
     ticker: str = "NIFTY",
     refresh: bool = False,
-    days: int = 365,
-    horizon_days: int | None = None,
+    days: HistoryDays = 365,
+    horizon_days: HorizonDays | None = None,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexMissAnalysisResponse:
     """Load cached prediction miss RCA or recompute from backtest eval rows."""
@@ -166,7 +166,7 @@ def get_options_ledger_misses(
 @trade_router.get("/index-prediction/quant-review", response_model=IndexQuantReviewResponse)
 def get_index_quant_review(
     ticker: str = "NIFTY",
-    horizon_days: int | None = 14,
+    horizon_days: HorizonDays | None = 14,
     refresh: bool = False,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexQuantReviewResponse:
@@ -186,8 +186,8 @@ def get_index_quant_review(
 def get_index_prediction_data_audit(
     ticker: str = "NIFTY",
     refresh: bool = False,
-    days: int = 365,
-    horizon_days: int = 14,
+    days: HistoryDays = 365,
+    horizon_days: HorizonDays = 14,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexDataAuditResponse:
     """Load hub data completeness audit for prediction RCA."""
@@ -222,8 +222,8 @@ def get_index_prediction_data_audit(
 def get_index_prediction_counterfactual(
     ticker: str = "NIFTY",
     refresh: bool = False,
-    days: int = 365,
-    horizon_days: int = 14,
+    days: HistoryDays = 365,
+    horizon_days: HorizonDays = 14,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexCounterfactualResponse:
     """Load cached counterfactual decomposition or recompute from backtest eval rows."""
@@ -267,7 +267,7 @@ def get_index_prediction_counterfactual(
 def get_index_prediction_news_impact(
     ticker: str = "NIFTY",
     refresh: bool = False,
-    horizon_days: int = 14,
+    horizon_days: HorizonDays = 14,
     include_rejected: bool = False,
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexNewsImpactResponse:
@@ -316,7 +316,7 @@ def get_index_prediction_news_factor_timeline(
     ticker: str = "NIFTY",
     factor_id: str = "",
     shock_pct: float | None = None,
-    horizon_days: int = 14,
+    horizon_days: HorizonDays = 14,
     _auth: None = Depends(require_local_or_auth),
 ) -> dict:
     """Single-factor up/down point-impact-over-time timeline for one top-ranked news factor.

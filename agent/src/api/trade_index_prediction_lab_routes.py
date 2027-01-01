@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, Request
 from src.api.helpers import bad_gateway_on_error, hidden_in_replay, refuse_in_armed_replay
 from src.api.security import require_local_or_auth
 from typing import Any, Dict
-from .trade_routes import IndexBacktestResponse, IndexForecastLabResponse, IndexPlaygroundContextResponse, SimulateIndexPredictionRequest, SimulateIndexPredictionResponse, _ticker_key, logger, trade_router
+from .trade_routes import HistoryDays, HorizonDays, IndexBacktestResponse, IndexForecastLabResponse, IndexPlaygroundContextResponse, SimulateIndexPredictionRequest, SimulateIndexPredictionResponse, _ticker_key, logger, trade_router
 
 
 @trade_router.post("/index-prediction/simulate", response_model=SimulateIndexPredictionResponse)
@@ -118,8 +118,8 @@ def get_index_playground_context(
 def get_index_prediction_backtest(
     ticker: str = "NIFTY",
     refresh: bool = False,
-    days: int = 500,
-    horizon_days: int | None = None,
+    days: HistoryDays = 500,
+    horizon_days: HorizonDays | None = None,
     include_bottom_up: str = "auto",
     _auth: None = Depends(require_local_or_auth),
 ) -> IndexBacktestResponse:
