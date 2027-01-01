@@ -187,9 +187,13 @@ const FLOWS = {
 } as const;
 
 /** Strike by time: how open interest moved, and how much traded, between recorded readings. */
-export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | null }) {
+export function Intraday({ flow: chainFlow, candleFlow, spot }: {
+  flow: IntradayFlow; candleFlow?: IntradayFlow; spot: number | null;
+}) {
   const [side, setSide] = useState<"ce" | "pe">("ce");
   const [mode, setMode] = useState<keyof typeof FLOWS>("since");
+  const flow = mode === "volume" && candleFlow ? candleFlow : chainFlow;
+  const candlesOnly = chainFlow.volume_kind === "candles";
   const near = new Set(
     strikesAround(
       flow.strikes.map((strike) => ({ strike, ce: null, pe: null })),
@@ -211,7 +215,7 @@ export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | nu
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{historicalVolume ? "Historical volume heatmap" : "Intraday volume and open interest heatmap"}, {flow.date}</h2>
         <div className="flex flex-wrap gap-2">
-          {!historicalVolume && <select aria-label="Flow measure" className={SELECT} value={mode} onChange={(e) => setMode(e.target.value as keyof typeof FLOWS)}>
+          {!candlesOnly && <select aria-label="Flow measure" className={SELECT} value={mode} onChange={(e) => setMode(e.target.value as keyof typeof FLOWS)}>
             {Object.entries(FLOWS).map(([id, f]) => (
               <option key={id} value={id}>
                 {f.label}
@@ -229,7 +233,8 @@ export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | nu
         {historicalVolume ? "Archive window" : "Captured window"}: {flow.times[0]}–{flow.times[flow.times.length - 1]} IST.{" "}
         {flow.recorded} of {flow.times.length} {flow.bucket_minutes}-minute slots in this window have readings.{" "}
         {!historicalVolume && "Times outside this window are not shown. "}
-        {historicalVolume ? "Traded volume from INDmoney candles. Intraday open interest is unavailable. " : `Figures are contracts, from the ${flow.source} feed. `}
+        {historicalVolume ? "Traded volume from INDmoney candles. " : `Figures are contracts, from the ${flow.source} feed. `}
+        {candlesOnly && "Intraday open interest is unavailable. "}
         {view.oi ? "Green added, red removed." : "Darker traded more; the data does not say who bought or sold first."}{" "}
         Grey means {view.oi ? "no change" : "nothing traded"}; blank means there is no reading to compare.
       </p>
@@ -449,8 +454,8 @@ export function NiftyPositioning() {
       <Today data={live} failed={!!intraday.error} close={last?.levels ? { date: last.date, levels: last.levels } : null} />
       {live?.grid ? (
         <>
-          <StrikeVolume flow={live.grid} spot={live.spot} />
-          <Intraday flow={live.grid} spot={live.spot} />
+          <StrikeVolume flow={live.volume_grid ?? live.grid} spot={live.spot} />
+          <Intraday flow={live.grid} candleFlow={live.volume_grid} spot={live.spot} />
         </>
       ) : live && (
         <section className={CARD}>

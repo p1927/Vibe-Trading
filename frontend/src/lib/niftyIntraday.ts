@@ -50,6 +50,7 @@ export interface NiftyIntradayData {
   series: LivePoint[];
   ladder: { strike: number; ce: LiveLeg | null; pe: LiveLeg | null }[];
   grid: IntradayFlow | null;
+  volume_grid?: IntradayFlow;
   spot: number | null;
   previous_date: string | null;
   previous_close: number | null;

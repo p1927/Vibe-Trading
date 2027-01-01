@@ -1,4 +1,4 @@
-import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useNiftyIntraday } from "@/hooks/useNiftyIntraday";
 import { api } from "@/lib/api";
@@ -208,4 +208,21 @@ it("shows candle volume per slot without subtracting it or offering an OI mode",
   expect(screen.queryByLabelText("Flow measure")).toBeNull();
   expect(screen.getByTitle("25300 09:15: 100")).toBeTruthy();
   expect(screen.getByTitle("25300 09:20: 70")).toBeTruthy();
+});
+
+it("retains captured OI and offers the separate recovered volume history", () => {
+  const base = { date: "2027-01-01", expiry: "2027-01-05", bucket_minutes: 5, source: "indmoney", strikes: [25300] };
+  render(<Intraday
+    spot={25300}
+    flow={{...base, recorded: 1, times: ["15:15"], ce: [[50]], pe: [[55]], ce_volume: [[100]], pe_volume: [[100]]}}
+    candleFlow={{...base, volume_kind: "candles", recorded: 2, times: ["09:15", "09:20"],
+      ce: [[null, null]], pe: [[null, null]], ce_volume: [[100, 70]], pe_volume: [[60, 65]]}}
+  />);
+  expect(screen.getByText(/Captured window: 15:15/)).toBeInTheDocument();
+  const measure = screen.getByLabelText("Flow measure");
+  fireEvent.change(measure, { target: { value: "volume" } });
+  expect(screen.getByTitle("25300 09:15: 100")).toBeInTheDocument();
+  expect(screen.getByTitle("25300 09:20: 70")).toBeInTheDocument();
+  fireEvent.change(measure, { target: { value: "since" } });
+  expect(screen.getByText(/Captured window: 15:15/)).toBeInTheDocument();
 });
