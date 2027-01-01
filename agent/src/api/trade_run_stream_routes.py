@@ -94,6 +94,7 @@ _news_cache: dict[str, tuple[float, float, dict[str, Any]]] = {}  # ticker -> (r
 _news_locks: dict[str, threading.Lock] = {}
 
 
+@live_unless_replay_armed()
 def _shared_news_report(ticker: str) -> dict[str, Any]:
     """The hub rebuild of `ticker`'s news impact, run once for all streams per TTL (a failure is not kept)."""
     market = market_for_ticker(ticker)  # raises for an unknown ticker before anything is kept for it

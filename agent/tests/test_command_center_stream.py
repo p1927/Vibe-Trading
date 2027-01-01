@@ -149,6 +149,19 @@ def test_prediction_leg_only_uses_historical_clock_for_explicit_replay(monkeypat
     assert json.loads(frames["prediction"])["artifact"]["spot"] == spot
 
 
+@pytest.mark.parametrize(("reason", "live"), [("market_closed_fallback", True), ("explicit", False)])
+def test_news_leg_uses_the_same_clock_as_market_news(monkeypatch, reason, live):
+    from trade_integrations.autonomous_agents.replay_clock import in_live_agent_scope
+
+    monkeypatch.setattr("trade_integrations.stock_simulator.integration.simulator_status", lambda: {"reason": reason})
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.news_hub_bridge.resolve_news_impact",
+        lambda **kwargs: {"live": in_live_agent_scope()},
+    )
+
+    assert routes._shared_news_report("NIFTY")["live"] is live
+
+
 def test_news_leg_rebuilds_from_hub_instead_of_serving_a_cached_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
