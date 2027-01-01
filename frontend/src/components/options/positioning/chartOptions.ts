@@ -116,7 +116,7 @@ export function todayChart(points: LivePoint[]) {
         { name: "Max pain", color: quiet, data: line("max_pain"), step: true, dashed: true },
       ],
     },
-    { title: "Put/call ratio (open interest)", height: 100, format: formats.ratio, series: [{ name: "PCR", color: main, data: line("pcr") }] },
+    { title: "Opening-band OI PCR", height: 100, format: formats.ratio, series: [{ name: "PCR", color: main, data: line("pcr") }] },
     { title: "At-the-money straddle, points", height: 100, format: formats.level, series: [{ name: "Straddle", color: main, data: line("straddle") }] },
     {
       title: "Open interest change since last close, contracts",

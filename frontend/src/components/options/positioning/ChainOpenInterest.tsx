@@ -33,8 +33,8 @@ export function ChainOpenInterest({ live, published }: {
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const captures = (live?.series ?? []).flatMap((point) => point.chain_oi ? [point.chain_oi] : []);
-  const capture: CapturedChainOI | undefined =
-    captures.find((item) => item.as_of === selected) ?? captures[captures.length - 1];
+  const selectedCapture = captures.find((item) => item.as_of === selected);
+  const capture: CapturedChainOI | undefined = selectedCapture ?? captures[captures.length - 1];
   const expiries = Object.keys(published?.chain?.expiries ?? {}).sort();
   const [selectedExpiry, setSelectedExpiry] = useState("");
   const expiry = expiries.includes(selectedExpiry) ? selectedExpiry :
@@ -49,7 +49,7 @@ export function ChainOpenInterest({ live, published }: {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-medium">Recorded strikes</h3>
             {capture && (
-              <select aria-label="Recorded OI time" className={SELECT} value={selected ?? ""}
+              <select aria-label="Recorded OI time" className={SELECT} value={selectedCapture?.as_of ?? ""}
                 onChange={(event) => setSelected(event.target.value || null)}>
                 <option value="">Latest reading</option>
                 {[...captures].reverse().map(({ as_of }) => (
@@ -68,7 +68,7 @@ export function ChainOpenInterest({ live, published }: {
                 {capture.strike_count} strikes, {indian.format(capture.low)}–{indian.format(capture.high)}. Counts are contracts within this capture.
               </p>
             </>
-          ) : <p className="mt-2 text-xs text-muted-foreground">No recorded OI totals available for this session.</p>}
+          ) : <p className="mt-2 text-xs text-muted-foreground">Recorded OI totals are unavailable in this response.</p>}
         </div>
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
