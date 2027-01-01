@@ -500,6 +500,8 @@ class ScheduledRunResponse(BaseModel):
     section: str = "general"
     dispatch_blocked_reason: Optional[str] = None
     monitor: bool = False
+    # Effective dispatch budget (config override, job type, or env default): what a drain waits on.
+    dispatch_timeout_ms: Optional[int] = None
     due_jobs_ahead: Optional[int] = None
 
 
@@ -558,6 +560,7 @@ def _job_to_response(job: ScheduledResearchJob) -> "ScheduledRunResponse":
     from src.notifications.briefings import projection
     from src.scheduled_research.job_tier_policy import is_monitor_job
     from src.scheduled_research.sections import job_section
+    from src.scheduled_research.staleness import dispatch_timeout_ms_for
 
     payload = job.to_dict()
     payload.pop("delivery", None)
@@ -577,6 +580,7 @@ def _job_to_response(job: ScheduledResearchJob) -> "ScheduledRunResponse":
         section=job_section(str(job.config.get("job_type") or "")),
         dispatch_blocked_reason=_dispatch_blocked_reason(job),
         monitor=is_monitor_job(str(job.config.get("job_type") or "")),
+        dispatch_timeout_ms=dispatch_timeout_ms_for(job),
         delivery_attempts=delivery.get("attempts", 0),
         delivery_provider_message_id=delivery.get("provider_message_id"),
     )
@@ -789,6 +793,17 @@ def register_scheduled_routes(
             "autonomous_hygiene": hygiene_status(),
         }
 
+    @app.get(
+        "/scheduled-runs/scheduler/manual-work",
+        dependencies=[Depends(require_auth)],
+    )
+    async def scheduler_manual_work() -> List[Dict[str, Any]]:
+        """Browser-started work that is not a scheduled job (the track-scoreboard recompute), in the running
+        list's shape. The release drain waits on it as well as on the scheduled jobs."""
+        from src.trade import scoreboard_refresh
+
+        return scoreboard_refresh.running_manual_jobs()
+
     @app.post(
         "/scheduled-runs/scheduler/resume",
         dependencies=[Depends(require_auth)],
@@ -803,6 +818,20 @@ def register_scheduled_routes(
         executor = _get_scheduled_research_executor()
         executor.start()
         return {"status": "ok", "running": executor.is_running}
+
+    @app.post(
+        "/scheduled-runs/scheduler/quiesce",
+        dependencies=[Depends(require_auth)],
+    )
+    async def quiesce_scheduler() -> Dict[str, Any]:
+        """Admit no new job; running jobs keep executing to their own result (release drain).
+
+        Lifted by POST /scheduled-runs/scheduler/resume. Pause cancels running jobs after a bounded
+        grace, so a release drains under quiesce first and pauses only once nothing is running.
+        """
+        executor = _get_scheduled_research_executor()
+        executor.quiesce_dispatch()
+        return {"status": "ok", "dispatch_quiesced": True}
 
     @app.post(
         "/scheduled-runs/scheduler/pause",

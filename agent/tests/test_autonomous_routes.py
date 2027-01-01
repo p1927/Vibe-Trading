@@ -411,6 +411,37 @@ def test_commit_already_in_progress_is_409_not_a_client_error(
     assert response.json()["detail"] == "proposal expired"
 
 
+def test_commit_records_the_replay_pass_armed_at_confirmation(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2027-01-01-fresh-agent-expected-replay-pass: a fresh backtest's confirmation records the armed
+    pass, so a stop or pass change before bootstrap refuses it; plain paper creation records none."""
+    import src.api.autonomous_routes as autonomous_routes
+    import trade_integrations.autonomous_agents.proposals as proposals
+    import trade_integrations.openalgo.broker_session as broker_session
+    import trade_integrations.stock_simulator.integration as sim_integration
+    import trade_integrations.stock_simulator.run_identity as run_identity
+
+    monkeypatch.setattr(autonomous_routes, "_session_service", lambda: object())
+    monkeypatch.setattr(broker_session, "simulator_is_broker", lambda: True)
+    monkeypatch.setattr(run_identity, "run_id_from_status", lambda status: "sim-pass-7")
+    seen: list[object] = []
+
+    def _commit(**kwargs):
+        seen.append(kwargs.get("expected_replay_run_id"))
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(proposals, "commit_autonomous_agent", _commit)
+    body = {"proposal_id": "aap_x", "consent_ack": True}
+
+    monkeypatch.setattr(sim_integration, "simulator_status", lambda: {"mode": "replay", "reason": "explicit"})
+    client.post("/autonomous-agents/commit", json=body)
+    monkeypatch.setattr(sim_integration, "simulator_status", lambda: {"mode": "live", "reason": "market_open"})
+    client.post("/autonomous-agents/commit", json=body)
+
+    assert seen == ["sim-pass-7", None]
+
+
 def test_every_mutating_route_requires_local_or_auth() -> None:
     """Mechanical regression test for
     `.claude/backlog/items/2026-09-07-approve-plan-route-no-auth.md` (and the earlier

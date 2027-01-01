@@ -234,6 +234,18 @@ def list_exit_evaluations_route(agent_id: str) -> Dict[str, Any]:
     return {"agent_id": agent_id, "evaluations": json.loads(frame.to_json(orient="records", date_format="iso"))}
 
 
+def _armed_replay_run_id() -> str | None:
+    """The operator-armed explicit replay pass that a simulator-brokered agent would bind to, else None."""
+    from trade_integrations.openalgo.broker_session import simulator_is_broker
+    from trade_integrations.stock_simulator.integration import simulator_status
+    from trade_integrations.stock_simulator.run_identity import run_id_from_status
+
+    replay = simulator_status()  # raises SimulatorModeUnavailable when the simulator cannot be read
+    if replay.get("mode") != "replay" or replay.get("reason") != "explicit" or not simulator_is_broker():
+        return None
+    return run_id_from_status(replay) or None
+
+
 @autonomous_router.post("/commit")
 def commit_autonomous_agent_route(
     body: CommitAutonomousAgentRequest,
@@ -242,6 +254,7 @@ def commit_autonomous_agent_route(
     from trade_integrations.autonomous_agents.commit_timing import StageTimer
     from trade_integrations.autonomous_agents.proposals import commit_autonomous_agent
     from trade_integrations.autonomous_agents.store import CommitInProgressError
+    from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable
     from src.scheduled_research.autonomous_agent_jobs import register_agent_jobs
 
     svc = _session_service()
@@ -249,6 +262,10 @@ def commit_autonomous_agent_route(
         raise HTTPException(status_code=503, detail="session runtime not enabled")
     # This route has run past a 120s client cap while succeeding server-side, with the long pole
     # never measured; the trace names the slow stage. See 2026-09-07-commit-route-times-out.
+    try:
+        armed_run_id = _armed_replay_run_id()
+    except SimulatorModeUnavailable:
+        armed_run_id = None  # bootstrap reads the simulator again and fails loudly if it is still unreadable
     timer = StageTimer("POST /autonomous-agents/commit", warn_after_s=30.0, context=body.proposal_id)
     try:
         with timer.stage("commit"):
@@ -257,6 +274,9 @@ def commit_autonomous_agent_route(
                 consent_ack=body.consent_ack,
                 session_service=svc,
                 orchestrator_session_id=body.session_id,
+                # The pass armed at confirmation is the operator's intent: a stop or pass change before
+                # bootstrap must refuse the agent, not leave it in normal paper mode.
+                expected_replay_run_id=armed_run_id,
             )
         with timer.stage("register_jobs"):
             register_agent_jobs(result["agent"])
@@ -657,22 +677,13 @@ def next_simulation_route(
     if svc is None:
         raise HTTPException(status_code=503, detail="session runtime not enabled")
 
-    from trade_integrations.openalgo.broker_session import simulator_is_broker
-    from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable, simulator_status
-    from trade_integrations.stock_simulator.run_identity import run_id_from_status
+    from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable
 
     try:
-        replay = simulator_status()
+        run_id = _armed_replay_run_id()
     except SimulatorModeUnavailable as exc:
         raise HTTPException(status_code=503, detail="Stock Simulator replay status is unavailable.") from exc
-    run_id = run_id_from_status(replay)
-    if (
-        replay.get("mode") != "replay"
-        or replay.get("reason") != "explicit"
-        or not simulator_is_broker()
-        or not run_id
-        or run_id == state.get("completed_run_id")
-    ):
+    if not run_id or run_id == state.get("completed_run_id"):
         raise HTTPException(status_code=409, detail="Arm a new replay in Stock Simulator first.")
 
     from trade_integrations.autonomous_agents.store import (
