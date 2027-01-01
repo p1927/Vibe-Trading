@@ -78,7 +78,7 @@ async function performRequest<T>(
   const answered = isRead && (timeoutMs <= STALL_MS || timeoutMs === REQUEST_TIMEOUT_MS) ? watchForStall() : undefined;
   try {
     return await fetchWithTimeout(`${BASE}${path}`, options, async (response) => {
-      if (!response.ok) throw await errorFromResponse(response);
+      if (!response.ok) throw await errorFromResponse(response, !isRead && !(options.method && options.method.toUpperCase() === "HEAD"));
       return read(response);
     }, timeoutMs);
   } catch (error) {
@@ -572,7 +572,7 @@ async function withSnapshot<T extends { snapshot: PortfolioSnapshot | null }>(pa
   return body;
 }
 
-async function errorFromResponse(res: Response): Promise<ApiError> {
+async function errorFromResponse(res: Response, mutation = false): Promise<ApiError> {
   let detail: unknown = `HTTP ${res.status}`;
   let code: string | undefined;
   // A structured refusal keyed by `error` (agent delete's `open_positions`) is handed on whole: callers branch on it.
@@ -606,7 +606,8 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
       }
     }
   } catch {
-    if (res.status >= 500) detail = i18n.t("connection.requestFailed");
+    // A gateway page for a write does not prove the write never ran: say so rather than "cannot reach the server".
+    if (res.status >= 500) detail = i18n.t(mutation ? "connection.requestFailedMutation" : "connection.requestFailed");
   }
   if (isAuthRefusal(res.status, detail)) {
     return new ApiError(AUTH_REQUIRED_MESSAGE, res.status, code, detail);
