@@ -1219,6 +1219,13 @@ def get_index_prediction(
 
     if artifact is None:
         return IndexPredictionResponse(status="not_found", ticker=key, message=_no_index_research_message(key))
+    stored = int(((artifact.get("horizon") or {}).get("days")) or 0)
+    if horizon_days is not None and stored and stored != horizon_days:
+        return IndexPredictionResponse(
+            status="not_found",
+            ticker=key,
+            message=f"The stored {key} forecast is for {stored} days, not {horizon_days}. Run analysis at {horizon_days} days to create it.",
+        )
     _attach_latest_forecast_fan(artifact, key)
     return IndexPredictionResponse(
         status="ok",
