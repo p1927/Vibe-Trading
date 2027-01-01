@@ -88,6 +88,19 @@ def test_run_job_forwards_config_to_the_one_refresh_function(monkeypatch):
 
 
 @pytest.mark.unit
+def test_run_job_without_a_configured_horizon_leaves_it_to_the_one_headline_default(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        "trade_integrations.forecast_engine.refresh.refresh_all_recipes",
+        lambda **kw: seen.update(kw) or {"status": "ok", "had_errors": False},
+    )
+
+    index_jobs.run_forecast_engine_refresh_job({"ticker": "NIFTY"})
+
+    assert seen["horizon"] is None
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(("profile", "blocked"), [("dev", True), ("", True), ("release", False)])
 def test_the_executor_gate_blocks_it_outside_release(monkeypatch, profile, blocked):
     from src.scheduled_research.executor import _collection_dispatch_blocked

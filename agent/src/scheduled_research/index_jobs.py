@@ -713,7 +713,7 @@ def run_forecast_engine_refresh_job(
     cfg = config or {}
     return refresh_all_recipes(
         ticker=str(cfg.get("ticker") or "NIFTY"),
-        horizon=int(cfg.get("horizon") or 5),
+        horizon=int(cfg["horizon"]) if cfg.get("horizon") else None,  # None: the headline horizon, the one the engine track serves
         lookback_days=int(cfg.get("lookback_days") or 90),
         skip_evaluation=bool(cfg.get("skip_evaluation")),
         time_budget_s=time_budget_s,
