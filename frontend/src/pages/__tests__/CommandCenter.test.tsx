@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandCenter } from "@/pages/CommandCenter";
 import { api } from "@/lib/api";
+import { useConnectionStore } from "@/stores/connection";
 
 vi.mock("@/components/board/PnlForecastBandChart", () => ({ PnlForecastBandChart: () => null }));
 vi.mock("@/components/charts/IndexEventsForecastChart", () => ({
@@ -41,6 +42,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       ...actual.api,
       listAutonomousAgents: vi.fn(),
       getHubIndexHistoryDays: vi.fn().mockResolvedValue({ status: "ok", days: [] }),
+      getHubIndexHistoryBars: vi.fn(),
       commandCenterStreamUrl: vi.fn().mockReturnValue("http://test/stream"),
     },
   };
@@ -123,6 +125,27 @@ describe("CommandCenter page", () => {
     await renderForAlpha();
     act(() => sse.handlers.prediction({ artifact: { as_of: "2026-10-13", spot: 25000, prediction: { expected_return_pct: 1 }, upcoming_events: [] } }));
     expect(await screen.findByTestId("prior-day-error")).toHaveTextContent("history 503");
+  });
+
+  it("an error-shaped history reply is unavailable, not empty, and the strip recovers when the server answers again", async () => {
+    mocked.getHubIndexHistoryDays.mockResolvedValueOnce({ status: "error", days: [], error: "could not reach the Simulator" });
+    await renderForAlpha();
+    act(() => sse.handlers.prediction({ artifact: { as_of: "2026-10-13", spot: 25000, prediction: { expected_return_pct: 1 }, upcoming_events: [] } }));
+    expect(await screen.findByTestId("prior-day-error")).toHaveTextContent("could not reach the Simulator");
+
+    mocked.getHubIndexHistoryDays.mockResolvedValueOnce({ status: "ok", days: ["2020-01-01"] });
+    mocked.getHubIndexHistoryBars.mockResolvedValueOnce({ status: "ok", bars: [{ ts: "2020-01-01T09:15:00+05:30", close: 1 }] });
+    act(() => useConnectionStore.setState((s) => ({ recoveries: s.recoveries + 1 })));
+    await waitFor(() => expect(screen.queryByTestId("prior-day-error")).toBeNull());
+    expect(mocked.getHubIndexHistoryBars).toHaveBeenCalledTimes(1);
+  });
+
+  it("says loading, not empty or unavailable, while the history is still being read", async () => {
+    mocked.getHubIndexHistoryDays.mockReturnValueOnce(new Promise(() => {}));
+    await renderForAlpha();
+    act(() => sse.handlers.prediction({ artifact: { as_of: "2026-10-13", spot: 25000, prediction: { expected_return_pct: 1 }, upcoming_events: [] } }));
+    expect(await screen.findByTestId("prior-day-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("prior-day-error")).toBeNull();
   });
 
   it("does not draw a 0-level 0% forecast when the artifact has no spot or expected return", async () => {

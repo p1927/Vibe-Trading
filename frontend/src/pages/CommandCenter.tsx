@@ -431,6 +431,12 @@ function PnlPositionsPanel({ agents, agentId, onAgentChange, groups, skipped, st
   );
 }
 
+type PriorDayState =
+  | { kind: "loading" }
+  | { kind: "ready"; day: string; bars: HubIndexHistoryBar[] }
+  | { kind: "empty" }
+  | { kind: "unavailable"; message: string };
+
 interface EventsRangePanelProps {
   artifact: IndexPredictionArtifact | null;
   newsReport: IndexNewsImpactReport | null;
@@ -446,43 +452,51 @@ interface EventsRangePanelProps {
 }
 
 function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys, failed }: EventsRangePanelProps) {
-  const [priorDay, setPriorDay] = useState<{ day: string; bars: HubIndexHistoryBar[] } | null>(null);
-  const [priorDayError, setPriorDayError] = useState<string | null>(null);
+  const [priorDay, setPriorDay] = useState<PriorDayState>({ kind: "loading" });
+  const priorDayRun = useRef(0);
+
+  // The prior closed session never changes, so this loads on mount and again only when the server
+  // answers after an outage — not part of the live stream. The prior session is resolved from the
+  // real recorded-days list (the most recent recorded day strictly before today, IST) rather than
+  // naive date arithmetic, so weekends/holidays resolve correctly to the actual last trading session.
+  // A provider failure (a rejected call or an error-shaped reply) is "unavailable"; only a real
+  // answer with no prior bars is "empty".
+  const loadPriorDay = useCallback(async () => {
+    const run = ++priorDayRun.current;
+    const settle = (next: PriorDayState) => {
+      if (run === priorDayRun.current) setPriorDay(next);
+    };
+    const unavailable = (what: string, error?: string | null): PriorDayState => ({
+      kind: "unavailable",
+      message: error || `${what} returned no data`,
+    });
+    try {
+      const daysRes = await api.getHubIndexHistoryDays({ symbol: "NIFTY", exchange: "NSE_INDEX" });
+      if (daysRes.status !== "ok") return settle(unavailable("recorded-days list", daysRes.error));
+      const todayIst = istTodayIso();
+      const priorDays = daysRes.days.filter((d) => d < todayIst);
+      if (!priorDays.length) return settle({ kind: "empty" });
+      const day = priorDays.reduce((latest, d) => (d > latest ? d : latest));
+      const barsRes = await api.getHubIndexHistoryBars({
+        symbol: "NIFTY",
+        exchange: "NSE_INDEX",
+        since_ist: `${day}T09:15:00+05:30`,
+        until_ist: `${day}T15:31:00+05:30`, // past the 15:30 closing bar
+      });
+      if (barsRes.status !== "ok") return settle(unavailable("prior-day bars", barsRes.error));
+      settle(barsRes.bars.length ? { kind: "ready", day, bars: barsRes.bars } : { kind: "empty" });
+    } catch (e: unknown) {
+      settle({ kind: "unavailable", message: e instanceof Error ? e.message : "request failed" });
+    }
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    // The prior closed session never changes, so this is a one-time fetch on mount — not
-    // part of the live stream. The prior session is resolved from the real recorded-days list
-    // (the most recent recorded day strictly before today, IST) rather than naive date
-    // arithmetic, so weekends/holidays resolve correctly to the actual last trading session.
-    api
-      .getHubIndexHistoryDays({ symbol: "NIFTY", exchange: "NSE_INDEX" })
-      .then((daysRes) => {
-        if (cancelled || daysRes.status !== "ok" || !daysRes.days.length) return null;
-        const todayIst = istTodayIso();
-        const priorDays = daysRes.days.filter((d) => d < todayIst);
-        if (!priorDays.length) return null;
-        const day = priorDays.reduce((latest, d) => (d > latest ? d : latest));
-        return api
-          .getHubIndexHistoryBars({
-            symbol: "NIFTY",
-            exchange: "NSE_INDEX",
-            since_ist: `${day}T09:15:00+05:30`,
-            until_ist: `${day}T15:31:00+05:30`, // past the 15:30 closing bar
-          })
-          .then((barsRes) => {
-            if (cancelled || barsRes.status !== "ok" || !barsRes.bars.length) return;
-            setPriorDay({ day, bars: barsRes.bars });
-          });
-      })
-      .catch((e: unknown) => {
-        // A supplementary strip, but its empty state must say WHY it is empty.
-        if (!cancelled) setPriorDayError(e instanceof Error ? e.message : "request failed");
-      });
+    void loadPriorDay();
     return () => {
-      cancelled = true;
+      priorDayRun.current++; // a reply that lands after unmount is dropped
     };
-  }, []);
+  }, [loadPriorDay]);
+  useOnServerRecovered(() => void loadPriorDay());
 
   const events7d: IndexUpcomingEvent[] = useMemo(
     () =>
@@ -617,12 +631,22 @@ function EventsRangePanel({ artifact, newsReport, status, revision, newEventKeys
             refreshKey={newsReport}
           />
 
-          {priorDayError ? (
+          {priorDay.kind === "unavailable" ? (
             <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400" data-testid="prior-day-error">
-              Prior-day price strip unavailable: {priorDayError}
+              Prior-day price strip unavailable: {priorDay.message}
             </p>
-          ) : null}
-          <PriorDayPriceStrip day={priorDay?.day ?? null} bars={priorDay?.bars ?? []} currentSpot={artifact.spot} height={64} />
+          ) : priorDay.kind === "loading" ? (
+            <p className="text-[11px] text-muted-foreground" data-testid="prior-day-loading">
+              Loading prior-day price strip…
+            </p>
+          ) : (
+            <PriorDayPriceStrip
+              day={priorDay.kind === "ready" ? priorDay.day : null}
+              bars={priorDay.kind === "ready" ? priorDay.bars : []}
+              currentSpot={artifact.spot}
+              height={64}
+            />
+          )}
           {artifact.spot != null && artifact.prediction?.expected_return_pct != null ? (
             <IndexEventsForecastChart
               spot={artifact.spot}
