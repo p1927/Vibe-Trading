@@ -978,8 +978,8 @@ def run_oi_snapshot_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
     than raising for exactly this reason).
 
     The NIFTY run also records per-constituent PCR for the ``constituent_top_n`` heaviest names
-    (default 15, 0 turns it off). Those are reported under ``constituent_pcr`` and never fail the
-    run: a paused job would lose NIFTY's own unrepeatable snapshot.
+    (default 15, 0 turns it off). An intentional skip leaves both captures alone.
+    A failed constituent capture is reported as a job failure.
     """
     _ensure_trade_integrations_on_path()
     from trade_integrations.dataflows.index_research.oi_snapshot_store import (
@@ -994,11 +994,15 @@ def run_oi_snapshot_job(config: dict[str, Any] | None = None) -> dict[str, Any]:
         exchange=str(cfg.get("exchange") or "NSE_INDEX"),
         expiry_date=cfg.get("expiry_date"),
     )
+    if summary.get("status") == "skipped":
+        return summary
     top_n = int(cfg.get("constituent_top_n", 15))
     if underlying == "NIFTY" and top_n > 0:
         pcr = summary["constituent_pcr"] = capture_constituent_pcr_snapshots(top_n=top_n)
         # One symbol missing is routine; none captured (or no roster) is a failed run, not a completed one.
-        if pcr.get("error") and pcr.get("status") != "skipped" or (pcr.get("requested") and not pcr.get("captured")):
+        if pcr.get("status") != "skipped" and (
+            pcr.get("error") or (pcr.get("requested") and not pcr.get("captured"))
+        ):
             summary["had_errors"] = True
     return summary
 

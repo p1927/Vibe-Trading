@@ -90,13 +90,20 @@ export function NextSimulationPrompt({ agent, onStarted, onRefresh }: Props) {
     [agent.id, onRefresh, onStarted],
   );
 
-  if (!state?.prompt_pending) {
+  if (!state || (!state.prompt_pending && !state.result && !prefill)) {
     return error && eligible ? (
       <p role="alert" data-testid="simulation-state-error" className="mx-4 mt-3 text-xs text-destructive">
         Could not read whether this simulation is complete: {error}
       </p>
     ) : null;
   }
+
+  const result = state.result;
+  const pnl = result?.realized_net_pnl_inr;
+  const pnlLabel = pnl == null ? "Unavailable" : new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+  }).format(pnl);
 
   return (
     <div className="mx-4 mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm">
@@ -110,8 +117,24 @@ export function NextSimulationPrompt({ agent, onStarted, onRefresh }: Props) {
         final — a stopped simulation is not resumed, it is re-run as a new agent. Its records are
         kept either way, for comparison against other simulations.
       </p>
-      <p className="mt-2 text-xs text-muted-foreground">Run the next simulation?</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+      {result && (
+        <div className="mt-2 text-xs">
+          <p>Realized net P&L: <strong>{pnlLabel}</strong></p>
+          <p className="text-muted-foreground">
+            {result.recorded_exits} recorded {result.recorded_exits === 1 ? "exit" : "exits"}
+            {result.missing_exit_pnl > 0 && ` · ${result.missing_exit_pnl} missing P&L`}
+            {result.estimated_exits > 0 && ` · ${result.estimated_exits} estimated`}
+          </p>
+          {result.end_position_status && result.end_position_status !== "nothing_open" &&
+            result.end_position_status !== "closed" && (
+              <p className="text-muted-foreground">Position settlement: {result.end_position_status.replaceAll("_", " ")}</p>
+            )}
+        </div>
+      )}
+      {state.prompt_pending && (
+        <>
+          <p className="mt-2 text-xs text-muted-foreground">Arm a new replay in Stock Simulator, then run the next simulation.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
           disabled={busy !== null}
@@ -139,7 +162,9 @@ export function NextSimulationPrompt({ agent, onStarted, onRefresh }: Props) {
           {busy === "decline" && <Loader2 className="h-3 w-3 animate-spin" />}
           No, stop here
         </button>
-      </div>
+          </div>
+        </>
+      )}
       {prefill && (
         <p className="mt-3 text-xs text-muted-foreground">
           Start a new agent and edit the configuration — the previous one was:{" "}

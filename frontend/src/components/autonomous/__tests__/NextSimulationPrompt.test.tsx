@@ -72,6 +72,26 @@ describe("NextSimulationPrompt", () => {
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
+  it("keeps the pass result after the continuation prompt is answered", async () => {
+    vi.spyOn(api, "getSimulationState").mockResolvedValue(promptState({
+      prompt_pending: false,
+      answer: "decline",
+      result: {
+        realized_net_pnl_inr: -421.35,
+        recorded_exits: 3,
+        missing_exit_pnl: 1,
+        estimated_exits: 1,
+        end_position_status: "left_open",
+      },
+    }));
+
+    render(<NextSimulationPrompt agent={agent()} />);
+    expect(await screen.findByText(/421.35/)).toBeInTheDocument();
+    expect(screen.getByText(/1 missing P&L · 1 estimated/)).toBeInTheDocument();
+    expect(screen.getByText(/Position settlement: left open/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Same configuration/ })).not.toBeInTheDocument();
+  });
+
   it("sends consent only for a same-configuration re-run", async () => {
     vi.spyOn(api, "getSimulationState").mockResolvedValue(promptState());
     const answer = vi

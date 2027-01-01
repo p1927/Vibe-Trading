@@ -851,6 +851,19 @@ def prefetch_autonomous_context(
         agent = get_agent(agent_id)
         if not agent:
             return ""
+        if agent.get("simulation_agent") is True:
+            from trade_integrations.autonomous_agents.replay_clock import (
+                agent_clock,
+                fixed_replay_clock,
+                require_active_replay_cutoff,
+            )
+
+            cutoff = require_active_replay_cutoff(agent)
+            with agent_clock(agent), fixed_replay_clock(cutoff):
+                context = format_autonomous_context_for_prefetch(agent=agent, turn_kind=turn_kind)
+            if require_active_replay_cutoff(agent) < cutoff:
+                return ""
+            return context
         return format_autonomous_context_for_prefetch(agent=agent, turn_kind=turn_kind)
     except Exception:
         logger.exception("Autonomous context prefetch failed for %s", agent_id)

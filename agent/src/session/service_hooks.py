@@ -99,13 +99,20 @@ def prefetch_research_for_message(
 
     blocks: list[str] = []
     try:
-        from src.trade.hub_bridge import prefetch_autonomous_context, prefetch_research_for_message
+        from src.trade.hub_bridge import ensure_trade_stack_path, prefetch_autonomous_context, prefetch_research_for_message
+
+        simulated = False
+        if (session_config or {}).get("autonomous_agent_id"):
+            ensure_trade_stack_path()
+            from trade_integrations.autonomous_agents.intent_capabilities import is_simulation_session
+
+            simulated = is_simulation_session(session_config)
 
         agent_ctx = prefetch_autonomous_context(session_id, content, session_config)
         if agent_ctx.strip():
             blocks.append(agent_ctx.strip())
 
-        if scheduler_turn_kind(session_config):
+        if simulated or scheduler_turn_kind(session_config):
             return "\n\n".join(blocks)
 
         research_ctx = prefetch_research_for_message(

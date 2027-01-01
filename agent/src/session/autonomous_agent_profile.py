@@ -24,6 +24,7 @@ Order matters for the prefix cache: the filtered registry keeps the full registr
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import re
 from typing import Any
@@ -160,6 +161,34 @@ def tool_in_turn_kind(name: str, turn_kind: str) -> bool:
     return name in allowed or any(name.endswith(f"_{bare}") and name.startswith("mcp_") for bare in allowed)
 
 
+
+class _ReplayToolRegistry(ToolRegistry):
+    def __init__(self, *, policy: Any, agent_id: str) -> None:
+        super().__init__(policy=policy)
+        self._agent_id = agent_id
+
+    def execute(self, name: str, params: dict[str, Any]) -> str:
+        from trade_integrations.autonomous_agents.replay_clock import (
+            agent_clock,
+            fixed_replay_clock,
+            require_active_replay_cutoff,
+        )
+        from trade_integrations.autonomous_agents.store import get_agent
+        from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable
+
+        agent = get_agent(self._agent_id) or {}
+        try:
+            cutoff = require_active_replay_cutoff(agent)
+            with agent_clock(agent), fixed_replay_clock(cutoff):
+                result = super().execute(name, params)
+            if require_active_replay_cutoff(agent) < cutoff:
+                raise SimulatorModeUnavailable("Replay clock moved backwards during the tool call")
+        except SimulatorModeUnavailable as exc:
+            logger.warning("Replay tool %s unavailable for %s: %s", name, self._agent_id, exc)
+            return json.dumps({"status": "error", "error": "Market data is unavailable for this agent."})
+        return result
+
+
 def filter_registry_for_autonomous_agent(
     registry: ToolRegistry,
     session_config: dict[str, Any] | None,
@@ -170,6 +199,7 @@ def filter_registry_for_autonomous_agent(
     if not is_autonomous_agent_session(session_config):
         return registry
     turn_kind = scheduler_turn_kind(session_config)
+    simulated = False
     try:
         from src.trade.hub_bridge import ensure_trade_stack_path
 
@@ -189,7 +219,10 @@ def filter_registry_for_autonomous_agent(
     else:
         caps = resolve_capabilities(session_config=session_config)
         simulated = is_simulation_session(session_config)
-    filtered = ToolRegistry(policy=registry.policy)
+    if simulated:
+        filtered = _ReplayToolRegistry(policy=registry.policy, agent_id=str(session_config["autonomous_agent_id"]))
+    else:
+        filtered = ToolRegistry(policy=registry.policy)
     for name, tool in registry._tools.items():
         if name in _SHELL_TOOL_NAMES or name in _CODE_RUNNING_TOOLS:
             continue

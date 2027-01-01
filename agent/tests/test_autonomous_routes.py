@@ -555,6 +555,30 @@ def test_same_configuration_requires_consent(client: TestClient) -> None:
     assert "consent_ack" in str(response.json()["detail"])
 
 
+def test_same_configuration_requires_a_new_armed_pass(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.api import autonomous_routes
+    from trade_integrations.autonomous_agents.store import get_agent, list_agents
+    from trade_integrations.stock_simulator import integration
+
+    _save_stopped_simulation("aa_route_sim_off")
+    before = len(list_agents())
+    monkeypatch.setattr(autonomous_routes, "_session_service", object)
+    monkeypatch.setattr(
+        integration, "simulator_status",
+        lambda: {"mode": "off", "reason": "market_closed", "clock": {"session_open": False}},
+    )
+
+    response = client.post(
+        "/autonomous-agents/aa_route_sim_off/next-simulation",
+        json={"configuration": "same_configuration", "consent_ack": True},
+    )
+
+    assert response.status_code == 409
+    assert "Arm a new replay" in response.json()["detail"]
+    assert len(list_agents()) == before
+    assert not get_agent("aa_route_sim_off").get("simulation_prompt_answered_at")
+
+
 def test_unknown_configuration_choice_is_rejected(client: TestClient) -> None:
     _save_stopped_simulation("aa_route_sim6")
 

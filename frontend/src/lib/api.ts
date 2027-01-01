@@ -8813,6 +8813,13 @@ export interface SimulationPromptState {
   stop_reason?: string | null;
   pause_reason?: string | null;
   simulation_complete: boolean;
+  result?: {
+    realized_net_pnl_inr: number | null;
+    recorded_exits: number;
+    missing_exit_pnl: number;
+    estimated_exits: number;
+    end_position_status: string | null;
+  } | null;
   prompt_pending: boolean;
   resumable?: boolean;
   simulation_run_id?: string | null;

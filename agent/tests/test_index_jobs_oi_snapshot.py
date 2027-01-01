@@ -83,3 +83,28 @@ def test_nifty_run_also_captures_constituent_pcr(monkeypatch, constituent_runs):
 @pytest.mark.unit
 def test_oi_snapshot_job_type_registered():
     assert index_jobs.JOB_TYPE_OI_SNAPSHOT in index_jobs.INDEX_JOB_TYPES
+
+
+@pytest.mark.unit
+def test_replay_skip_does_not_try_live_constituent_capture(monkeypatch, constituent_runs):
+    skip = {"status": "skipped", "error": "simulated chain"}
+    monkeypatch.setattr(
+        "trade_integrations.dataflows.index_research.oi_snapshot_store.capture_and_append_oi_snapshot",
+        lambda **_kwargs: dict(skip),
+    )
+
+    assert index_jobs.run_oi_snapshot_job() == skip
+    assert constituent_runs == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("status,failed", [("skipped", False), ("error", True)])
+def test_constituent_skip_does_not_fail_a_successful_index_capture(monkeypatch, status, failed):
+    source = "trade_integrations.dataflows.index_research.oi_snapshot_store"
+    monkeypatch.setattr(f"{source}.capture_and_append_oi_snapshot", lambda **_: {"status": "ok"})
+    monkeypatch.setattr(
+        f"{source}.capture_constituent_pcr_snapshots",
+        lambda **_: {"status": status, "requested": 15, "captured": [], "error": "capture unavailable"},
+    )
+
+    assert bool(index_jobs.run_oi_snapshot_job().get("had_errors")) is failed

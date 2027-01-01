@@ -216,7 +216,7 @@ export function Simulator() {
   const [armedRange, setArmedRange] = useState<ReplayRange | null>(null);
   const [replaySpeed, setReplaySpeed] = useState<number>(2);
   const [speedUpdating, setSpeedUpdating] = useState(false);
-  const [replayLoop, setReplayLoop] = useState<boolean>(true);
+  const [replayLoop, setReplayLoop] = useState<boolean>(false);
   const [armingDay, setArmingDay] = useState<string | null>(null);
   const [replayError, setReplayError] = useState<string | null>(null);
   const [selectedReplayDay, setSelectedReplayDay] = useState<ReplayCalendarDay | null>(null);
@@ -999,10 +999,8 @@ export function Simulator() {
               </p>
             ) : null}
             <p className="text-[11px] text-muted-foreground">
-              Configures the simulator's replay clock on the running OpenAlgo instance
-              directly — no restart needed. OpenAlgo then serves quotes from this clock
-              as if it were the live market; the chart in the option chain panel updates
-              accordingly.
+              Replay starts when you select a date and arm it. OpenAlgo and the option chain
+              use the replay clock while the pass is active.
             </p>
           </div>
         </StatCard>

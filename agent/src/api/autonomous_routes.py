@@ -632,15 +632,16 @@ def next_simulation_route(
     if choice not in {"same_configuration", "new_configuration", "decline"}:
         raise HTTPException(status_code=400, detail=f"unknown configuration choice: {choice}")
 
-    record_prompt_answer(agent_id, choice)
     config = state.get("config") or {}
 
     if choice == "decline":
+        record_prompt_answer(agent_id, choice)
         # Nothing is stopped further and nothing is deleted — the agent is already stopped
         # and its records stay put for cross-simulation comparison.
         return {"status": "ok", "action": "declined", "agent_id": agent_id, "data_retained": True}
 
     if choice == "new_configuration":
+        record_prompt_answer(agent_id, choice)
         return {
             "status": "ok",
             "action": "prefill",
@@ -655,6 +656,24 @@ def next_simulation_route(
     svc = _session_service()
     if svc is None:
         raise HTTPException(status_code=503, detail="session runtime not enabled")
+
+    from trade_integrations.openalgo.broker_session import simulator_is_broker
+    from trade_integrations.stock_simulator.integration import SimulatorModeUnavailable, simulator_status
+    from trade_integrations.stock_simulator.run_identity import run_id_from_status
+
+    try:
+        replay = simulator_status()
+    except SimulatorModeUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Stock Simulator replay status is unavailable.") from exc
+    run_id = run_id_from_status(replay)
+    if (
+        replay.get("mode") != "replay"
+        or replay.get("reason") != "explicit"
+        or not simulator_is_broker()
+        or not run_id
+        or run_id == state.get("completed_run_id")
+    ):
+        raise HTTPException(status_code=409, detail="Arm a new replay in Stock Simulator first.")
 
     from trade_integrations.autonomous_agents.proposals import (
         commit_autonomous_agent,
@@ -685,10 +704,12 @@ def next_simulation_route(
             consent_ack=True,
             session_service=svc,
             orchestrator_session_id=req.session_id,
+            expected_replay_run_id=run_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    record_prompt_answer(agent_id, choice)
     new_agent = result.get("agent") or {}
     register_agent_jobs(new_agent)
     if new_agent.get("id") and str(new_agent.get("status") or "") != "draft" and not result.get("infra_paused"):
