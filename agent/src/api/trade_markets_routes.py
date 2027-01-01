@@ -43,11 +43,13 @@ def get_market_index_history(
     country: str,
     index: str,
     period: str = "1y",
+    as_of: str | None = None,
     _auth: None = Depends(require_local_or_auth),
 ) -> dict[str, Any]:
-    """Historical index OHLCV for a non-India market — proxies `stock_simulator`'s
-    global-markets vertical (`/history/{country}/index/{index}`)."""
-    return _run_control(lambda c: c.get_market_index_history(country=country, index=index, period=period))
+    """Index OHLCV, optionally using only revisions available at the requested cutoff."""
+    return _run_control(lambda c: c.get_market_index_history(
+        country=country, index=index, period=period, as_of=as_of,
+    ))
 
 
 @trade_router.get("/markets/{country}/live_spot/{index}")

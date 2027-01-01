@@ -98,6 +98,18 @@ def test_market_index_history_propagates_unknown_index_as_400() -> None:
     assert res.status_code == 400
 
 
+def test_market_index_history_forwards_replay_cutoff_without_truncation() -> None:
+    cutoff = "2027-01-01T17:13:15.392196+05:30"
+    with patch(
+        "trade_integrations.stock_simulator.client.http_request",
+        return_value=_FakeResponse(200, {"status": "ok", "data": []}),
+    ) as request:
+        res = _client().get("/trade/markets/IN/index/NIFTY50", params={"period": "5d", "as_of": cutoff})
+
+    assert res.status_code == 200
+    assert request.call_args.kwargs["params"] == {"period": "5d", "as_of": cutoff}
+
+
 def test_market_live_spot_forwards_country_and_index() -> None:
     captured: dict[str, Any] = {}
 
