@@ -369,6 +369,24 @@ def pause_agent(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@autonomous_router.post("/{agent_id}/recover-conversation")
+def recover_conversation(
+    agent_id: str,
+    _auth: None = Depends(require_local_or_auth),
+) -> Dict[str, Any]:
+    from trade_integrations.autonomous_agents.proposals import recover_agent_conversation
+
+    service = _session_service()
+    if service is None:
+        raise HTTPException(status_code=503, detail="Conversation service is unavailable.")
+    try:
+        return recover_agent_conversation(agent_id, session_service=service)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Autonomous agent not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @autonomous_router.post("/{agent_id}/resume")
 def resume_agent(
     agent_id: str,
