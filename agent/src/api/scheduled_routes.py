@@ -789,6 +789,17 @@ def register_scheduled_routes(
             "autonomous_hygiene": hygiene_status(),
         }
 
+    @app.get(
+        "/scheduled-runs/scheduler/manual-work",
+        dependencies=[Depends(require_auth)],
+    )
+    async def scheduler_manual_work() -> List[Dict[str, Any]]:
+        """Browser-started work that is not a scheduled job (the track-scoreboard recompute), in the running
+        list's shape. The release drain waits on it as well as on the scheduled jobs."""
+        from src.trade import scoreboard_refresh
+
+        return scoreboard_refresh.running_manual_jobs()
+
     @app.post(
         "/scheduled-runs/scheduler/resume",
         dependencies=[Depends(require_auth)],

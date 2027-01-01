@@ -16,6 +16,8 @@ from src.api.helpers import redacted_error_detail
 
 logger = logging.getLogger(__name__)
 
+MANUAL_BUDGET_MS = 5_400_000  # the measured 50 min recompute plus margin (the release drain caps its wait at 2 h)
+
 _LOCK = threading.Lock()
 _JOB: dict[str, Any] = {}  # latest recompute: {job_id, state, ticker, started_at, finished_at, error}
 _THREAD: threading.Thread | None = None
@@ -23,6 +25,22 @@ _THREAD: threading.Thread | None = None
 
 def current_job() -> dict[str, Any] | None:
     return dict(_JOB) or None
+
+
+def running_manual_jobs() -> list[dict[str, Any]]:
+    """The recompute, in the scheduled-job list shape, while it runs. A release promotion reads this next to
+    the scheduled executor's running list (stack_scheduler_running_jobs) so it waits instead of killing
+    a browser-started recompute; a finished one is no longer listed."""
+    job = dict(_JOB)
+    if job.get("state") != "running":
+        return []
+    started = datetime.fromisoformat(job["started_at"])
+    return [{
+        "id": job["job_id"],
+        "status": "running",
+        "last_run_at": int(started.timestamp() * 1000),
+        "config": {"dispatch_timeout_ms": MANUAL_BUDGET_MS},
+    }]
 
 
 def history_days(key: str, days: int) -> int:
