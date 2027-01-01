@@ -29,23 +29,23 @@ def get_index_execution_backtest(
     key = _ticker_key(ticker)
     if hidden := hidden_in_replay("The execution backtest"):
         return IndexExecutionBacktestResponse(status="unavailable", ticker=key, message=hidden)
-    with bad_gateway_on_error(logger, "index-prediction execution-backtest failed for %s", key):
-        from trade_integrations.dataflows.index_research.execution_sim.runner import (
-            execution_backtest_path,
-            execution_backtest_stale_reason,
-            run_execution_backtest,
-        )
-        from src.trade.hub_bridge import ensure_trade_stack_path
+    from trade_integrations.dataflows.index_research.execution_sim.runner import (
+        execution_backtest_path,
+        execution_backtest_stale_reason,
+        run_execution_backtest,
+        valid_exec_id,
+    )
+    from src.trade.hub_bridge import ensure_trade_stack_path
 
+    track_id = (track or "quant_ridge").strip()
+    strategy_id = (strategy or "futures_trend").strip()
+    if not (valid_exec_id(track_id) and valid_exec_id(strategy_id)):
+        raise HTTPException(status_code=422, detail="track and strategy must be plain ids (letters, digits, _ or -)")
+    with bad_gateway_on_error(logger, "index-prediction execution-backtest failed for %s", key):
         ensure_trade_stack_path()
-        path = execution_backtest_path(key)
+        path = execution_backtest_path(key, track_id, strategy_id)
         if refresh or not path.is_file():
-            report = run_execution_backtest(
-                ticker=key,
-                track_id=(track or "quant_ridge").strip(),
-                strategy=(strategy or "futures_trend").strip(),
-                persist=True,
-            )
+            report = run_execution_backtest(ticker=key, track_id=track_id, strategy=strategy_id, persist=True)
         else:
             import json
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Request
-from src.api.helpers import bad_gateway_on_error, hidden_in_replay
+from src.api.helpers import bad_gateway_on_error, hidden_in_replay, refuse_in_armed_replay
 from src.api.security import require_local_or_auth
 from typing import Any, Dict
 from .trade_routes import IndexBacktestResponse, IndexForecastLabResponse, IndexPlaygroundContextResponse, SimulateIndexPredictionRequest, SimulateIndexPredictionResponse, _ticker_key, logger, trade_router
@@ -186,10 +186,26 @@ def index_prediction_forecast_lab(
     the tracks into the stored hub artifact (unless ``persist`` is false), and only at that artifact's horizon."""
     key = _ticker_key(ticker)
     payload = body or {}
-    hz = int(payload.get("horizon_days") or horizon_days)
-    persist = request.method == "POST" and payload.get("persist", True) is not False
+    raw_hz = payload.get("horizon_days")
+    if raw_hz is None:
+        raw_hz = horizon_days
+    try:
+        if isinstance(raw_hz, bool):
+            raise ValueError
+        hz = int(raw_hz)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail=f"horizon_days must be an integer >= 1, got {raw_hz!r}") from None
+    if hz < 1:
+        raise HTTPException(status_code=422, detail=f"horizon_days must be >= 1, got {hz}")
+    persist_flag = payload.get("persist", True)
+    if not isinstance(persist_flag, bool):
+        raise HTTPException(status_code=422, detail=f"persist must be true or false, got {persist_flag!r}")
+    persist = request.method == "POST" and persist_flag
     if persist:
+        refuse_in_armed_replay("Saving the forecast lab into the stored forecast")
         _refuse_other_horizon(key, hz)
+    elif hidden := hidden_in_replay("The forecast lab"):
+        return IndexForecastLabResponse(status="unavailable", ticker=key, message=hidden)
     with bad_gateway_on_error(logger, "index-prediction forecast-lab failed for %s", key):
         from trade_integrations.dataflows.index_research.prediction_algorithms.api import run_forecast_lab
         from trade_integrations.dataflows.index_research.prediction_algorithms.config import (
