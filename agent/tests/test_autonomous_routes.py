@@ -579,6 +579,57 @@ def test_same_configuration_requires_a_new_armed_pass(client: TestClient, monkey
     assert not get_agent("aa_route_sim_off").get("simulation_prompt_answered_at")
 
 
+def test_repeated_continuation_for_the_same_pass_creates_one_agent(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2027-01-01-next-simulation-request-idempotence: a retry reports the existing continuation."""
+    from src.api import autonomous_routes
+    from src.scheduled_research import autonomous_agent_jobs, autonomous_bootstrap
+    from trade_integrations.autonomous_agents import proposals
+    from trade_integrations.openalgo import broker_session
+    from trade_integrations.stock_simulator import integration, run_identity
+
+    _save_stopped_simulation("aa_route_sim_idem")
+    monkeypatch.setattr(autonomous_routes, "_session_service", object)
+    monkeypatch.setattr(integration, "simulator_status", lambda: {"mode": "replay", "reason": "explicit"})
+    monkeypatch.setattr(run_identity, "run_id_from_status", lambda status: RUN_ID[0])
+    monkeypatch.setattr(broker_session, "simulator_is_broker", lambda: True)
+    monkeypatch.setattr(autonomous_agent_jobs, "register_agent_jobs", lambda agent: None)
+    monkeypatch.setattr(autonomous_bootstrap, "schedule_agent_bootstrap", lambda agent_id: None)
+    commits: list[str] = []
+    monkeypatch.setattr(
+        proposals, "propose_autonomous_agent", lambda **kw: {"status": "ready", "proposal_id": f"p{len(commits)}"}
+    )
+
+    def fake_commit(**kw):
+        commits.append(kw["proposal_id"])
+        from trade_integrations.autonomous_agents.store import save_agent
+
+        agent = {"id": f"aa_cont_{len(commits)}", "type": "autonomous_agent.instance", "status": "active"}
+        return {"agent": save_agent(agent)}
+
+    monkeypatch.setattr(proposals, "commit_autonomous_agent", fake_commit)
+    url = "/autonomous-agents/aa_route_sim_idem/next-simulation"
+    payload = {"configuration": "same_configuration", "consent_ack": True}
+
+    RUN_ID[0] = "sim_abcabcabcabc_e2"
+    first = client.post(url, json=payload).json()
+    retry = client.post(url, json=payload).json()
+    assert first["action"] == "started"
+    assert retry["action"] == "already_started"
+    assert retry["agent"]["id"] == first["agent"]["id"]
+    assert len(commits) == 1
+
+    RUN_ID[0] = "sim_abcabcabcabc_e3"
+    later = client.post(url, json=payload).json()
+    assert later["action"] == "started"
+    assert later["agent"]["id"] != first["agent"]["id"]
+    assert len(commits) == 2
+
+
+RUN_ID = ["sim_abcabcabcabc_e2"]
+
+
 def test_unknown_configuration_choice_is_rejected(client: TestClient) -> None:
     _save_stopped_simulation("aa_route_sim6")
 

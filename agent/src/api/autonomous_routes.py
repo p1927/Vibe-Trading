@@ -675,51 +675,73 @@ def next_simulation_route(
     ):
         raise HTTPException(status_code=409, detail="Arm a new replay in Stock Simulator first.")
 
-    from trade_integrations.autonomous_agents.proposals import (
-        commit_autonomous_agent,
-        propose_autonomous_agent,
+    from trade_integrations.autonomous_agents.store import (
+        acquire_agent_mutation_lock,
+        get_agent,
+        update_agent,
     )
-    from src.scheduled_research.autonomous_agent_jobs import register_agent_jobs
 
-    try:
-        # This continue-simulation flow is driven from the agent's own page, not an
-        # orchestrator chat turn — `next_simulation_config` deliberately carries no
-        # orchestrator_session_id, and the frontend never sends `req.session_id` either.
-        # save_proposal() now refuses a null session (2026-09-11-save-proposal-accepts-null-
-        # session), so stamp an explicit non-chat marker rather than leaving it null.
-        config.setdefault("orchestrator_session_id", req.session_id or f"system:next-simulation:{agent_id}")
-        proposal = propose_autonomous_agent(**config)
-        proposal_id = str(proposal.get("proposal_id") or "")
-        if proposal.get("status") != "ready" or not proposal_id:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "error": "proposal_not_ready",
-                    "message": "the previous configuration no longer forms a committable proposal",
-                    "proposal": proposal,
-                },
-            )
-        result = commit_autonomous_agent(
-            proposal_id=proposal_id,
-            consent_ack=True,
-            session_service=svc,
-            orchestrator_session_id=req.session_id,
-            expected_replay_run_id=run_id,
+    # One accepted continuation per (completed agent, armed pass): the check, the commit and the
+    # record all sit under the completed agent's mutation lock, so a concurrent call or a retry
+    # after a lost response waits, then reports the existing continuation instead of committing
+    # a second proposal (each proposal gets a fresh id, so the proposal lock cannot catch it).
+    with acquire_agent_mutation_lock(agent_id):
+        existing_id = ((get_agent(agent_id) or {}).get("simulation_continuations") or {}).get(run_id)
+        existing = get_agent(existing_id) if existing_id else None
+        if existing:
+            return {
+                "status": "ok",
+                "action": "already_started",
+                "previous_agent_id": agent_id,
+                "agent": existing,
+            }
+        from trade_integrations.autonomous_agents.proposals import (
+            commit_autonomous_agent,
+            propose_autonomous_agent,
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        from src.scheduled_research.autonomous_agent_jobs import register_agent_jobs
 
-    record_prompt_answer(agent_id, choice)
-    new_agent = result.get("agent") or {}
-    register_agent_jobs(new_agent)
-    if new_agent.get("id") and str(new_agent.get("status") or "") != "draft" and not result.get("infra_paused"):
-        from src.scheduled_research.autonomous_bootstrap import schedule_agent_bootstrap
+        try:
+            # This continue-simulation flow is driven from the agent's own page, not an
+            # orchestrator chat turn — `next_simulation_config` deliberately carries no
+            # orchestrator_session_id, and the frontend never sends `req.session_id` either.
+            # save_proposal() now refuses a null session (2026-09-11-save-proposal-accepts-null-
+            # session), so stamp an explicit non-chat marker rather than leaving it null.
+            config.setdefault("orchestrator_session_id", req.session_id or f"system:next-simulation:{agent_id}")
+            proposal = propose_autonomous_agent(**config)
+            proposal_id = str(proposal.get("proposal_id") or "")
+            if proposal.get("status") != "ready" or not proposal_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "error": "proposal_not_ready",
+                        "message": "the previous configuration no longer forms a committable proposal",
+                        "proposal": proposal,
+                    },
+                )
+            result = commit_autonomous_agent(
+                proposal_id=proposal_id,
+                consent_ack=True,
+                session_service=svc,
+                orchestrator_session_id=req.session_id,
+                expected_replay_run_id=run_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        schedule_agent_bootstrap(str(new_agent["id"]))
-    return {
-        "status": "ok",
-        "action": "started",
-        "previous_agent_id": agent_id,
-        "agent": new_agent,
-        "vibe_session_id": result.get("vibe_session_id"),
-    }
+        new_agent = result.get("agent") or {}
+        record_prompt_answer(agent_id, choice)
+        if new_agent.get("id"):
+            update_agent(agent_id, lambda a: a.setdefault("simulation_continuations", {}).update({run_id: new_agent["id"]}))
+        register_agent_jobs(new_agent)
+        if new_agent.get("id") and str(new_agent.get("status") or "") != "draft" and not result.get("infra_paused"):
+            from src.scheduled_research.autonomous_bootstrap import schedule_agent_bootstrap
+
+            schedule_agent_bootstrap(str(new_agent["id"]))
+        return {
+            "status": "ok",
+            "action": "started",
+            "previous_agent_id": agent_id,
+            "agent": new_agent,
+            "vibe_session_id": result.get("vibe_session_id"),
+        }
