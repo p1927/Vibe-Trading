@@ -72,6 +72,11 @@ def in_child(dispatch_sync: Callable[[Any], None]) -> Callable[[Any], None]:
     return functools.partial(run_in_child, dispatch_sync=dispatch_sync)
 
 
+# This exit code is emitted only after main() committed an outcome and a log pipe
+# failed to flush. CPython can also report 120, so the code alone proves nothing.
+_LOG_FLUSH_FAILED_EXIT_CODE = 120
+
+
 def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
     """Supervise ``dispatch_sync(job)`` in a child process. Runs on the ``run_logged`` worker thread."""
     from src.scheduled_research.run_log_buffer import append_log
@@ -111,24 +116,43 @@ def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
             )
         finally:
             set_stage_sink(None)
-        result = json.loads(result_out.read_text(encoding="utf-8")) if result_out.is_file() else None
-    if rc == TIMEOUT_EXIT_CODE:
-        raise TimeoutError(f"child process killed at the dispatch budget ({timeout:.0f}s)")
-    if result is not None:
-        job.config.update(result["config"])
-        if result["cancelled"]:
-            raise PipelineCancelledError(result["cancelled"])
-        if result["error"]:
-            raise RuntimeError(result["error"])
-        if rc == 0:
-            return
+        if rc == TIMEOUT_EXIT_CODE:
+            raise TimeoutError(f"child process killed at the dispatch budget ({timeout:.0f}s)")
+        context = f"job {job.id}, last phase {last_line[0]!r}, run at {job.last_run_at}"
+        try:
+            result = json.loads(result_out.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            result = None
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(f"child process for {target} exited {rc} with an unreadable result ({context})") from exc
     last = (stderr.strip().splitlines() or ["no output"])[-1]
+    if result is None:
+        if rc == CANCELLED_EXIT_CODE:
+            raise PipelineCancelledError(f"child process killed after cancel {last}")
+        raise RuntimeError(f"child process for {target} exited {rc} without a result ({context}): {last}")
+    if (
+        not isinstance(result, dict)
+        or result.get("job_id") != job.id
+        or "run_at" not in result
+        or result["run_at"] != job.last_run_at
+        or not isinstance(result.get("config"), dict)
+        or not all(key in result and (result[key] is None or isinstance(result[key], str))
+                   for key in ("cancelled", "error"))
+    ):
+        raise RuntimeError(f"child process for {target} exited {rc} with an invalid result ({context})")
+    job.config.update(result["config"])
+    if rc == _LOG_FLUSH_FAILED_EXIT_CODE:
+        detail = f"child exited {rc} after committing its result; log output or flush failed ({context})"
+        append_log(job.id, detail)
+        logger.warning("%s", detail)
+    if result["cancelled"] is not None:
+        raise PipelineCancelledError(result["cancelled"])
+    if result["error"] is not None:
+        raise RuntimeError(result["error"])
     if rc == CANCELLED_EXIT_CODE:
         raise PipelineCancelledError(f"child process killed after cancel {last}")
-    raise RuntimeError(
-        f"child process for {target} exited {rc} without a result (job {job.id}, "
-        f"last phase {last_line[0]!r}): {last}"
-    )
+    if rc not in (0, _LOG_FLUSH_FAILED_EXIT_CODE):
+        raise RuntimeError(f"child process for {target} exited {rc} after writing a result ({context}): {last}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -144,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ensure_trade_stack_path()
     from trade_integrations.child_process import die_with_parent
+    from trade_integrations.context.hub import atomic_write_text
     from trade_integrations.dataflows.index_research.pipeline_cancel import PipelineCancelledError
     from trade_integrations.job_deadline import job_deadline
 
@@ -154,18 +179,25 @@ def main(argv: list[str] | None = None) -> int:
     module, _, name = target.partition(":")
     dispatch_sync = getattr(importlib.import_module(module), name)
     budget = None if deadline_epoch == "none" else float(deadline_epoch) - time.time()
-    result: dict[str, Any] = {"cancelled": None, "error": None}
+    result: dict[str, Any] = {"job_id": job.id, "run_at": job.last_run_at, "cancelled": None, "error": None}
+    failure: BaseException | None = None
     try:
         with job_deadline(budget):
             dispatch_sync(job)
     except PipelineCancelledError as exc:
         result["cancelled"] = exc.reason
-    except BaseException as exc:  # SystemExit/KeyboardInterrupt too: the result file must always be written
-        logger.exception("child dispatch %s failed for job %s", target, job.id)
+    except BaseException as exc:  # SystemExit/KeyboardInterrupt also need a result.
+        failure = exc
         result["error"] = f"{type(exc).__name__}: {exc}"
     result["config"] = job.config
-    Path(result_path).write_text(json.dumps(result, default=str), encoding="utf-8")
-    return 1 if result["error"] else 0
+    atomic_write_text(Path(result_path), json.dumps(result, default=str))
+    if failure is not None:
+        try:
+            logger.error("child dispatch %s failed for job %s", target, job.id, exc_info=failure)
+        except Exception:
+            # Logging is diagnostic; the parent still receives and raises the saved application error.
+            return _LOG_FLUSH_FAILED_EXIT_CODE
+    return 1 if failure is not None else 0
 
 
 if __name__ == "__main__":
@@ -173,6 +205,9 @@ if __name__ == "__main__":
     # ThreadPoolExecutor worker a dispatch abandoned at its own timeout), which would keep the run
     # going past its result. The result file is already written; flush the pipes and go.
     code = main()
-    sys.stdout.flush()
-    sys.stderr.flush()
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        os._exit(_LOG_FLUSH_FAILED_EXIT_CODE)
     os._exit(code)

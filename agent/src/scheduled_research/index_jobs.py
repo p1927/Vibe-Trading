@@ -1446,7 +1446,7 @@ def _dispatch_index_job_body(job: ScheduledResearchJob) -> None:
         return
     if job_type == JOB_TYPE_HUB_NEWS_ENTITY:
         summary = run_hub_news_entity_job(job.config)
-        logger.info("hub news entity pipeline completed for job %s: %s", job.id, summary)
+        # The structured result below is the run record; the full summary can saturate the child log pipe.
         finish_run(job, summary, "hub news entity pipeline")
         return
     if job_type == JOB_TYPE_HUB_NEWS_INGEST:

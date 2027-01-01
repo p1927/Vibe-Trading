@@ -31,6 +31,30 @@ def _target_exits_after_reporting(job: ScheduledResearchJob) -> None:
     raise SystemExit(120)  # a BaseException escaping the dispatch used to skip result.json
 
 
+class _FailedLogPipe:
+    def flush(self) -> None:
+        raise BrokenPipeError("injected after dispatch")
+
+
+def _target_flush_fails(job: ScheduledResearchJob) -> None:
+    import sys
+
+    _target_ok(job)
+    sys.stdout = _FailedLogPipe()
+    if job.config.get("fail_dispatch"):
+        raise ValueError("dispatch failed before the log flush")
+
+
+def _target_error_and_logger_fails(job: ScheduledResearchJob) -> None:
+    import logging
+
+    def broken_error_logger(self, *args, **kwargs):
+        raise BrokenPipeError("injected during error logging")
+
+    logging.Logger.error = broken_error_logger
+    raise ValueError("real handler error")
+
+
 def _target_hangs(job: ScheduledResearchJob) -> None:
     Path(job.config["pid_file"]).write_text(str(os.getpid()))
     time.sleep(300)
@@ -259,3 +283,47 @@ def test_missing_result_diagnostics_carry_run_identity_and_last_phase(monkeypatc
     job = _job()
     with pytest.raises(RuntimeError, match=r"exited 120 without a result \(job child-dispatch-test, last phase"):
         child_dispatch.in_child(_target_ok)(job)
+
+
+def test_completed_result_survives_output_flush_failure() -> None:
+    from src.scheduled_research.run_log_buffer import get_logs_since
+
+    job = _job()
+    child_dispatch.in_child(_target_flush_fails)(job)
+    assert job.config["_last_result"]["status"] == "ok"
+    assert any("log output or flush failed" in e["message"] for e in get_logs_since(job.id))
+
+
+def test_output_flush_failure_keeps_the_real_dispatch_error() -> None:
+    with pytest.raises(RuntimeError, match="ValueError: dispatch failed before the log flush"):
+        child_dispatch.in_child(_target_flush_fails)(_job(fail_dispatch=True))
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "payload", "failure"),
+    [(120, "{", "unreadable result"), (120, '{"config":{}}', "invalid result"),
+     (42, None, "after writing a result")],
+)
+def test_abnormal_child_exit_requires_a_valid_completed_handoff(
+    monkeypatch: pytest.MonkeyPatch, exit_code: int, payload: str | None, failure: str
+) -> None:
+    import json
+
+    from trade_integrations import child_process
+
+    job = _job()
+    envelope = {"job_id": job.id, "run_at": job.last_run_at, "config": {},
+                "error": None, "cancelled": None}
+
+    def _fake_supervised(argv, **kw):
+        Path(argv[-2]).write_text(json.dumps(envelope) if payload is None else payload)
+        return exit_code, "", ""
+
+    monkeypatch.setattr(child_process, "run_supervised", _fake_supervised)
+    with pytest.raises(RuntimeError, match=rf"exited {exit_code} .*{failure}"):
+        child_dispatch.in_child(_target_ok)(job)
+
+
+def test_error_logging_cannot_discard_the_original_result() -> None:
+    with pytest.raises(RuntimeError, match="ValueError: real handler error"):
+        child_dispatch.in_child(_target_error_and_logger_fails)(_job())

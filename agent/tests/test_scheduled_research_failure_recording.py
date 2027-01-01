@@ -346,6 +346,19 @@ def test_every_index_job_branch_still_ok_without_errors(
     assert "warning" not in summary
 
 
+def test_news_entity_completion_is_saved_without_logging_the_summary(monkeypatch) -> None:
+    summary = {"status": "ok", "staging": {"processed": 2, "created": 1}}
+    monkeypatch.setattr(index_jobs, "run_hub_news_entity_job", lambda config: summary)
+
+    def broken_logger(*args, **kwargs):
+        raise BrokenPipeError("injected during oversize completion log")
+
+    monkeypatch.setattr(index_jobs.logger, "info", broken_logger)
+    job = _job("news-drain", config={"job_type": "hub_news_entity"})
+    index_jobs.dispatch_index_job_sync(job)
+    assert job.config["_last_result_summary"] == summary
+
+
 def test_status_error_with_no_had_errors_key_also_raises(monkeypatch) -> None:
     """The exact constituent-volume-snapshot shape: `status: "error"` with no `had_errors` key
     at all (e.g. "no active broker session"). `raise_if_run_had_errors` must catch this second,

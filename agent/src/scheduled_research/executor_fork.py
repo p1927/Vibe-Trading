@@ -98,6 +98,8 @@ class ForkExecutorBehaviour:
         self._dispatch_concurrency = dispatch_concurrency
         self._shutdown_drain_grace_ms = drain_grace_ms
         self._stopping = False
+        # Dispatch-only quiesce: no new admission, running jobs keep their ownership (release drain).
+        self._dispatch_quiesced = False
         self._shutdown_recovery_done = False
         self._startup_backlog_deferred = False
         self._watchdog_task: asyncio.Task | None = None
@@ -132,6 +134,14 @@ class ForkExecutorBehaviour:
     def is_operational_running(self) -> bool:
         """Return whether the operational tier's own loop task is active."""
         return self._operational_kernel.is_running
+
+    def quiesce_dispatch(self) -> None:
+        """Stop admitting new jobs on both loops without touching running ones.
+
+        Unlike :meth:`stop` nothing is cancelled or recovered, so in-flight jobs reach their own
+        result. `start()` (resume) lifts it; `stop()` afterwards finds nothing left to cancel.
+        """
+        self._dispatch_quiesced = True
 
     def wake(self) -> None:
         """Wake both loops for an immediate tick (e.g. after manual job recovery)."""
@@ -191,6 +201,7 @@ class ForkExecutorBehaviour:
             "last_started_at": self._last_started_ms,
             **self._host_pressure_fields(),
             "running": self.is_running,
+            "dispatch_quiesced": self._dispatch_quiesced,
             "tick_count": self._executor_tick_count,
             "last_tick_started_at": self._last_tick_started_ms,
             "last_tick_completed_at": self._last_tick_completed_ms,
@@ -431,6 +442,8 @@ class ForkExecutorBehaviour:
         wait: bool = True,
     ) -> None:
         """Offer due, tier-eligible jobs to this loop's slot pool (dispatch_admission.py, D11)."""
+        if self._dispatch_quiesced:
+            return
 
         async def _dispatch_one(job: ScheduledResearchJob, admit_now: int) -> None:
             # One job's unexpected persistence/lifecycle error must not starve every other job.
