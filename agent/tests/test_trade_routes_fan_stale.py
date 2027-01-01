@@ -28,3 +28,17 @@ def test_attach_stamps_fan():
         tr._attach_latest_forecast_fan(art, "NIFTY")
     fan = art["prediction"]["forecast_fan"]
     assert fan["fan_stale"] is True and fan["fan_as_of"] == "2026-10-25T21:36:00+00:00"
+
+
+def test_attach_marks_a_fan_of_another_headline_stale_inside_the_slack():
+    art = {"as_of": H, "prediction": {"expected_return_pct": -0.5, "horizon": {"days": 14}}}
+    band = {"fan_id": "f", "predicted_at": H, "band": [], "headline_return_pct": -0.68, "headline_horizon_days": 14}
+    for fan, stale in ((band, True), ({**band, "headline_return_pct": -0.5}, False),
+                       ({**band, "headline_return_pct": -0.5, "headline_horizon_days": 5}, True),
+                       ({**band, "headline_return_pct": None}, True)):
+        art["prediction"].pop("forecast_fan", None)
+        with mock.patch(
+            "trade_integrations.dataflows.index_research.nifty_forecast_fan.load_latest_fan_band", return_value=dict(fan),
+        ):
+            tr._attach_latest_forecast_fan(art, "NIFTY")
+        assert art["prediction"]["forecast_fan"]["fan_stale"] is stale

@@ -1149,6 +1149,18 @@ def _fan_is_stale(headline_as_of: Any, fan_predicted_at: Any) -> bool:
     return head is None or fan is None or head - fan > _FAN_SAME_RUN_SLACK
 
 
+def _fan_matches_headline(prediction: dict[str, Any], fan_band: dict[str, Any]) -> bool:
+    """True when the fan was anchored on THIS headline (same return and horizon): a light refresh inside the
+    same-run slack rewrites the headline, and the previous run's fan must not show as current. A fan that names
+    no headline (written before the stamp) cannot be proven to match."""
+    try:
+        fan_ret, fan_days = float(fan_band["headline_return_pct"]), int(fan_band["headline_horizon_days"])
+        head_ret, head_days = float(prediction["expected_return_pct"]), int((prediction.get("horizon") or {})["days"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return fan_days == head_days and abs(fan_ret - head_ret) < 1e-6
+
+
 def _attach_latest_forecast_fan(artifact: dict[str, Any] | None, ticker: str) -> None:
     """Mutate ``artifact["prediction"]["forecast_fan"]`` in place with the most recently
     persisted `nifty_forecast_fan` band, when one exists.
@@ -1173,7 +1185,9 @@ def _attach_latest_forecast_fan(artifact: dict[str, Any] | None, ticker: str) ->
         return
     if fan_band:
         fan_band["fan_as_of"] = fan_band.get("predicted_at")
-        fan_band["fan_stale"] = _fan_is_stale(artifact.get("as_of"), fan_band.get("predicted_at"))
+        fan_band["fan_stale"] = _fan_is_stale(
+            artifact.get("as_of"), fan_band.get("predicted_at")
+        ) or not _fan_matches_headline(artifact["prediction"], fan_band)
         artifact["prediction"]["forecast_fan"] = fan_band
 
 
