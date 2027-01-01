@@ -126,18 +126,20 @@ describe("JobsPanel auto-pause banner", () => {
   it("shows the banner with the correct count when jobs are auto-paused", () => {
     const jobs = [
       run({ id: "a", paused: true, auto_paused_reason: "auto-paused: recovered on stack boot" }),
-      run({ id: "b", paused: true, auto_paused_reason: "auto-paused: recovered on stack boot" }),
+      run({ id: "b", paused: true, auto_paused_reason: "auto-paused: 3 consecutive dispatch failures" }),
       run({ id: "c", paused: false }),
     ];
     render(<JobsPanel {...baseProps({ runs: jobs })} />);
 
-    expect(screen.getByText(/2 jobs auto-paused by a restart/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Auto-paused: 2/).length).toBeGreaterThan(0);
+    expect(screen.getByText("auto-paused: 3 consecutive dispatch failures")).toBeInTheDocument();
+    expect(screen.getByText("auto-paused: recovered on stack boot")).toBeInTheDocument();
   });
 
   it("hides the banner when no jobs are auto-paused", () => {
     render(<JobsPanel {...baseProps({ runs: [run({ id: "a", paused: true })] })} />);
 
-    expect(screen.queryByText(/auto-paused by a restart/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /resume all auto-paused/i })).not.toBeInTheDocument();
   });
 
   it("clicking Resume all calls onResumeAllAutoPaused", () => {

@@ -383,6 +383,14 @@ def resume_agent(
 
     try:
         before = get_agent(agent_id)
+        if before and before.get("status") == "paused":
+            session_id = before.get("vibe_session_id")
+            service = _session_service()
+            if session_id and service is not None and service.get_session(str(session_id)) is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The agent's conversation could not be loaded. Restore the conversation before resuming.",
+                )
         was_infra = before is not None and str(before.get("pause_reason") or "") == "infra"
         was_restart_paused = before is not None and str(before.get("pause_reason") or "") == "restart"
         try:

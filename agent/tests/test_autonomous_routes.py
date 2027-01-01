@@ -209,6 +209,7 @@ def test_resume_reschedules_a_failed_bootstrap(
     from trade_integrations.autonomous_agents.store import save_agent
     import src.scheduled_research.autonomous_bootstrap as autonomous_bootstrap
 
+    from src.api.state import _get_session_service
     agent_id = "agent-failed-bootstrap"
     save_agent(
         {
@@ -219,7 +220,7 @@ def test_resume_reschedules_a_failed_bootstrap(
             "pause_reason": "user",
             "bootstrap_status": "failed",
             "bootstrap_error": "bootstrap timed out after 300s",
-            "vibe_session_id": "sess-1",
+            "vibe_session_id": _get_session_service().create_session().session_id,
             "symbols": ["RELIANCE"],
             "execution_market": "IN",
             "execution_backend": "paper",
@@ -243,6 +244,32 @@ def test_resume_reschedules_a_failed_bootstrap(
     )
 
 
+def test_resume_preserves_pause_when_the_conversation_is_missing(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from trade_integrations.autonomous_agents.store import get_agent, save_agent
+    from src.api import autonomous_routes
+
+    agent_id = "agent-missing-conversation"
+    save_agent({
+        "id": agent_id,
+        "type": "autonomous_agent.instance",
+        "name": "test agent",
+        "status": "paused",
+        "pause_reason": "restart",
+        "bootstrap_status": "failed",
+        "vibe_session_id": "missing-session",
+        "symbols": ["RELIANCE"],
+    })
+    monkeypatch.setattr(autonomous_routes, "_session_service", lambda: SimpleNamespace(get_session=lambda _: None))
+
+    response = client.post(f"/autonomous-agents/{agent_id}/resume")
+
+    assert response.status_code == 409
+    assert "Restore the conversation" in response.json()["detail"]
+    assert get_agent(agent_id)["status"] == "paused"
+
+
 def test_resume_onto_a_stopped_executor_says_nothing_will_dispatch(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -252,6 +279,7 @@ def test_resume_onto_a_stopped_executor_says_nothing_will_dispatch(
     import src.scheduled_research.autonomous_agent_jobs as agent_jobs
     from trade_integrations.autonomous_agents.store import save_agent
 
+    from src.api.state import _get_session_service
     agent_id = "agent-resume-stopped-executor"
     paused_agent = {
         "id": agent_id,
@@ -260,7 +288,7 @@ def test_resume_onto_a_stopped_executor_says_nothing_will_dispatch(
         "status": "paused",
         "pause_reason": "user",
         "bootstrap_status": "done",
-        "vibe_session_id": "sess-1",
+        "vibe_session_id": _get_session_service().create_session().session_id,
         "symbols": ["RELIANCE"],
         "execution_market": "IN",
         "execution_backend": "paper",

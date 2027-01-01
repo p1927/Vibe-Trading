@@ -273,7 +273,7 @@ export function PredictionScheduledJobsPanel() {
                     )}
                   >
                     {job.schedule} {cronZone(job.timezone)} · {paused ? "no next run" : `next ${fmtNextRun(job.next_run_at)}`} · {statusLabel}
-                    {paused ? (job.auto_paused_reason ? " — auto-paused (restart)" : " — paused") : ""}
+                    {paused ? (job.auto_paused_reason ? ` — ${job.auto_paused_reason}` : " — paused") : ""}
                     {failed ? (paused ? " — resume it in the Scheduler to retry" : " — click Run now to retry") : ""}
                     {staleRunning ? " — stuck RUNNING; reload API or wait for stale recovery" : ""}
                   </p>

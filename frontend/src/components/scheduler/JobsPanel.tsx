@@ -86,7 +86,7 @@ export function JobsPanel({
       {autoPaused.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3">
           <p className="text-sm text-warning">
-            {t("scheduled.autoPausedBanner", { count: autoPaused.length })}
+            {t("scheduled.jobsAutoPaused")}: {autoPaused.length}
           </p>
           <button
             type="button"
@@ -201,12 +201,11 @@ function RunRow({
           <span className="font-medium">{prompt}</span>
           {!(run.paused && run.auto_paused_reason) && <StatusPill label={status.label} tone={status.tone} />}
           {run.paused && run.auto_paused_reason ? (
-            <span title={run.auto_paused_reason}>
-              <StatusPill label={t("scheduled.autoPaused")} tone="warning" />
-            </span>
+            <StatusPill label={t("scheduled.jobsAutoPaused")} tone="warning" />
           ) : null}
         </div>
         <p className={hintClass}>{run.paused ? t("scheduled.pausedNoNextRun") : formatNextRun(run)}</p>
+        {run.paused && run.auto_paused_reason && <p className={hintClass}>{run.auto_paused_reason}</p>}
         <RunNotes run={run} t={t} />
       </div>
       <div className="flex items-center gap-1.5">
