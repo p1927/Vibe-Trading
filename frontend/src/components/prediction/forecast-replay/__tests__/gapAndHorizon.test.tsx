@@ -160,6 +160,28 @@ describe("same-forecast note in the day table", () => {
 });
 
 describe("a source with live and replay records", () => {
+  it("shows the recorded cutoff and missing inputs on a replay receipt", () => {
+    const replay: ReplayRecord = {
+      ...record("headline", [pt(14, "2027-01-21", 101)], {
+        replay_inputs: {
+          cutoff: "2027-01-01T17:13:15.392196+05:30",
+          members: 50,
+          weight_snapshot_day: "2026-12-31",
+          momentum_signals: 50,
+          sentiment_signals: 0,
+          eligible_headlines: 26,
+          news_overlay: "disabled",
+        },
+      }),
+      provenance: "replay",
+    };
+    render(<DayDetail records={[replay]} horizon={14} styles={{}} />);
+    expect(screen.getByText("Replay input receipts")).toBeTruthy();
+    expect(screen.getByText("2027-01-01 17:13:15.392196+05:30")).toBeTruthy();
+    expect(screen.getByText("0 signals")).toBeTruthy();
+    expect(screen.getByText("26 eligible headlines · overlay disabled")).toBeTruthy();
+  });
+
   it("gets one row per provenance summary, each counting only its own points", () => {
     const styles = { headline: sourceStyle("headline", "live") };
     const at = (inBand: boolean) => [pt(14, "2026-10-20", 100, { matured: true, in_band: inBand })];

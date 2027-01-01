@@ -6699,6 +6699,19 @@ export interface ForecastReplayPoint {
   projected?: boolean;
 }
 
+export interface ForecastReplayInputReceipts {
+  cutoff: string;
+  members?: number;
+  weight_snapshot_day?: string | null;
+  weights_recorded_at?: string | null;
+  momentum_signals?: number;
+  sentiment_signals?: number;
+  latest_momentum_bar_day?: string | null;
+  price_snapshots?: { year: number; source: string; available_by: string }[];
+  eligible_headlines: number;
+  news_overlay?: string | null;
+}
+
 export interface ForecastReplayRecord {
   source_id: string;
   family: string;
@@ -6721,6 +6734,7 @@ export interface ForecastReplayRecord {
     revisions?: number;
     identical_to?: string[];
     long_horizon_source?: boolean;
+    replay_inputs?: ForecastReplayInputReceipts;
   } & Record<string, unknown>;
 }
 

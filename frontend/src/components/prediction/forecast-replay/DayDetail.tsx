@@ -3,6 +3,7 @@ import type { ReplayRecord } from "@/lib/forecastReplay/types";
 import { actualReturnPct, forecastReturnPct, keyPoint } from "@/lib/forecastReplay/view";
 import { fmtNiftyLevel } from "@/lib/factorHistoryUtils";
 import { RecordBadges, SameForecastNote } from "./RecordBadges";
+import { ReplayInputReceipts } from "./ReplayInputReceipts";
 import { formatSignedPercent } from "@/lib/formatters";
 
 interface Props {
@@ -59,6 +60,9 @@ export function DayDetail({ records, horizon, styles }: Props) {
           })}
         </tbody>
       </table>
+      {records.map((record) => record.meta.replay_inputs && (
+        <ReplayInputReceipts key={`${record.source_id}-${record.issued_at}`} receipts={record.meta.replay_inputs} />
+      ))}
     </div>
   );
 }
