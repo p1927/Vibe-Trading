@@ -6306,6 +6306,7 @@ export interface MarketIndexOhlcRow {
   low: number | null;
   close: number | null;
   volume: number | null;
+  stale?: boolean;
 }
 
 export interface MarketIndexHistoryResponse {
@@ -6404,6 +6405,8 @@ export interface MarketBundleEntry {
   label: string;
   rows: MarketIndexOhlcRow[];
   error: string | null;
+  refreshing?: boolean;
+  saved?: boolean;
 }
 
 export interface MarketBundleResponse {

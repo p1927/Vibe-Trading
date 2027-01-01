@@ -7,29 +7,41 @@ import { api, type MarketBundleEntry, type MarketBundleResponse } from "@/lib/ap
  * within that window renders instantly from cache instead of re-fetching. */
 const CACHE_TTL_MS = 30_000;
 
-type BundleData = MarketBundleResponse["data"];
+export type MarketBundleData = MarketBundleResponse["data"];
 
-const cache = new Map<string, { data: BundleData; fetchedAt: number }>();
-const inflight = new Map<string, Promise<BundleData>>();
+const cache = new Map<string, { data: MarketBundleData; fetchedAt: number }>();
+const inflight = new Map<string, Promise<MarketBundleData>>();
+const listeners = new Map<string, Set<(data: MarketBundleData) => void>>();
 
-export function getCachedMarketBundle(country: string): BundleData | null {
+export function subscribeMarketBundle(country: string, listener: (data: MarketBundleData) => void): () => void {
+  const group = listeners.get(country) ?? new Set();
+  group.add(listener);
+  listeners.set(country, group);
+  return () => {
+    group.delete(listener);
+    if (!group.size) listeners.delete(country);
+  };
+}
+
+export function getCachedMarketBundle(country: string): MarketBundleData | null {
   const entry = cache.get(country);
   if (!entry || Date.now() - entry.fetchedAt > CACHE_TTL_MS) return null;
   return entry.data;
 }
 
-export function fetchMarketBundle(country: string, opts?: { force?: boolean }): Promise<BundleData> {
+export function fetchMarketBundle(country: string, opts?: { force?: boolean }): Promise<MarketBundleData> {
+  const existing = inflight.get(country);
+  if (existing) return existing;
   if (!opts?.force) {
     const cached = getCachedMarketBundle(country);
     if (cached) return Promise.resolve(cached);
-    const existing = inflight.get(country);
-    if (existing) return existing;
   }
   const promise = api
     .getMarketBundle(country)
     .then((res) => {
       cache.set(country, { data: res.data, fetchedAt: Date.now() });
       inflight.delete(country);
+      listeners.get(country)?.forEach((listener) => listener(res.data));
       return res.data;
     })
     .catch((err) => {
@@ -53,7 +65,7 @@ export function __resetMarketBundleCacheForTests(): void {
  * registry headline set is SPX/NASDAQ/DOW/SOX while the bundle's "headline" kind also includes
  * VIX), so callers should look a name up across both rather than assume it's in one or the
  * other. */
-export function findBundleEntry(data: BundleData, name: string): MarketBundleEntry | undefined {
+export function findBundleEntry(data: MarketBundleData, name: string): MarketBundleEntry | undefined {
   const needle = name.trim().toUpperCase();
   return data.headline.find((e) => e.name === needle) ?? data.sectors.find((e) => e.name === needle);
 }

@@ -204,7 +204,7 @@ it("shows candle volume per slot without subtracting it or offering an OI mode",
     strikes: [25300], times: ["09:15", "09:20"], ce: [[null, null]], pe: [[null, null]],
     ce_volume: [[100, 70]], pe_volume: [[50, null]],
   }} spot={25300} />);
-  expect(screen.getByRole("heading", { name: /historical traded volume/i })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /historical volume heatmap/i })).toBeTruthy();
   expect(screen.queryByLabelText("Flow measure")).toBeNull();
   expect(screen.getByTitle("25300 09:15: 100")).toBeTruthy();
   expect(screen.getByTitle("25300 09:20: 70")).toBeTruthy();

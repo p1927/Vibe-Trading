@@ -24,6 +24,7 @@ import { isToday, type NiftyIntradayData } from "@/lib/niftyIntraday";
 import { useNiftyIntraday } from "@/hooks/useNiftyIntraday";
 import { LiveHeader, Today } from "./positioning/Today";
 import { Sessions } from "./positioning/Sessions";
+import { StrikeVolume } from "./positioning/StrikeVolume";
 import { CALL, CARD, DASH, PUT, SELECT, change, count, level, ratio, signed } from "./positioning/format";
 
 /** One side of a ladder row: the bar is open interest, the figures say how it moved today. */
@@ -206,7 +207,7 @@ export function Intraday({ flow, spot }: { flow: IntradayFlow; spot: number | nu
   return (
     <section className={cn(CARD, "overflow-x-auto")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">{historicalVolume ? "Historical traded volume by strike" : "Intraday order flow by strike"}, {flow.date}</h2>
+        <h2 className="text-sm font-semibold">{historicalVolume ? "Historical volume heatmap" : "Intraday volume and open interest heatmap"}, {flow.date}</h2>
         <div className="flex flex-wrap gap-2">
           {!historicalVolume && <select aria-label="Flow measure" className={SELECT} value={mode} onChange={(e) => setMode(e.target.value as keyof typeof FLOWS)}>
             {Object.entries(FLOWS).map(([id, f]) => (
@@ -441,7 +442,17 @@ export function NiftyPositioning() {
         </label>
       </div>
       <Today data={live} failed={!!intraday.error} close={last?.levels ? { date: last.date, levels: last.levels } : null} />
-      {live?.grid && <Intraday flow={live.grid} spot={live.spot} />}
+      {live?.grid ? (
+        <>
+          <StrikeVolume flow={live.grid} spot={live.spot} />
+          <Intraday flow={live.grid} spot={live.spot} />
+        </>
+      ) : live && (
+        <section className={CARD}>
+          <h2 className="text-sm font-semibold">Traded volume by strike</h2>
+          <p className="mt-1 text-xs text-muted-foreground">No intraday strike readings for {live.date}. Choose a recorded session with the As of date picker.</p>
+        </section>
+      )}
       {!data && !error && (
         <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Reading NSE reports. The first load can take a few minutes.

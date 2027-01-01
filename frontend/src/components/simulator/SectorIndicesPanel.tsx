@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api, type TopConstituentRow } from "@/lib/api";
 import { IndexCard, type IndexCardProps } from "./IndexCard";
 import { dailyIndexCardData } from "./indexCardData";
-import { fetchMarketBundle } from "./marketBundleCache";
+import { fetchMarketBundle, subscribeMarketBundle, type MarketBundleData } from "./marketBundleCache";
 
 interface SectorCardState extends IndexCardProps {
   key: string;
@@ -42,17 +42,27 @@ export function SectorIndicesPanel({ country, label }: { country: string; label:
 
     // Shared with `GlobalMarketsPanel` — one bundle request covers both panels' index-history
     // needs for this market, cached/deduped so switching tabs doesn't double the requests.
+    let current: MarketBundleData | undefined;
+    const update = (data: MarketBundleData) => {
+      if (cancelled || current === data) return;
+      current = data;
+      setSectorCards(
+        data.sectors.map((entry) => {
+          const summary = dailyIndexCardData(entry.rows);
+          return {
+            key: entry.name, name: entry.label, ...summary,
+            badge: entry.saved || entry.rows.some((row) => row.stale) ? "Saved EOD" : "EOD",
+            loading: Boolean(entry.refreshing && summary.price == null),
+            error: summary.price == null ? entry.error ?? (entry.refreshing ? null : "No settled history") : null,
+          };
+        }),
+      );
+      setSectorsLoading(false);
+      setSectorsError(null);
+    };
+    const unsubscribe = subscribeMarketBundle(country, update);
     fetchMarketBundle(country)
-      .then((data) => {
-        if (cancelled) return;
-        setSectorCards(
-          data.sectors.map((entry) => ({
-            key: entry.name, name: entry.label, ...dailyIndexCardData(entry.rows),
-            error: entry.error,
-          })),
-        );
-        setSectorsLoading(false);
-      })
+      .then(update)
       .catch((err) => {
         if (cancelled) return;
         setSectorsError(err instanceof Error ? err.message : String(err));
@@ -61,6 +71,7 @@ export function SectorIndicesPanel({ country, label }: { country: string; label:
 
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [country]);
 
@@ -115,7 +126,8 @@ export function SectorIndicesPanel({ country, label }: { country: string; label:
                 sparkline={c.sparkline}
                 asOfDay={c.asOfDay}
                 previousClose={c.previousClose}
-                badge="EOD"
+                badge={c.badge}
+                loading={c.loading}
                 error={c.error}
               />
             ))}

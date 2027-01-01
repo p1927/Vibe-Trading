@@ -67,6 +67,7 @@ export function GlobalMarketsPanel({
   const [registry, setRegistry] = useState<MarketRegistryEntry[]>([]);
   const [registryError, setRegistryError] = useState<string | null>(null);
   const [cards, setCards] = useState<CardState[]>([]);
+  const [updatingHistory, setUpdatingHistory] = useState(false);
   const [uiCards, setUiCards] = useState<UiCards>(EMPTY_UI_CARDS);
   const [uiCardsError, setUiCardsError] = useState<string | null>(null);
 
@@ -138,7 +139,7 @@ export function GlobalMarketsPanel({
         market.indices.map((idx) => {
           const existing = prev.find((c) => c.key === idx);
           return existing
-            ? { ...existing, loading: true, error: null }
+            ? existing
             : { key: idx, name: idx, price: null, change: null, changePct: null, sparkline: [], badge: "EOD", loading: true, error: null };
         }),
       );
@@ -147,15 +148,20 @@ export function GlobalMarketsPanel({
       fetchMarketBundle(country, opts)
         .then((data) => {
           if (activeCountryRef.current !== country) return;
+          setUpdatingHistory([...data.headline, ...data.sectors].some((entry) => entry.refreshing));
           setCards(
             market.indices.map((idx) => {
               const entry = findBundleEntry(data, idx);
               if (!entry) {
                 return { key: idx, name: idx, price: null, change: null, changePct: null, sparkline: [], badge: "EOD", loading: false, error: "not in bundle" };
               }
+              const summary = dailyIndexCardData(entry.rows);
+              const saved = entry.saved || entry.rows.some((row) => row.stale);
               return {
-                key: idx, name: idx, ...dailyIndexCardData(entry.rows),
-                badge: "EOD", loading: false, error: entry.error,
+                key: idx, name: idx, ...summary,
+                badge: saved ? "Saved EOD" : "EOD",
+                loading: Boolean(entry.refreshing && summary.price == null),
+                error: summary.price == null ? entry.error ?? (entry.refreshing ? null : "No settled history") : null,
               };
             }),
           );
@@ -221,6 +227,7 @@ export function GlobalMarketsPanel({
 
   useEffect(() => {
     activeCountryRef.current = activeTab;
+    setUpdatingHistory(false);
     if (activeTab === "CURRENCY") {
       if (uiCards.currency.length === 0) return;
       loadCurrencies();
@@ -253,9 +260,9 @@ export function GlobalMarketsPanel({
   }, [activeTab, registry, uiCards]);
 
   useEffect(() => {
-    const interval = window.setInterval(reload, 30_000);
+    const interval = window.setInterval(reload, updatingHistory ? 5_000 : 30_000);
     return () => window.clearInterval(interval);
-  }, [reload]);
+  }, [reload, updatingHistory]);
 
   return (
     <div className="min-w-0 [container-type:inline-size]">
