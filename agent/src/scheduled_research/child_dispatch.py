@@ -141,17 +141,17 @@ def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
     ):
         raise RuntimeError(f"child process for {target} exited {rc} with an invalid result ({context})")
     job.config.update(result["config"])
+    if rc == _LOG_FLUSH_FAILED_EXIT_CODE:
+        detail = f"child exited {rc} after committing its result; log output or flush failed ({context})"
+        append_log(job.id, detail)
+        logger.warning("%s", detail)
     if result["cancelled"] is not None:
         raise PipelineCancelledError(result["cancelled"])
     if result["error"] is not None:
         raise RuntimeError(result["error"])
     if rc == CANCELLED_EXIT_CODE:
         raise PipelineCancelledError(f"child process killed after cancel {last}")
-    if rc == _LOG_FLUSH_FAILED_EXIT_CODE:
-        detail = f"child exited {rc} after committing its result; log flush failed ({context})"
-        append_log(job.id, detail)
-        logger.warning("%s", detail)
-    elif rc != 0:
+    if rc not in (0, _LOG_FLUSH_FAILED_EXIT_CODE):
         raise RuntimeError(f"child process for {target} exited {rc} after writing a result ({context}): {last}")
 
 
@@ -180,17 +180,24 @@ def main(argv: list[str] | None = None) -> int:
     dispatch_sync = getattr(importlib.import_module(module), name)
     budget = None if deadline_epoch == "none" else float(deadline_epoch) - time.time()
     result: dict[str, Any] = {"job_id": job.id, "run_at": job.last_run_at, "cancelled": None, "error": None}
+    failure: BaseException | None = None
     try:
         with job_deadline(budget):
             dispatch_sync(job)
     except PipelineCancelledError as exc:
         result["cancelled"] = exc.reason
-    except BaseException as exc:  # SystemExit/KeyboardInterrupt too: the result file must always be written
-        logger.exception("child dispatch %s failed for job %s", target, job.id)
+    except BaseException as exc:  # SystemExit/KeyboardInterrupt also need a result.
+        failure = exc
         result["error"] = f"{type(exc).__name__}: {exc}"
     result["config"] = job.config
     atomic_write_text(Path(result_path), json.dumps(result, default=str))
-    return 1 if result["error"] else 0
+    if failure is not None:
+        try:
+            logger.error("child dispatch %s failed for job %s", target, job.id, exc_info=failure)
+        except Exception:
+            # Logging is diagnostic; the parent still receives and raises the saved application error.
+            return _LOG_FLUSH_FAILED_EXIT_CODE
+    return 1 if failure is not None else 0
 
 
 if __name__ == "__main__":
