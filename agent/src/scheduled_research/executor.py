@@ -353,6 +353,7 @@ class ScheduledResearchExecutor(ForkExecutorBehaviour):
 
         Idempotent. When disabled, this is a no-op.
         """
+        self._dispatch_quiesced = False
         if not self._enabled or self.is_running:
             return
         lock = self._acquire_lease()
