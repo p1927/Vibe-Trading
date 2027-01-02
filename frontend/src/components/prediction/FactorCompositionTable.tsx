@@ -16,6 +16,8 @@ interface Props {
   globalFactors?: IndexGlobalFactor[];
   contributors?: IndexFactorContributor[];
   sensitivity?: SensitivityCurve[];
+  /** headline_basis is no_model_edge: the macro model is not served, so no factor feeds the headline. */
+  noModelEdge?: boolean;
 }
 
 function fmtVal(v: number | null | undefined): string {
@@ -49,7 +51,7 @@ function baseFactorKey(key: string): string {
   return key.split(" ")[0]?.replace(/\^2$/, "") ?? key;
 }
 
-export function FactorCompositionTable({ globalFactors = [], contributors = [], sensitivity = [] }: Props) {
+export function FactorCompositionTable({ globalFactors = [], contributors = [], sensitivity = [], noModelEdge = false }: Props) {
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const sensByFactor = useMemo(() => {
@@ -87,7 +89,7 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
       .map((key) => {
         const gf = valueByFactor.get(key);
         const c = contribByFactor.get(key);
-        const inModel = (MACRO_MODEL_KEYS as readonly string[]).includes(baseFactorKey(key));
+        const inModel = !noModelEdge && (MACRO_MODEL_KEYS as readonly string[]).includes(baseFactorKey(key));
         return {
           key,
           label: gf?.label || c?.label || labelFactor(key),
@@ -101,7 +103,7 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
         };
       })
       .sort((a, b) => Math.abs(b.contribution ?? 0) - Math.abs(a.contribution ?? 0));
-  }, [globalFactors, contributors, sensByFactor]);
+  }, [globalFactors, contributors, sensByFactor, noModelEdge]);
 
   if (!rows.length) {
     return (
@@ -116,7 +118,11 @@ export function FactorCompositionTable({ globalFactors = [], contributors = [], 
   return (
     <div className="space-y-2">
       <p className="text-[11px] text-muted-foreground">
-        {modelCount} factors feed the live Ridge model · {contributors.length} with macro attribution today
+        {noModelEdge
+          ? "No model view today: these factors are context only and do not feed the headline"
+          : `${modelCount} factors feed the live Ridge model`}
+        {" · "}
+        {contributors.length} with macro attribution today
       </p>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-left text-[12px]">

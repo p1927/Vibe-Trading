@@ -757,3 +757,34 @@ def test_probe_only_alternative_interpreters(tmp_path, monkeypatch, available):
     monkeypatch.setattr(sys, "executable", str(alternative))
     assert runner._pick_python_interpreter() == str(alternative)
     assert probed == [str(alternative)]
+
+
+def test_seatbelt_profile_denies_writes_and_hidden_reads_in_order(tmp_path: Path) -> None:
+    hidden = {tmp_path / "home" / ".env"}
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    lines = runner_mod.seatbelt_profile(hidden=hidden, writable=[run_dir]).splitlines()
+
+    deny_write = lines.index('(deny file-write* (subpath "/"))')
+    allow_run = lines.index(f'(allow file-write* (subpath "{run_dir.resolve()}"))')
+    deny_read = lines.index(f'(deny file-read* (subpath "{tmp_path / "home" / ".env"}"))')
+    assert lines[:2] == ["(version 1)", "(allow default)"]
+    assert deny_write < allow_run < deny_read
+
+
+def test_macos_without_landlock_confines_through_seatbelt(monkeypatch, tmp_path: Path) -> None:
+    import src.tools.sandbox as sandbox
+
+    monkeypatch.setattr(sandbox, "_probe_landlock", lambda network: "Landlock is Linux-only")
+    monkeypatch.setattr(sandbox, "_probe_backend", lambda backend, network: None)
+    monkeypatch.setattr(runner_mod.platform, "system", lambda: "Darwin")
+    monkeypatch.setenv("VIBE_TRADING_HOME", str(tmp_path / "home"))
+    run_dir = tmp_path / "home" / "runs" / "r1"
+    run_dir.mkdir(parents=True)
+
+    argv = runner_mod._landlock_confined(["python", "e.py"], run_dir=run_dir, sandbox_home=None, real_home=None)
+
+    assert argv[:2] == ["sandbox-exec", "-f"] and argv[3:] == ["python", "e.py"]
+    text = Path(argv[2]).read_text()
+    assert f'(deny file-read* (subpath "{(tmp_path / "home").resolve() / ".env"}"))' in text
+    assert f'(allow file-write* (subpath "{run_dir.resolve()}"))' in text

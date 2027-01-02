@@ -2357,3 +2357,29 @@ def test_failed_dispatch_emits_no_second_error_event(tmp_path: Path, monkeypatch
 
     asyncio.run(ScheduledResearchExecutor(store, dispatch).tick(100))
     assert levels["job_dispatch_done"] == "warn"
+
+
+def test_quiesce_admits_nothing_and_resume_lifts_it(tmp_path: Path) -> None:
+    """Release drain: quiesce stops new dispatch but cancels nothing; start() lifts it."""
+    store = _store(tmp_path)
+    store.upsert(_job(next_run_at=1000))
+    dispatched: list[str] = []
+
+    async def _dispatch(job: ScheduledResearchJob) -> None:
+        dispatched.append(job.id)
+
+    async def scenario() -> None:
+        executor = ScheduledResearchExecutor(store, _dispatch, now_fn=lambda: 5000)
+        executor.quiesce_dispatch()
+        assert executor.liveness(5000)["dispatch_quiesced"] is True
+        await executor.tick(5000)
+        assert dispatched == []
+        executor.start()
+        try:
+            assert executor.liveness(5000)["dispatch_quiesced"] is False
+            await executor.tick(5000)
+            assert dispatched == ["job-001"]
+        finally:
+            await executor.stop()
+
+    asyncio.run(scenario())

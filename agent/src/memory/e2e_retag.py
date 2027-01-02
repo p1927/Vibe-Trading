@@ -44,7 +44,7 @@ def _is_legacy_e2e(meta: dict, body: str, stem: str) -> bool:
     return any(marker in blob for marker in LEGACY_E2E_MARKERS)
 
 
-def retag_legacy_e2e_entries(memory_dir: Path, *, apply: bool = False) -> list[Path]:
+def retag_legacy_e2e_entries(memory_dir: Path, *, apply: bool = False, skip: frozenset[str] = frozenset()) -> list[Path]:
     """Add :data:`E2E_TAG` to every legacy e2e entry under ``memory_dir``.
 
     Idempotent: an entry that already carries the tag is skipped. Only the ``keywords:``
@@ -71,7 +71,7 @@ def retag_legacy_e2e_entries(memory_dir: Path, *, apply: bool = False) -> list[P
                 continue  # no frontmatter: not a memory entry the loader reads
             keywords = meta.get("keywords", [])
             keywords = keywords if isinstance(keywords, list) else []
-            if E2E_TAG in keywords or not _is_legacy_e2e(meta, body, path.stem):
+            if path.name in skip or E2E_TAG in keywords or not _is_legacy_e2e(meta, body, path.stem):
                 continue
             changed.append(path)
             if not apply:
@@ -81,3 +81,43 @@ def retag_legacy_e2e_entries(memory_dir: Path, *, apply: bool = False) -> list[P
             head = _KEYWORDS_LINE_RE.sub(lambda _m: line, head, count=1) if "keywords:" in head else f"{head}\n{line}"
             atomic_write_text(path, text[: fm.start(1)] + head + text[fm.end(1):])
     return changed
+
+
+def _matched_markers(path: Path) -> list[str]:
+    meta, body = parse_frontmatter(path.read_text(encoding="utf-8"))
+    blob = f"{meta.get('name', path.stem)} {meta.get('description', '')} {body}".lower()
+    return [m for m in LEGACY_E2E_MARKERS if m in blob]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Review (default) or --apply the retag on every real memory home.
+
+    Homes default to ~/.vibe-trading*/memory. The review prints each candidate with the marker
+    that matched; pass a real memory that merely mentions "integration test" to --skip (entry
+    file name) before --apply.
+    """
+    import argparse
+
+    ap = argparse.ArgumentParser(description=main.__doc__)
+    ap.add_argument("--home", action="append", type=Path, help="memory dir (repeatable)")
+    ap.add_argument("--apply", action="store_true", help="rewrite the keywords line")
+    ap.add_argument("--skip", action="append", default=[], help="entry file name to leave untagged")
+    args = ap.parse_args(argv)
+    homes = args.home or sorted(Path.home().glob(".vibe-trading*/memory"))
+    if not homes:
+        print("no memory homes found (pass --home)")
+        return 0
+    skip = frozenset(args.skip)
+    for home in homes:
+        found = retag_legacy_e2e_entries(home, skip=skip)
+        print(f"{home}: {len(found)} candidate(s)")
+        for path in found:
+            print(f"  {path.relative_to(home)}  <- {', '.join(_matched_markers(path))}")
+        if args.apply and found:
+            retag_legacy_e2e_entries(home, apply=True, skip=skip)
+            print(f"  applied to {len(found)} entries")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

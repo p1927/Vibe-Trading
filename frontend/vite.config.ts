@@ -119,14 +119,21 @@ export default defineConfig(({ mode }) => {
       proxy,
     },
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         output: {
-          manualChunks: (id: string) => {
-            if (/node_modules\/(react|react-dom|react-router)\//.test(id)) return "vendor-react";
-            if (/node_modules\/echarts\/lib\/chart\//.test(id)) return "vendor-series";
-            if (/node_modules\/zrender\//.test(id)) return "vendor-renderer";
-            if (/node_modules\/(echarts|plotly\.js|react-plotly\.js|lightweight-charts)\//.test(id)) return "vendor-charts";
-            return undefined;
+          // Each chart library gets its own chunk so a route downloads only the ones it imports.
+          // includeDependenciesRecursively:false keeps a group from swallowing shared deps (react), which
+          // otherwise made every chunk import vendor-plotly (1 MB) just to reach react.
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [
+              { name: "vendor-react", test: /node_modules\/(react|react-dom|react-router)\//, priority: 50 },
+              { name: "vendor-series", test: /node_modules\/echarts\/lib\/chart\// , priority: 40 },
+              { name: "vendor-renderer", test: /node_modules\/zrender\//, priority: 40 },
+              { name: "vendor-plotly", test: /node_modules\/(plotly\.js|react-plotly\.js)\//, priority: 30 },
+              { name: "vendor-lwc", test: /node_modules\/lightweight-charts\//, priority: 30 },
+              { name: "vendor-echarts", test: /node_modules\/echarts\//, priority: 20 },
+            ],
           },
         },
       },

@@ -69,3 +69,17 @@ def test_retag_adds_a_keywords_line_when_missing(tmp_path: Path) -> None:
     assert retag_legacy_e2e_entries(tmp_path, apply=True) == [path]
     assert _entry(tmp_path, "nokw").keywords == (E2E_TAG,)
     assert path.read_text().endswith("\nsynthetic alert replay\n")
+
+
+def test_cli_review_then_apply_with_skip(tmp_path: Path, capsys) -> None:
+    from src.memory.e2e_retag import main
+
+    a = _write(tmp_path, "boot", "dev", "Commit from cached context.")
+    b = _write(tmp_path, "note", "x", "Our integration test plan for broker X.")
+    assert main(["--home", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "2 candidate(s)" in out and "project_note.md  <- integration test" in out
+    assert "keywords: []" in a.read_text()
+    assert main(["--home", str(tmp_path), "--apply", "--skip", "project_note.md"]) == 0
+    assert f"keywords: [{E2E_TAG}]" in a.read_text()
+    assert "keywords: []" in b.read_text()

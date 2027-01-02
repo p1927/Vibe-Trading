@@ -31,6 +31,7 @@ CONTRACT_SUITES = {
     "longbridge": "test_longbridge_loader.py",
     "mt5": "test_mt5_loader.py",
     "nobitex": "test_nobitex_loader.py",
+    "nse_bhavcopy": "test_nse_bhavcopy_loader.py",
     "okx": "test_okx_loader_bounded.py",
     "pykrx": "test_pykrx_loader.py",
     "qveris": "test_qveris_loader.py",

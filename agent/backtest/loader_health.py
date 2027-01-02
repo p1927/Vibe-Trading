@@ -36,6 +36,7 @@ CANARY_SYMBOLS = {
     "ccxt": "BTC-USDT",
     "eastmoney": "601398.SH",
     "nobitex": "BTC-IRT",
+    "nse_bhavcopy": "RELIANCE.NS",
     "okx": "BTC-USDT",
     "pykrx": "005930.KS",
     "sina": "AAPL.US",

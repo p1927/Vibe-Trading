@@ -1060,12 +1060,13 @@ export function Prediction() {
               <PredictionSectionHeader
                 title="Macro factor levels"
                 subtitle="Current readings and each factor's contribution to the macro overlay."
-                modelRole="feeds"
+                modelRole={artifact.prediction?.headline_basis === "no_model_edge" ? "context" : "feeds"}
               />
               <FactorCompositionTable
                 globalFactors={artifact.global_factors}
                 contributors={artifact.factor_explanation?.contributors}
                 sensitivity={artifact.factor_sensitivity as Parameters<typeof FactorCompositionTable>[0]["sensitivity"]}
+                noModelEdge={artifact.prediction?.headline_basis === "no_model_edge"}
               />
             </section>
 
