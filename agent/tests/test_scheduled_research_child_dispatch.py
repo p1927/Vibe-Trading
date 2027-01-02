@@ -24,6 +24,15 @@ def _target_fails(job: ScheduledResearchJob) -> None:
     raise ValueError("eval blew up")
 
 
+def _target_ingest_blocked(job: ScheduledResearchJob) -> None:
+    from src.scheduled_research import index_jobs
+
+    index_jobs.run_hub_news_ingest_job = lambda *args, **kwargs: {
+        "blocked": "queue_full", "totals": {"queued": 0, "error": 1},
+    }
+    index_jobs.dispatch_index_job_sync(job)
+
+
 def _target_exits_after_reporting(job: ScheduledResearchJob) -> None:
     from src.scheduled_research.run_log_buffer import append_log
 
@@ -98,6 +107,16 @@ def test_child_runs_the_dispatch_and_returns_its_result() -> None:
 def test_child_failure_is_raised() -> None:
     with pytest.raises(RuntimeError, match="ValueError: eval blew up"):
         child_dispatch.in_child(_target_fails)(_job())
+
+
+def test_child_preserves_ingest_backpressure_failure_kind() -> None:
+    from src.scheduled_research.index_jobs import HubNewsIngestCollectedNothingError
+    from src.scheduled_research.run_outcome import LAST_RESULT_CONFIG_KEY
+
+    job = _job(job_type="hub_news_ingest")
+    with pytest.raises(HubNewsIngestCollectedNothingError, match="blocked='queue_full'"):
+        child_dispatch.in_child(_target_ingest_blocked)(job)
+    assert job.config[LAST_RESULT_CONFIG_KEY]["blocked"] == "queue_full"
 
 
 def test_timeout_kills_the_child(tmp_path) -> None:

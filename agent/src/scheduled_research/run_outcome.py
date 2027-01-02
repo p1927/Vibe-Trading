@@ -37,6 +37,14 @@ LAST_RESULT_CONFIG_KEY = "_last_result_summary"
 _MAX_ERROR_CHARS = 1000
 
 
+class HubNewsIngestCollectedNothingError(RuntimeError):
+    """A closed ingest gate collected nothing. Record the failure and retry with backoff.
+
+    The scheduler keeps the collector enabled so it can recover when the
+    gate reopens, per 2026-09-07-zero-total-ingest-failure-path-unobserved-in-production.
+    """
+
+
 class JobRunHadErrorsError(RuntimeError):
     """A job handler returned normally, but its own summary reports ``had_errors``.
 

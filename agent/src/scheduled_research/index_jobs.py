@@ -15,6 +15,7 @@ from src.config.accessor import get_env_config, get_env_or, get_env_value
 from src.scheduled_research.child_dispatch import on_research_clock
 from src.scheduled_research.models import JobStatus, ScheduledResearchJob, validate_schedule, DEFAULT_JOB_TIMEZONE
 from src.scheduled_research.run_outcome import (
+    HubNewsIngestCollectedNothingError as HubNewsIngestCollectedNothingError,
     LAST_RESULT_CONFIG_KEY,
     attach_summary,
     finish_run,
@@ -168,27 +169,6 @@ def _ensure_trade_integrations_on_path() -> None:
 # Totals keys that represent real ingest progress. ``error`` is deliberately
 # excluded: a run that only produced errors has still collected nothing.
 _INGEST_PROGRESS_TOTALS = ("queued", "ingested", "verified", "created", "updated")
-
-
-class HubNewsIngestCollectedNothingError(RuntimeError):
-    """A hub-news ingest run was gated shut and collected literally nothing.
-
-    A real failure — it must increment ``consecutive_failures``, take backoff,
-    and alert — but deliberately *not* a terminal one. The executor excludes
-    this kind from its auto-pause-at-``max_consecutive_failures`` disable
-    (``executor.py``, ``failure_kind == "barren_collection"``), because the
-    obvious way to hit it three times running is a sustained LLM-Wiki outage,
-    and auto-pausing the daily ingest on the sole-collector tier for that is
-    the exact terminal-silencing shape
-    [[2026-09-07-nifty-ingest-jobs-terminally-failed]] was filed about,
-    reached from the opposite direction. Decided 2026-09-08 — see
-    .claude/backlog/items/2026-09-07-zero-total-ingest-failure-path-unobserved-in-production.md
-    § Decision.
-
-    Its own type (rather than a bare ``RuntimeError``) is what makes the case
-    distinguishable downstream: the executor keys the narrowing off
-    ``isinstance``, not off message text.
-    """
 
 
 def _hub_news_ingest_collected_nothing(summary: dict[str, Any] | None) -> bool:

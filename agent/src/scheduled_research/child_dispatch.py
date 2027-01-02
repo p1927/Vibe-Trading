@@ -40,6 +40,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from src.scheduled_research.run_outcome import HubNewsIngestCollectedNothingError
+
 logger = logging.getLogger(__name__)
 
 #: How long a cancelled child gets to stop at its own next cancel checkpoint before it is killed.
@@ -75,6 +77,9 @@ def in_child(dispatch_sync: Callable[[Any], None]) -> Callable[[Any], None]:
 # This exit code is emitted only after main() committed an outcome and a log pipe
 # failed to flush. CPython can also report 120, so the code alone proves nothing.
 _LOG_FLUSH_FAILED_EXIT_CODE = 120
+
+# The only application error type with special retry semantics across this boundary.
+_BARREN_COLLECTION_ERROR = "barren_collection"
 
 
 def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
@@ -138,6 +143,8 @@ def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
         or not isinstance(result.get("config"), dict)
         or not all(key in result and (result[key] is None or isinstance(result[key], str))
                    for key in ("cancelled", "error"))
+        or result.get("error_kind") not in (None, _BARREN_COLLECTION_ERROR)
+        or (result.get("error_kind") is not None and result["error"] is None)
     ):
         raise RuntimeError(f"child process for {target} exited {rc} with an invalid result ({context})")
     job.config.update(result["config"])
@@ -147,6 +154,8 @@ def run_in_child(job: Any, *, dispatch_sync: Callable[[Any], None]) -> None:
         logger.warning("%s", detail)
     if result["cancelled"] is not None:
         raise PipelineCancelledError(result["cancelled"])
+    if result.get("error_kind") == _BARREN_COLLECTION_ERROR:
+        raise HubNewsIngestCollectedNothingError(result["error"])
     if result["error"] is not None:
         raise RuntimeError(result["error"])
     if rc == CANCELLED_EXIT_CODE:
@@ -188,7 +197,11 @@ def main(argv: list[str] | None = None) -> int:
         result["cancelled"] = exc.reason
     except BaseException as exc:  # SystemExit/KeyboardInterrupt also need a result.
         failure = exc
-        result["error"] = f"{type(exc).__name__}: {exc}"
+        if isinstance(exc, HubNewsIngestCollectedNothingError):
+            result["error_kind"] = _BARREN_COLLECTION_ERROR
+            result["error"] = str(exc)
+        else:
+            result["error"] = f"{type(exc).__name__}: {exc}"
     result["config"] = job.config
     atomic_write_text(Path(result_path), json.dumps(result, default=str))
     if failure is not None:
