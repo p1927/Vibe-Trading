@@ -106,17 +106,30 @@ def _landlock_confined(cmd: list[str], *, run_dir: Path, sandbox_home: Path | No
     Returns:
         ``cmd`` wrapped by the Landlock launcher, or ``cmd`` unchanged.
     """
-    from src.config.paths import get_runtime_root
     from src.tools.sandbox import (
-        build_landlock_spec, enumerate_protected_runtime_paths, landlock_available, landlock_command,
+        _probe_backend, build_landlock_spec, landlock_available, landlock_command,
     )
 
     reason = landlock_available(True)
     if reason is not None:
+        if platform.system() == "Darwin" and _probe_backend("sandbox-exec", True) is None:
+            return _seatbelt_confined(cmd, run_dir=run_dir, sandbox_home=sandbox_home, real_home=real_home)
         if platform.system() == "Linux" and not _LANDLOCK_WARNED:
             _LANDLOCK_WARNED.append(reason)
             logger.warning("Backtest subprocess runs without Landlock: %s", reason)
         return cmd
+    hidden, writable = _confinement_grants(run_dir, sandbox_home, real_home)
+    spec = build_landlock_spec(
+        hidden=hidden, writable=writable, network=True, private_tmp=Path(run_dir) / ".tmp",
+    )
+    return landlock_command(cmd, spec)
+
+
+def _confinement_grants(run_dir: Path, sandbox_home: Path | None, real_home: Path | None) -> tuple[set[Path], list[Path]]:
+    """Return the paths generated code may not read and those it may write (both OS backends)."""
+    from src.config.paths import get_runtime_root
+    from src.tools.sandbox import enumerate_protected_runtime_paths
+
     root = get_runtime_root().expanduser().resolve()
     hidden = {path.resolve() for path in enumerate_protected_runtime_paths(root)}
     hidden.update(root / name for name in _LANDLOCK_HIDDEN)
@@ -136,11 +149,35 @@ def _landlock_confined(cmd: list[str], *, run_dir: Path, sandbox_home: Path | No
         # The ephemeral HOME re-exposes the server HOME's loader cache by symlink; with
         # VIBE_TRADING_HOME elsewhere that cache is not the runtime root's, so grant it too.
         writable.extend(path for path in (real_home / ".cache", real_home / ".vibe-trading" / "cache") if path.is_dir())
-    spec = build_landlock_spec(
-        hidden=hidden, writable=[path for path in writable if path.exists()], network=True,
-        private_tmp=Path(run_dir) / ".tmp",
-    )
-    return landlock_command(cmd, spec)
+    return hidden, [path for path in writable if path.exists()]
+
+
+def seatbelt_profile(*, hidden: set[Path], writable: list[Path]) -> str:
+    """Return a macOS Seatbelt profile with the grants Landlock gets: writes and hidden reads only.
+
+    Later rules win in Seatbelt, so the order is: allow everything, deny every write, allow the
+    writable list, temporary directories and devices, then deny reads of the hidden paths.
+    """
+    def quote(path: Path | str) -> str:
+        return json.dumps(str(path), ensure_ascii=False)
+
+    tmp_dirs = {Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()}
+    grants = [Path(path).resolve() for path in writable]
+    lines = ["(version 1)", "(allow default)", '(deny file-write* (subpath "/"))']
+    lines.extend(f"(allow file-write* (subpath {quote(path)}))" for path in [*grants, *sorted(tmp_dirs)])
+    lines.append('(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper")'
+                 ' (literal "/dev/stdout") (literal "/dev/stderr") (subpath "/dev/fd") (regex #"^/dev/tty"))')
+    lines.extend(f"(deny file-read* (subpath {quote(path)}))" for path in sorted(hidden))
+    return "\n".join(lines) + "\n"
+
+
+def _seatbelt_confined(cmd: list[str], *, run_dir: Path, sandbox_home: Path | None,
+                       real_home: Path | None) -> list[str]:
+    """Wrap the backtest subprocess in sandbox-exec (macOS), with the Landlock grants."""
+    hidden, writable = _confinement_grants(run_dir, sandbox_home, real_home)
+    profile = Path(run_dir) / ".backtest.sb"
+    profile.write_text(seatbelt_profile(hidden=hidden, writable=writable), encoding="utf-8")
+    return ["sandbox-exec", "-f", str(profile), *cmd]
 
 
 def _rlimit_as_bytes() -> int:
