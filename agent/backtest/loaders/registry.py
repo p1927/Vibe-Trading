@@ -60,6 +60,7 @@ VALID_SOURCES: set[str] = {
     "longbridge",
     "mt5",
     "b3_cotahist",
+    "nse_bhavcopy",
     "local",
     "auto",
 }
@@ -125,6 +126,7 @@ def _ensure_registered() -> None:
             "backtest.loaders.longbridge",
             "backtest.loaders.mt5_loader",
             "backtest.loaders.b3_cotahist_loader",
+            "backtest.loaders.nse_bhavcopy_loader",
             "backtest.loaders.local_loader",
         ]
         import importlib
@@ -225,7 +227,7 @@ FALLBACK_CHAINS: dict[str, list[str]] = {
     ],
     # stock_simulator (recorded NSE data) leads as the default India source per explicit
     # product decision; the others cover symbols/ranges it has not recorded.
-    "india_equity": ["stock_simulator", "yahoo", "yfinance", "india_broker", "local"],
+    "india_equity": ["stock_simulator", "yahoo", "yfinance", "india_broker", "nse_bhavcopy", "local"],
     "jp_equity": ["yahoo", "yfinance", "local"],
     "kr_equity": ["pykrx", "yahoo", "yfinance", "local"],
     # TSX (.TO) / TSX Venture (.V): direct Yahoo first, SDK fallback second.
@@ -301,6 +303,7 @@ PRICE_CALIBER_BY_SOURCE: dict[str, str] = {
     "alphavantage": "raw",  # TIME_SERIES_DAILY, not the _ADJUSTED endpoint
     "longbridge": "raw",  # pins AdjustType.NoAdjust
     "b3_cotahist": "raw",  # B3 COTAHIST files carry traded prices only
+    "nse_bhavcopy": "raw",  # NSE bhavcopy carries traded prices only
 }
 
 #: Per-(source, market) exceptions to the per-source table.
